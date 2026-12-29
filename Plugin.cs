@@ -107,6 +107,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<string> SkinRoughness;      // neutral _RoughnessMap value painted on injected-model materials (0..1); live-tunable from the F8 window (angle-dependent sky-sheen fix)
         internal static ConfigEntry<bool>   PersistCameraView;  // keep the map position, zoom and (with FreeCameraRotation) heading of each save in a HAF side-file and open the save there (the game opens every load on the capital)
         internal static ConfigEntry<bool>   FreeCameraRotation; // the map camera turns all the way round with the game's rotate keys and stays there (Patches/CameraFreeRotate.cs); on by default, false = the game's own 30 degree turn that springs back
+        internal static ConfigEntry<bool>   TurnYieldIconsWithMap; // with FreeCameraRotation on: the map's tile yield icons turn with the map and stay upright on the screen (Patches/CameraIconTurn.cs); on by default
         internal static ConfigEntry<KeyCode> CameraFaceNorthKey; // with FreeCameraRotation on: an optional second key that turns the map camera back to north (None by default: the game has its own)
         internal static ConfigEntry<bool>   PersistUnitFacing;  // persist each army's on-screen facing to a HAF side-file on save and restore it on load (the standard save has no facing field)
         // --- EXPERIMENTAL: district visual repoint (the second injection axis; see docs/District-Visuals.md) ---
@@ -217,6 +218,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_FormationPawnScale),     // FORMATION axis: per-model Scale from the registry link (pawn root localScale -> GPU TRS) (2026-07-28)
                 typeof(Hk_SandboxSave), typeof(Hk_SandboxLoad),  // FACING PERSIST: capture each army's FormationAngle on save, restore on load (the standard save has no facing) (2026-08-01)
                 typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),  // CAMERA PERSIST: reopen each save on its saved map position and zoom
+                typeof(Hk_CameraMatrixBound), typeof(Hk_CameraMatrixBoundPlain), typeof(Hk_IconPassFetched),  // ICON TURN: the tile yield icons turn with a turned map (CameraIconTurn.cs, 2026-12-29)
                 typeof(Hk_ArtilleryAimPrep),  // BATTLE TURN: arm the strike's aim overrides + ONE shared release clock before flip/teleport/schedules — keeps anim, sound, smoke, shell in lockstep (2026-08-05)
                 typeof(Hk_ArtilleryLaunchPose), // BATTLE TURN: re-capture + re-aim the shell's spawn pose at FIRE time (vanilla captures it pre-pivot; the transform never turns with the eased model) (2026-08-05)
                 typeof(Hk_ArtilleryHold),     // BATTLE TURN (verified): MAP BOMBARD — add the striker's remaining turn-ease time to the artillery launch/hit schedules (2026-08-05, docs/Turn-Ease.md)
@@ -294,6 +296,7 @@ namespace HumankindAssetFramework
 
             PersistCameraView = CameraPersist.BindSetting(Config);
             CameraFreeRotate.BindSettings(Config);
+            CameraIconTurn.BindSettings(Config);
 
             // --- EXPERIMENTAL district-visual repoint (docs/District-Visuals.md). Off by default; scoped to ONE district by
             //     name so the shared visual affinity other districts borrow is never touched. Two independent modes below. ---
@@ -626,6 +629,7 @@ namespace HumankindAssetFramework
             pFacingPersist = FacingPersist.Tick,
             pCameraPersist = CameraPersist.Tick,
             pCameraFreeRotate = CameraFreeRotate.Tick,
+            pCameraIconTurn = CameraIconTurn.Tick,
             pPropRegister = UniversalInject.TickPropRegister,
             pFormation = FormationOverride.Tick,
             pYieldIcons = YieldIconStyle.Tick;
@@ -682,6 +686,8 @@ namespace HumankindAssetFramework
             YieldIconStyle.Allowed = YieldIconsOn.Value;
             YieldIconStyle.DialogOpen = YieldIconsOn.Value && show && YieldIconWindow.Open;
             Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons);
+            // Track the map camera before rendering. The pass hook reads the game's layer and HAF's cluster layer.
+            Poll(FrameCost.CameraIconTurn, "CameraIconTurn", pCameraIconTurn);
             }
             catch (System.Exception ex)
             {
@@ -864,13 +870,20 @@ namespace HumankindAssetFramework
             bool keepCameraView = GUILayout.Toggle(cameraViewEnabled, " Open a loaded save on the map position and zoom it was saved at");
             if (keepCameraView != cameraViewEnabled)
                 cameraSettingWriteFailed = !CameraPersist.SetEnabled(keepCameraView);
+            bool freeRotation = FreeCameraRotation.Value;   // as this event began: a click that changes it must not change which controls the rest of the event draws
             using (new GUILayout.HorizontalScope())
             {
-                bool freeRotation = FreeCameraRotation.Value;
                 bool wantFreeRotation = GUILayout.Toggle(freeRotation, " Let the map camera turn all the way round and stay there");
                 if (wantFreeRotation != freeRotation)
                     cameraSettingWriteFailed = !CameraFreeRotate.SetEnabled(wantFreeRotation);
                 if (freeRotation && GUILayout.Button("Face north", GUILayout.Width(90))) CameraFreeRotate.AskNorth();
+            }
+            if (freeRotation)
+            {
+                bool turnIcons = TurnYieldIconsWithMap.Value;
+                bool wantTurnIcons = GUILayout.Toggle(turnIcons, " Turn the tile yield icons with the map (off: they face north, as the game draws them)");
+                if (wantTurnIcons != turnIcons)
+                    cameraSettingWriteFailed = !CameraIconTurn.SetEnabled(wantTurnIcons);
             }
             if (cameraSettingWriteFailed)
                 GUILayout.Label("The last camera setting change could not be saved to disk.");

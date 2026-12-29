@@ -1,10 +1,12 @@
 using System; using System.Collections.Generic; using System.IO; using System.Reflection; using System.Reflection.Emit; using System.Runtime.Serialization;
 using HarmonyLib; using HumankindAssetFramework; using UnityEngine;
+using UnityEngine.Rendering;
 // Map view persistence (Patches/CameraPersistPatch.cs) on the installed game's own code, in a Unity editor:
 // PresentationStartupController, PresentationCameraController, PresentationCameraMover and SaveHelper, with a
 // real Camera. First without the hooks, as the control (the game opens on the capital); then save, quit and load with the
 // plugin's hooks applied as the plugin applies them. Built and run by tools/camera_view_game_drill.sh.
 // Then free map rotation: the plugin's poll, cinematic start hook and the game's mover, frame by frame.
+// The yield icon check uses the game's matrix binders, camera service and output types with a small registered pass.
 //
 // NOT the game's here: the map (a flat plane), the zoom's height and tilt curves, the rotation speed (50 degrees a second,
 // the profile class's default), the camera's pose when a session starts, where the capital is, the player's input
@@ -152,6 +154,141 @@ public static class CameraViewGameDrill {
   static Vector3 CentreAt(float y){ var t=cam.transform; return t.position+t.forward*((t.position.y-y)/-t.forward.y); }
   static string S(Vector3 v)=>v.ToString("F3")+" z"+Zoom.ToString("F4");
   static readonly List<string> log=new List<string>();
+
+  // Use the game's two matrix binders, camera service and output types with a small registered pass.
+  // The shader drill separately executes a draw recorded before the hook's material write.
+  static void CheckIconRenderHooks(BepInEx.Configuration.ConfigFile config)
+  {
+    CameraIconTurn.BindSettings(config);
+    var harmony = new Harmony(Plugin.GUID);
+    foreach (var hook in new[] { typeof(Hk_CameraMatrixBound), typeof(Hk_CameraMatrixBoundPlain), typeof(Hk_IconPassFetched) })
+      harmony.CreateClassProcessor(hook).Patch();
+    var plain = Hk_CameraMatrixBoundPlain.TargetMethod();
+    var jittered = Hk_CameraMatrixBound.TargetMethod();
+    var fetch = Hk_IconPassFetched.TargetMethod();
+    var passType = fetch.GetParameters()[0].ParameterType;
+    var service = Make(GameBinding.CameraGraphicService);
+    Set(service, "camera", cam);
+    AccessTools.Method(service.GetType(), "LoadCommandBuffer").Invoke(service, null);
+    var register = AccessTools.Method(service.GetType(), "RegisterCommandBuffer", new[] { passType, typeof(float), typeof(CommandBuffer), typeof(object) });
+    var passByName = AccessTools.Method(passType, "GetRenderPassFromName", new[] { typeof(string) });
+    var iconPass = passByName.Invoke(null, new object[] { "Feedbacks" });
+    var otherPass = passByName.Invoke(null, new object[] { "FxForward" });
+    AccessTools.Method(AccessTools.Inner(plain.DeclaringType, "ShaderStrings"), "Load").Invoke(null, null);
+
+    if (!YieldIconShader.Ready(out string reason)) throw new InvalidOperationException(reason);
+    var initial = new Material(YieldIconShader.Shader);
+    var highRes = new Material(YieldIconShader.Shader);
+    var separate = new Material(YieldIconShader.Shader);
+    var layer = ScriptableObject.CreateInstance(GameBinding.FxOutputLayer);
+    var auxiliaryObject = new GameObject("Icon hook drill auxiliary camera");
+    var auxiliary = auxiliaryObject.AddComponent<Camera>();
+    var fetched = new List<CommandBuffer>();
+    int clipId = Shader.PropertyToID("_CameraWorldToClipMatrix");
+
+    var renderer = Make(GameBinding.FxComponentRenderer);
+    var manager = Make(GameBinding.AnimationManager);
+    var instance = AccessTools.Field(manager.GetType(), "instance");
+    var previous = instance.GetValue(null);
+    try
+    {
+      using (var draw = new CommandBuffer())
+      using (var otherDraw = new CommandBuffer())
+      using (var matrices = new CommandBuffer())
+      {
+        var iconOutput = Activator.CreateInstance(GameBinding.FxRenderOutput);
+        Set(iconOutput, "currentRenderMaterial", initial);
+        Set(iconOutput, "runTimeRenderMaterial", initial);
+        var otherOutput = Activator.CreateInstance(GameBinding.FxRenderOutput);
+        Set(otherOutput, "currentRenderMaterial", separate);
+        Set(otherOutput, "commandBuffer", otherDraw);
+        var outputs = Array.CreateInstance(GameBinding.FxRenderOutput, 2);
+        outputs.SetValue(iconOutput, 0);
+        outputs.SetValue(otherOutput, 1);
+        layer.name = YieldIconRules.LayerName;
+        Set(layer, "renderOutputs", outputs);
+        var layers = Array.CreateInstance(GameBinding.FxOutputLayer, 1);
+        layers.SetValue(layer, 0);
+        Set(renderer, "fxOutputLayers", layers);
+        Set(manager, "fxComponentRenderer", renderer);
+        instance.SetValue(null, manager);
+        register.Invoke(service, new[] { otherPass, 0f, otherDraw, otherOutput });
+
+        void Fetch(object pass)
+        {
+          fetched.Clear();
+          fetch.Invoke(service, new[] { pass, fetched });
+        }
+
+        Matrix4x4 Bind(Camera camera)
+        {
+          matrices.Clear();
+          plain.Invoke(null, new object[] { camera, matrices, false, true });
+          return GL.GetGPUProjectionMatrix(camera.projectionMatrix, true) * camera.worldToCameraMatrix;
+        }
+
+        void Face(float yaw) => cam.transform.eulerAngles = new Vector3(45f, yaw, 0f);
+        Matrix4x4 Turned(Matrix4x4 clip, float yaw) => clip * Matrix4x4.Rotate(Quaternion.Euler(0f, yaw, 0f));
+        bool HasFrame(Material material, Matrix4x4 expected) => material.GetMatrix(clipId) == expected;
+        foreach (var material in new[] { initial, highRes, separate }) material.SetMatrix(clipId, Matrix4x4.zero);
+
+        CameraFreeRotate.SetEnabled(true);
+        Turn(0, 15);    // let the plugin take this session's mover
+        Face(0f);
+        CameraIconTurn.Tick();
+        Bind(cam);
+        Fetch(otherPass);
+        Check("north before the first turn leaves the icon material untouched", HasFrame(separate, Matrix4x4.zero));
+
+        // The mover turns and pre-cull adds the draw and selects its high-res material after Plugin.Update.
+        Face(90f);
+        Set(iconOutput, "commandBuffer", draw);
+        Set(iconOutput, "currentRenderMaterial", highRes);
+        register.Invoke(service, new[] { iconPass, 0f, draw, iconOutput });
+        var clip = Bind(cam);
+        Fetch(iconPass);
+        Check("first turned render uses the buffer and material created after Update", HasFrame(highRes, Turned(clip, 90f)));
+        Check("an inactive material and another pass's material are untouched", HasFrame(initial, Matrix4x4.zero) && HasFrame(separate, Matrix4x4.zero));
+
+        var bindArguments = new object[] { cam, new Vector2(640f, 480f), new Vector2(0.25f, -0.25f), new Rect(0f, 0f, 1f, 1f), matrices, false, true, null, null };
+        jittered.Invoke(null, bindArguments);
+        Fetch(otherPass);
+        Check("the jittered bind supplies the next matching pass", HasFrame(separate, Turned((Matrix4x4)bindArguments[7], 90f)) && HasFrame(highRes, Turned(clip, 90f)));
+
+        Bind(auxiliary);
+        Fetch(iconPass);
+        Check("another camera's bind is ignored by the map camera's pass", HasFrame(highRes, Turned(clip, 90f)));
+        cam.ResetProjectionMatrix();
+
+        CameraFreeRotate.SetEnabled(false);
+        CameraIconTurn.Tick();
+        Face(20f);
+        clip = Bind(cam);
+        Fetch(iconPass);
+        Check("icons follow the camera during its final spring-back", HasFrame(highRes, Turned(clip, 20f)));
+        Face(0f);
+        clip = Bind(cam);
+        Fetch(iconPass);
+        Check("at north the hook writes the plain camera matrix", HasFrame(highRes, clip));
+        Face(-25f);
+        CameraIconTurn.Tick();
+        clip = Bind(cam);
+        Fetch(iconPass);
+        Check("a later stock rotation keeps the icons facing north", HasFrame(highRes, clip));
+      }
+    }
+    finally
+    {
+      instance.SetValue(null, previous);
+      UnityEngine.Object.DestroyImmediate(auxiliaryObject);
+      UnityEngine.Object.DestroyImmediate(layer);
+      UnityEngine.Object.DestroyImmediate(initial);
+      UnityEngine.Object.DestroyImmediate(highRes);
+      UnityEngine.Object.DestroyImmediate(separate);
+      harmony.UnpatchSelf();
+    }
+  }
+
   public static int Run(string work){
     o=new StreamWriter(work+"/result.txt"); game=Assembly.Load("Assembly-CSharp"); o.WriteLine("game "+game.Location);
     tSandbox=GameBinding.Sandbox; var lm=0; foreach(var m in tSandbox.GetMethods(ALL)) if(m.Name=="Load"&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType.Name=="StorageContainerInfo"){ tInfo=m.GetParameters()[0].ParameterType; lm++; } if(lm!=1) throw new Exception("Load x"+lm);
@@ -327,6 +464,7 @@ public static class CameraViewGameDrill {
     Check("switching off and on during a save still discards its original view",!File.Exists(CameraPersist.FileFor("re-enabled during save")));
     Plugin.PersistCameraView.Value=false; Plugin.PersistCameraView.Value=true; Save("direct config change");
     Check("a live config change also invalidates the sampled view",!File.Exists(CameraPersist.FileFor("direct config change")));
+    CheckIconRenderHooks(cf);
     Check("no error logged",log.FindAll(l=>l.StartsWith("Error")).Count==0,string.Join(" | ",log.FindAll(l=>l.StartsWith("Error")).ToArray()));
     o.WriteLine("a view file: "+File.ReadAllText(CameraPersist.FileFor("farthest")).Trim()); o.WriteLine("TOTAL checks "+checks+" failed "+fails); o.Close(); return fails==0?0:1;
   }

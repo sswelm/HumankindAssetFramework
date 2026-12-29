@@ -113,6 +113,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The Vehicle Lab window in named panels (2026-12-29; no change in behaviour meant, none found).** `OnGUI` of
+  the Vehicle Lab, the 1,254-line method that drew the whole window, is 40 lines that call the window's sections in
+  order: 16 new private methods of the same class, three of them inside the parts section. Moved by a one-off Roslyn
+  tool that asked the compiler's flow analysis about every cut; all that is handed over is the part list (`list`,
+  and the filtered `shown` inside the parts section), and no field was added. By one-off checks outside the
+  repository: put back together the panels are the 1,237 non-empty lines of the old method's body, in order, and each
+  of 2,817 names in them means to the compiler what it meant; a temporary Unity editor drew the old and the new window
+  in 50 states over 12 saved recipes, 137 pictures and 50 dumps of its serialized fields, all 187 the same. In the
+  repository: four tests hold the order of the panels and what is handed to them (50 planted faults, one-off, each
+  fail one by name). Five of the six Unity drills that open the Lab pass; the sixth, the Generate acceptance, fails on
+  one recipe saved again that night, whose golden is older ("stale by input, not by code"). No mouse click went
+  through the window; not run in the author's editor on screen or in the game. See [Testing.md](docs/Testing.md), "The
+  Vehicle Lab window in named panels".
 - **The rig stage in named stages (2026-12-28; no change in behaviour).** `RunStage3`, the 1,051-line method that
   builds a vehicle's armature and skins its parts, is the class `BlenderVehicleRig.Stage3Run` in the same file: 19
   stage methods run in the old order, its 11 local functions as methods, 63 shared locals as fields, each of its 26
@@ -918,6 +931,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   "two-sided" source apart. Neither of the two measured ships has such faces. Verify now projects the roles' back
   faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
   second reviewer's commits).
+
+- **The tile yield icons turn with a turned map (2026-12-29, user, after the first look at a map turned right
+  round: "we also need to rotate the surface icons"). NOT yet seen in the game.** The icons lie on the map facing north;
+  from behind they were upside down. Neither the icons' directions (constants in the game's kernel, written every
+  frame) nor the render shader (compiled) can be changed, but the shader places every corner from five camera values:
+  the encoding camera's place and three axes, and the world-to-clip matrix. `Patches/CameraIconTurn.cs` writes, on the
+  icon layers' materials alone, the encoding camera turned back by the heading and the matrix times the turn; the
+  shader then turns every icon about its own centre, discs, numbers and the district preview included, and HAF's own
+  cluster layer with them. Drawn with the game's own shader in a Unity editor (seven rows in
+  `tools/yield_shader_build.sh`, 45 in all): both passes draw what icons with turned directions would draw. Three
+  hooks in the game's render loop supply the matrix the icon pass will see. A material
+  once written keeps HAF's values, so nothing is written before the first turn and the game's own values are written,
+  to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off, and so does
+  a box in the F8 window ([Camera-Rotation](docs/Camera-Rotation.md#the-yield-icons)).
+  The hooks read the final heading and find the live draw buffers and materials after pre-cull, so a first turn or
+  material switch takes effect in the same frame. A pass uses the latest matrix bound for its camera. When free
+  rotation is switched off, the icons follow the return to north and stay north through later stock turns.
+  The Unity camera drill exercises the hooks against the game's matrix binders and pass fetcher. The shader drill
+  checks the draw with an off-axis encoding camera and a material updated after the draw was recorded.
 
 - **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
   will not return to default view"; seen in the game the same day: "It seems to work realy well", "R seems to

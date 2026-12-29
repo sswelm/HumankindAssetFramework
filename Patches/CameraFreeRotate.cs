@@ -93,6 +93,10 @@ namespace HumankindAssetFramework
         // The F8 window's button (main thread).
         internal static void AskNorth() => northAsked = true;
 
+        /// <summary>The map camera of the mover HAF holds, or null: no session, or free rotation is off and gave the
+        /// mover back. Read by CameraIconTurn for a session's first turn.</summary>
+        internal static Camera MapCamera() => held == null ? null : UniversalInject.GetMember(held, "Camera") as Camera;
+
         // The F8 window's box (main thread). Returns whether the config write succeeded.
         internal static bool SetEnabled(bool on)
         {

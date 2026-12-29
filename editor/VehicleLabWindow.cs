@@ -818,6 +818,19 @@ public class VehicleLabWindow : EditorWindow
         lastTick = now;
     }
 
+    // THE WINDOW, PANEL BY PANEL (2026-12-29). OnGUI was ONE method of 1,254 lines; it is the list below now, and each row
+    // and section is a method after it, in the order they are drawn (DrawTurntablePreview, a method before that date,
+    // still stands after them). The code was MOVED by a script: a panel's lines are the method's lines, less their
+    // indentation, with the comment that stood above them as the panel's head. Five heads got lines written new, which
+    // say so: one panel had no comment, for two the comment that stood there opens the panel's body instead, two keep
+    // theirs under the new lines. No panel reads a local of another: the one thing the sections shared was the part
+    // list (`list`, and in the parts section the filtered `shown`), now a parameter. Everything else a panel reads is
+    // the window's own - the parts too: several panels ask ActiveParts or `parts` themselves, as they did as sections.
+    // No panel has a `return`, and none had as part of OnGUI; what leaves one early is what left OnGUI early: Unity's
+    // ExitGUI, which MaxImport.ExitGuiAfterDialogs throws in DrawSourceRows and DrawSecondModelSection when a .max
+    // was picked in this pass. IMGUI gives every control its number by the ORDER it is drawn in:
+    // the order of the calls below, and of the three in DrawPartsSection, is the window
+    // (Tests/VehicleLabGuiPanelsTests.cs holds it, and that the panels are declared in that order too).
     void OnGUI()
     {
         // WINDOW SCROLL: with Orientation + Spin + Wave rock the knobs outgrew a normal window height. Both the
@@ -829,9 +842,41 @@ public class VehicleLabWindow : EditorWindow
             "Spin GLB the animated bake consumes — no Blender knowledge needed. The preview below plays the result. " +
             "Then bake it in the Factory/Animation Lab (settings printed on success).", MessageType.Info);
 
-        // --- Edit existing (FIRST row, Animation-Lab-style; folds in the old New-model button + Recipes dropdown +
-        // Load-recipe file dialog). ＜new model＞ = start fresh; any other entry loads that saved recipe (which fills in
-        // Raw model / Output GLB below). Tracked by NAME (loadedRecipe) so the per-frame-rebuilt file list can't desync it. ---
+        DrawRecipeRow();            // Edit existing: the saved recipes, Reload, Remove
+        DrawSourceRows();           // Raw model, a typed .max path's Convert, Output GLB
+        DrawSecondModelSection();   // a second source merged in, its place, the brightness of both models
+        DrawActionsRow();           // Probe parts, Save, Verify
+
+        if (parts.Count > 0 || boneParts.Count > 0)
+        {
+            if (boneParts.Count > 0)
+                useSourceRig = EditorGUILayout.ToggleLeft(new GUIContent($"Use source skeleton (fast path) — the model ships fully rigged ({boneParts.Count} bones)",
+                    "The probe found an artist skeleton with full vertex weights. ON: mark which BONES spin and the rig step reuses that skeleton unchanged (artist axle pivots, weapon/socket bones kept). OFF: the static shard-marking flow."), useSourceRig);
+            var list = ActiveParts;
+            DrawPartsSection(list);     // the filters, the keys, the rows, the selected part's placement
+            // PREVIEW directly under the part list (2026-09-05 user request): classification is click-a-row →
+            // look at the yellow highlight, so the turntable belongs next to the rows, not at the window's bottom.
+            DrawTurntablePreview();
+            DrawOrientationSection();
+            DrawSpinSection(list);      // wheels and tracks
+            DrawVerticesSection(list);  // facing and the reduce dials
+            DrawDeploySection();        // trails, sails, banners, the flag's fold
+            DrawGunSection();           // pivot, deploy raise, recoil, roll-back
+            DrawOarsSection();
+            DrawWaveSection();
+            EditorGUILayout.Space(4);
+            DrawGenerateRow(list);      // what the gate says, the backend, Generate
+        }
+
+        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
+        EditorGUILayout.EndScrollView();
+    }
+
+    // --- Edit existing (FIRST row, Animation-Lab-style; folds in the old New-model button + Recipes dropdown +
+    // Load-recipe file dialog). ＜new model＞ = start fresh; any other entry loads that saved recipe (which fills in
+    // Raw model / Output GLB below). Tracked by NAME (loadedRecipe) so the per-frame-rebuilt file list can't desync it. ---
+    void DrawRecipeRow()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             string rdirFull = Path.Combine(Directory.GetParent(Application.dataPath).FullName, RecipesDir);
@@ -895,7 +940,12 @@ public class VehicleLabWindow : EditorWindow
                     }
             }
         }
+    }
 
+    // --- The source rows (head written 2026-12-29; they had none): Raw model, typed or picked; a Convert button under
+    //     a typed .max path; Output GLB. A picked or converted source keeps the roles and suggests the output. ---
+    void DrawSourceRows()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             srcFile = EditorGUILayout.TextField(new GUIContent("Raw model", "The static source model (glb/gltf/fbx/obj/blend). A 3ds Max file (.max) is converted to name_max.glb beside it first."), srcFile);
@@ -937,9 +987,12 @@ public class VehicleLabWindow : EditorWindow
                 if (!string.IsNullOrEmpty(p)) outGlb = p.Replace('\\', '/');
             }
         }
+    }
 
-        // --- SECOND MODEL (optional, collapsible — most vehicles never need it): merged into the same scene
-        //     before the probe, parts arrive prefixed "B_" and are marked/reduced/rigged like any others. ---
+    // --- SECOND MODEL (optional, collapsible — most vehicles never need it): merged into the same scene
+    //     before the probe, parts arrive prefixed "B_" and are marked/reduced/rigged like any others. ---
+    void DrawSecondModelSection()
+    {
         if (Section(ref foldModel2, "Second model — merge another source",
                 (string.IsNullOrWhiteSpace(srcFile2) ? "none"
                     : $"{Path.GetFileName(srcFile2)} · offset ({model2Off.x:0.##}, {model2Off.y:0.##}, {model2Off.z:0.##})"
@@ -1005,8 +1058,11 @@ public class VehicleLabWindow : EditorWindow
                     "pair read as one unit instead of a patched model. 1 = as authored."),
                     model2Bright, 0.25f, 4f);
         }
+    }
 
-        // --- Actions: probe the source, save the current marking as a recipe (appears above), verify the classification ---
+    // --- Actions: probe the source, save the current marking as a recipe (appears above), verify the classification ---
+    void DrawActionsRow()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(srcFile) || !File.Exists(srcFile)))
@@ -1019,1062 +1075,1097 @@ public class VehicleLabWindow : EditorWindow
                 if (GUILayout.Button(new GUIContent("Verify", "Sanity-check the classification: shows the wheel bones the rig step would build (clustering preview) and flags stray clusters, axle disagreement, unpaired wheels, turret outliers and undecided leftovers."), GUILayout.Width(70), GUILayout.Height(24)))
                     VerifySelection();
         }
+    }
 
-        if (parts.Count > 0 || boneParts.Count > 0)
+    // PARTS SECTION (2026-09-05 user request): the whole filter + marking list folds away once the roles
+    // are decided, so the preview and the tuning sections below are reachable without scrolling past it.
+    // (Folded = the keyboard review loop is off too; it lives inside.)
+    void DrawPartsSection(List<Part> list)
+    {
+        int foldUndecided = list.Count(x => x.role == Role.Default);
+        if (Section(ref foldParts, "Parts — filter & mark the roles",
+                $"{list.Count} part(s) · {(foldUndecided > 0 ? $"{foldUndecided} undecided" : "all decided")}"))
         {
-            if (boneParts.Count > 0)
-                useSourceRig = EditorGUILayout.ToggleLeft(new GUIContent($"Use source skeleton (fast path) — the model ships fully rigged ({boneParts.Count} bones)",
-                    "The probe found an artist skeleton with full vertex weights. ON: mark which BONES spin and the rig step reuses that skeleton unchanged (artist axle pivots, weapon/socket bones kept). OFF: the static shard-marking flow."), useSourceRig);
-            var list = ActiveParts;
-            // PARTS SECTION (2026-09-05 user request): the whole filter + marking list folds away once the roles
-            // are decided, so the preview and the tuning sections below are reachable without scrolling past it.
-            // (Folded = the keyboard review loop is off too; it lives inside.)
-            int foldUndecided = list.Count(x => x.role == Role.Default);
-            if (Section(ref foldParts, "Parts — filter & mark the roles",
-                    $"{list.Count} part(s) · {(foldUndecided > 0 ? $"{foldUndecided} undecided" : "all decided")}"))
-            {
-                // Tiny-fragment collapse: a triangle-soup FBX probes into THOUSANDS of 3-4-vert shards — they all belong
-                // to Body anyway (anything not marked wheel/turret skins to Root). Only substantial parts are listed.
-                // THE ARROWS BELONG TO THE PART LIST (2026-11-18, "these sliders keep getting shifted unrequested"). The review
-                // loop below reads the arrow keys, but it runs AFTER the filters draw, and a slider or popup that still has the
-                // keyboard focus from an earlier click takes the key first and moves. Drop that focus before they draw. A
-                // number being typed in a field keeps its keys.
-                {
-                    var kev = Event.current;
-                    if (kev.type == EventType.KeyDown && !EditorGUIUtility.editingTextField && GUIUtility.keyboardControl != 0 &&
-                        (kev.keyCode == KeyCode.UpArrow || kev.keyCode == KeyCode.DownArrow || kev.keyCode == KeyCode.LeftArrow || kev.keyCode == KeyCode.RightArrow))
-                        GUIUtility.keyboardControl = 0;
-                }
-                // SHOW ALL PARTS (2026-11-18 user request: "I often get confused by these filters"). Seven sliders and two
-                // popups each hide parts, and a list that reads "0 shown" does not say which one did it. One button opens
-                // them all. View only: no filter reaches Generate, and the roles are untouched.
-                {
-                    int filteredOut = list.Count(x => !(VisiblePart(x) && MatchesFilter(x.role) && MatchesVis(x)));
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        using (new EditorGUI.DisabledScope(filteredOut == 0))
-                            if (GUILayout.Button(new GUIContent(filteredOut > 0 ? $"Show all {list.Count} parts  ({filteredOut} hidden now)" : $"All {list.Count} parts are shown",
-                                    "Opens every filter below at once: the verts, size, height, side and flat sliders, Show only and Visibility. " +
-                                    "The roles you marked stay as they are, and the filters never change what Generate builds."), GUILayout.Height(24)))
-                            { ShowAllParts(); GUI.FocusControl(null); Repaint(); }
-                    }
-                }
-                minVerts = EditorGUILayout.IntSlider(new GUIContent("Hide parts under (verts)",
-                    "Parts smaller than this are collapsed into Body automatically (they skin to Root). Raise it if the list is still noisy; lower it if a small wheel is missing."), minVerts, 1, 2000);
-                minPartSize = EditorGUILayout.Slider(new GUIContent("Hide parts under (size)",
-                    "Parts whose largest bbox dimension is below this are hidden (they stay on the hull, like the verts filter). Drop the verts slider and raise this to find LARGE parts with only a few vertices — flat discs and plates."), minPartSize, 0f, 2f);
-                // Height filter: slider range auto-fits the model's actual vertical span (probe center heights, Z-up).
-                // PAD the ends a hair BEYOND the outermost part (user finding 2026-08-01): the default clamps to the exact
-                // min/max, but the slider rounds slightly inside, clipping the edge part ("1 hidden by the sliders" at rest).
-                // With the pad, "fully open" sits just past the parts, so nothing hides until you actually drag inward.
-                float zLo = list.Min(x => x.center.z), zHi = list.Max(x => x.center.z), zPad = Mathf.Max(0.02f, (zHi - zLo) * 0.02f);
-                minHeight = EditorGUILayout.Slider(new GUIContent("Hide parts below (height)",
-                    "Parts whose center height is below this are hidden. Slide up past the hull deck to isolate turret-level parts."), Mathf.Clamp(minHeight, zLo - zPad, zHi + zPad), zLo - zPad, zHi + zPad);
-                maxHeight = EditorGUILayout.Slider(new GUIContent("Hide parts above (height)",
-                    "Parts whose center height is above this are hidden. Slide down to strip the superstructure and isolate wheel/chassis-level parts."), Mathf.Clamp(maxHeight, zLo - zPad, zHi + zPad), zLo - zPad, zHi + zPad);
-                // Left/right (width) filter (user request 2026-08-01): the horizontal companion to the height bracket —
-                // slice along the WIDTH axis (center.y, where the two wheels mirror) to isolate ONE side's wheel. Same
-                // end-padding so a fresh model hides nothing until you drag.
-                float yLo = list.Min(x => x.center.y), yHi = list.Max(x => x.center.y), yPad = Mathf.Max(0.02f, (yHi - yLo) * 0.02f);
-                minWidth = EditorGUILayout.Slider(new GUIContent("Hide parts left of (side)",
-                    "Parts whose center is LEFT of this on the width axis are hidden — bracket with the next slider to keep just one side's wheel. (Straighten the model in Orientation first so the two wheels split along this axis.)"), Mathf.Clamp(minWidth, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
-                maxWidth = EditorGUILayout.Slider(new GUIContent("Hide parts right of (side)",
-                    "Parts whose center is RIGHT of this on the width axis are hidden. Slide the two together onto one wheel to isolate it, then mark it Wheel."), Mathf.Clamp(maxWidth, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
-                minFlatPct = EditorGUILayout.Slider(new GUIContent("Only flat parts (≥ % level)",
-                    "The deck finder: hide parts whose surface area is less than this % LEVEL (within 30° of horizontal, " +
-                    "measured on the preview meshes). Slide up to ~60 and the walking decks, platforms and hatch tops " +
-                    "remain while masts, hull plating and rigging vanish; combine with the height sliders to pick one deck " +
-                    "level. 0 = off. Parts the preview can't measure stay visible."), minFlatPct, 0f, 100f);
-                {   // the role entries in alphabetical order after the two fixed ones (2026-11-27); partFilter keeps its number
-                    int shownAt = Array.IndexOf(FilterOrder, partFilter);
-                    int picked = EditorGUILayout.Popup(new GUIContent("Show only",
-                        "Filter the list to one classification. Marking a part out of the current filter removes it from the list and auto-advances to the next."), shownAt < 0 ? 0 : shownAt, FilterLabelsSorted);
-                    partFilter = picked >= 0 && picked < FilterOrder.Length ? FilterOrder[picked] : 0;
-                }
-                int interiorN = list.Count(x => x.vis == 0);
-                visFilter = EditorGUILayout.Popup(new GUIContent("Visibility",
-                    "The probe's escape-ray verdict per part: External = some surface point can see out; Interior = provably " +
-                    "never visible from outside (cockpit gear, engine guts) — mark those Ignore to reclaim triangle budget. " +
-                    "Probed before this feature existed? Re-Probe to classify." + (interiorN > 0 ? $"  ({interiorN} interior found)" : "")),
-                    visFilter, VisFilterOptions);
-                var shown = list.Where(x => VisiblePart(x) && MatchesFilter(x.role) && MatchesVis(x)).ToList();
-                int hidden = list.Count(x => !VisiblePart(x));
-                int unreviewed = list.Count(x => VisiblePart(x) && x.role == Role.Default);
-                int edgecases = list.Count(x => VisiblePart(x) && x.role == Role.Edgecase);
-                EditorGUILayout.LabelField($"{(useSourceRig && boneParts.Count > 0 ? "Source BONES" : "Parts")} ({shown.Count} shown{(hidden > 0 ? $", {hidden} hidden by the sliders" : "")}{(unreviewed > 0 ? $", {unreviewed} undecided" : ", all decided")}{(edgecases > 0 ? $", {edgecases} edge-case" : "")}) — mark {(useSourceRig && boneParts.Count > 0 ? "the bones that SPIN (Wheel)" : "the wheels & turret")}:", EditorStyles.boldLabel);
-                // MARK ALL SHOWN (2026-09-17, the SS Romanic: 144 stray copies of one fitting 3 km down the length axis and
-                // 190 m up, an authoring leftover). The filters isolate such a cluster in seconds; marking it row by row
-                // does not scale. One role for every part the filters currently show — the same parts the list draws.
-                if (!(useSourceRig && boneParts.Count > 0) && shown.Count > 0)
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        GUILayout.Label("Mark all shown as:", GUILayout.Width(120));
-                        bulkRole = RolePopup(bulkRole, GUILayout.Width(90));
-                        if (GUILayout.Button(new GUIContent($"Apply to {shown.Count} shown part(s)",
-                                "Sets this role on EVERY part the filters currently show (sliders, Show only, Visibility) — filter first, then apply. " +
-                                "Undo: filter the same way and apply Default."), GUILayout.Width(200)))
-                        { foreach (var x in shown) x.role = bulkRole; Repaint(); }
-                        EditorGUILayout.LabelField($"({shown.Count} of {list.Count} parts pass the filters)", EditorStyles.miniLabel);
-                    }
-                if (useSourceRig && boneParts.Count > 0)   // 2026-08-20: a user hunted for the turret's shards here — in this mode they are ONE row
-                    EditorGUILayout.LabelField("Each row is one BONE of the shipped skeleton; all the shards skinned to it count as that row (the turret's parts = the Turret bone). Untick the fast path to list and mark individual parts.", EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField("  Keys:  ↑/↓ = previous/next part   ·   W/T/B = Wheel/Turret/Body   ·   R = Rigging   ·   L = taiL rotor (spins about the lateral axis)   ·   G = Gun (rides the Turret; muzzle/socket anchor)   ·   C = Caterpillar (tread loop)   ·   O = Oar   ·   S = Structure   ·   F = Flip (reverse winding)   ·   P = Preserve (ship byte-identical)   ·   H = sHroud (standing rigging, soup-reduced)   ·   A = rAiling (deck railings, soup-reduced)   ·   N = chaiN (anchor chains, soup-reduced)   ·   K = decK (decks, own weld reduce)   ·   Y = secondarY (secondary armament, own weld reduce)   ·   I = Ignore (DELETED)   ·   D = Default   ·   E = Edgecase", EditorStyles.miniLabel);
-                // Keyboard review loop: ↑/↓ step the selection (zoom+highlight follows), W/T/B/I mark the selected
-                // part's role — the whole list can be reviewed without mousing between rows and dropdowns.
-                var ev = Event.current;
-                if (ev.type == EventType.KeyDown && shown.Count > 0 && !EditorGUIUtility.editingTextField)
-                {
-                    int idx = shown.FindIndex(x => x.name == selectedPart);
-                    if (ev.keyCode == KeyCode.UpArrow || ev.keyCode == KeyCode.DownArrow)
-                    {
-                        idx = ev.keyCode == KeyCode.DownArrow ? Mathf.Min(idx + 1, shown.Count - 1) : Mathf.Max(idx - 1, 0);
-                        SelectPart(shown[idx].name);
-                        partsScroll.y = Mathf.Max(0f, idx * 20f - 120f);   // keep the selected row in view (~20px rows)
-                        GUIUtility.keyboardControl = 0;                    // a focused slider/popup must not swallow the arrows
-                        ev.Use(); Repaint();
-                    }
-                    else if (idx >= 0 && (ev.keyCode == KeyCode.W || ev.keyCode == KeyCode.T || ev.keyCode == KeyCode.B || ev.keyCode == KeyCode.I || ev.keyCode == KeyCode.D || ev.keyCode == KeyCode.E || ev.keyCode == KeyCode.C || ev.keyCode == KeyCode.G || ev.keyCode == KeyCode.R || ev.keyCode == KeyCode.L || ev.keyCode == KeyCode.O || ev.keyCode == KeyCode.S || ev.keyCode == KeyCode.H || ev.keyCode == KeyCode.A || ev.keyCode == KeyCode.N || ev.keyCode == KeyCode.K || ev.keyCode == KeyCode.Y || ev.keyCode == KeyCode.F || ev.keyCode == KeyCode.P))
-                    {
-                        shown[idx].role = ev.keyCode == KeyCode.W ? Role.Wheel
-                                        : ev.keyCode == KeyCode.T ? Role.Turret
-                                        : ev.keyCode == KeyCode.I ? Role.Ignore
-                                        : ev.keyCode == KeyCode.D ? Role.Default
-                                        : ev.keyCode == KeyCode.H ? Role.Shroud      // H = sHroud (2026-10-20 user request, reclassifying the galley: masts and stays are marked by the dozen)
-                                        : ev.keyCode == KeyCode.A ? Role.Railing     // A = rAiling (2026-11-12): a warship carries railing sections by the dozen; R is Rigging
-                                        : ev.keyCode == KeyCode.N ? Role.Chain       // N = chaiN (2026-11-25): an anchor chain is links by the hundred; C is Caterpillar
-                                        : ev.keyCode == KeyCode.K ? Role.Deck        // K = decK (2026-11-27): D is Default
-                                        : ev.keyCode == KeyCode.Y ? Role.Secondaries // Y = secondarY (2026-12-03): S is Structure
-                                        : ev.keyCode == KeyCode.E ? Role.Edgecase
-                                        : ev.keyCode == KeyCode.C ? Role.Caterpillar
-                                        : ev.keyCode == KeyCode.G ? Role.Gun
-                                        : ev.keyCode == KeyCode.R ? Role.Rigging   // R = Rigging (2026-09-06 user request; Rotor is dropdown-only — ropes are marked by the dozen, rotors once per helicopter)
-                                        : ev.keyCode == KeyCode.O ? Role.Oar
-                                        : ev.keyCode == KeyCode.S ? Role.Structure   // S = Structure (2026-09-06 user request; Sail is dropdown-only — a review pass marks far more railings than canvases)
-                                        : ev.keyCode == KeyCode.F ? Role.Flip       // F = Flip (2026-09-08 user request; Flag is dropdown-only — winding surgery is marked far more often than a banner)
-                                        : ev.keyCode == KeyCode.P ? Role.Preserve   // P = Preserve (2026-09-13 user request; shipped byte-identical, spared every automatic pass)
-                                        : ev.keyCode == KeyCode.L ? Role.TailRotor : Role.Body;
-                        // If the new role falls outside the active filter, the part leaves the list — advance to the
-                        // next one so the sweep continues instead of the selection dying with the removed row.
-                        if (partFilter != 0 && !MatchesFilter(shown[idx].role))
-                        {
-                            SelectPart(idx + 1 < shown.Count ? shown[idx + 1].name : idx > 0 ? shown[idx - 1].name : "");
-                            partsScroll.y = Mathf.Max(0f, idx * 20f - 120f);
-                        }
-                        ev.Use(); Repaint();
-                    }
-                }
-                partsScroll = EditorGUILayout.BeginScrollView(partsScroll, GUILayout.Height(280));   // fixed: a greedy child inside the window scroll would never let it scroll
-                foreach (var p in shown)
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        p.role = RolePopup(p.role, GUILayout.Width(70));
-                        // the row label is a BUTTON: click = zoom the preview onto this part and tint it yellow
-                        bool isSel = selectedPart == p.name;
-                        var st = isSel ? EditorStyles.whiteMiniLabel : EditorStyles.miniLabel;
-                        // ⟲ = the inside-out fix would reverse island(s) of this part (probe verdict; struck through
-                        // by role when the fix skips it — the mark shows the fix's REACH whether the toggle is on or off)
-                        string flipTag = p.flip > 0 ? (FixSkips(p.role) ? (FixSkipsRole(p.role) ? "   (⟲ fix would flip, but this role is skipped)" : "   (⟲ fix would flip, but a 2-sided group is skipped)") : $"   ⟲ fix flips {(p.flip == 1 ? "it" : p.flip + " islands")}") : "";
-                        string placedTag = IsPlaced(p) ? "   ⇄ placed" : "";
-                        if (GUILayout.Button($"{(isSel ? "◉ " : "")}{p.name}   ({p.verts} verts, size {p.size.x:0.00}×{p.size.y:0.00}×{p.size.z:0.00}){flipTag}{placedTag}", st))
-                            SelectPart(isSel ? "" : p.name);   // click again = back to full view
-                    }
-                EditorGUILayout.EndScrollView();
-                // PLACEMENT of the selected part (2026-09-20, "address the floating objects"). The pipeline was measured
-                // clean end to end — Cutter 962/962 parts in place, Fuser 20/20 groups, probe 20/20 — so a prop that
-                // floats or intersects is AUTHORED that way, and the fix is per part, by hand. Lives on the selected
-                // row rather than in every row: a marking session is hundreds of rows, and six number fields each
-                // would bury the list. Applied by vehicle_rig.py right after the split, before straightening, in
-                // BOTH probe and rig modes — so re-Probe shows exactly what Generate will bake.
-                {
-                    var sp = string.IsNullOrEmpty(selectedPart) ? null : parts.FirstOrDefault(x => x.name == selectedPart);
-                    int placedCount = parts.Count(IsPlaced);
-                    if (sp != null)
-                        using (new EditorGUILayout.VerticalScope("box"))
-                        {
-                            EditorGUILayout.LabelField($"Placement — {sp.name}", EditorStyles.boldLabel);
-                            sp.offset = EditorGUILayout.Vector3Field(new GUIContent("Offset (X, Y, Z)",
-                                "Nudge this part, in the model file's own axes and units — the same frame as the centre/size " +
-                                "in the row and the second model's Offset. Applied before the Orientation straightening, so " +
-                                "Probe and Generate agree. Re-Probe to see it in the preview; Generate to bake it."), sp.offset);
-                            sp.scale = EditorGUILayout.Vector3Field(new GUIContent("Scale (X, Y, Z)",
-                                "Resize this part about its OWN centre (a shrunk wheel stays where it is). 1 = as authored; " +
-                                "unequal values stretch it. Must be positive — the rig script refuses 0 or less and uses 1."), sp.scale);
-                            using (new EditorGUILayout.HorizontalScope())
-                            {
-                                if (GUILayout.Button(new GUIContent("Reset", "Back to as authored: offset 0, scale 1."), GUILayout.Width(60)))
-                                { sp.offset = Vector3.zero; sp.scale = Vector3.one; }
-                                EditorGUILayout.LabelField(placedCount > 0
-                                    ? $"{placedCount} part(s) placed — re-Probe to see them, Generate to bake them (the log prints each part's centre and size before and after)"
-                                    : "Saved in the recipe and kept across a re-Probe by part name, like the role.", EditorStyles.miniLabel);
-                            }
-                        }
-                    else if (placedCount > 0)
-                        EditorGUILayout.LabelField($"  {placedCount} part(s) placed (⇄) — click a row to edit its Offset / Scale", EditorStyles.miniLabel);
-                }
-                if (inst == null)
-                    EditorGUILayout.LabelField("  (probe preview unavailable — part focus needs the probe's preview FBX; re-Probe after recompiling)", EditorStyles.miniLabel);
-                else
-                    EditorGUILayout.LabelField("  Click a row to zoom + highlight it in the preview below; click again for the full view.", EditorStyles.miniLabel);
-            }
-            // PREVIEW directly under the part list (2026-09-05 user request): classification is click-a-row →
-            // look at the yellow highlight, so the turntable belongs next to the rows, not at the window's bottom.
-            DrawTurntablePreview();
-            // ORIENTATION first among the knobs: it changes what every measurement below sees, so it reads as step one.
-            if (Section(ref foldOrient, "Orientation — straighten the model",
-                    modelRot == Vector3.zero ? "as imported" : $"{modelRot.x:0}° / {modelRot.y:0}° / {modelRot.z:0}°"))
-            {
-                EditorGUILayout.LabelField("  Rotates the model BEFORE rigging, baked into the mesh — so the axle, tread and hull-length inferences all read the straightened pose. (The Factory's own Rotation turns the finished bake instead.)", EditorStyles.miniLabel);
-                modelRot.x = EditorGUILayout.Slider(new GUIContent("Roll X (deg)", "Rotate about X. Use to stand up a model that imports lying on its side."), modelRot.x, -180f, 180f);
-                modelRot.y = EditorGUILayout.Slider(new GUIContent("Pitch Y (deg)", "Rotate about Y. Use to level a model that imports nose-up or nose-down."), modelRot.y, -180f, 180f);
-                modelRot.z = EditorGUILayout.Slider(new GUIContent("Yaw Z (deg)", "Rotate about the vertical. Use to point the model along the axis the rig expects (vehicles here run along X)."), modelRot.z, -180f, 180f);
+            DrawPartFilters(list);
+            int interiorN = list.Count(x => x.vis == 0);
+            visFilter = EditorGUILayout.Popup(new GUIContent("Visibility",
+                "The probe's escape-ray verdict per part: External = some surface point can see out; Interior = provably " +
+                "never visible from outside (cockpit gear, engine guts) — mark those Ignore to reclaim triangle budget. " +
+                "Probed before this feature existed? Re-Probe to classify." + (interiorN > 0 ? $"  ({interiorN} interior found)" : "")),
+                visFilter, VisFilterOptions);
+            var shown = list.Where(x => VisiblePart(x) && MatchesFilter(x.role) && MatchesVis(x)).ToList();
+            int hidden = list.Count(x => !VisiblePart(x));
+            int unreviewed = list.Count(x => VisiblePart(x) && x.role == Role.Default);
+            int edgecases = list.Count(x => VisiblePart(x) && x.role == Role.Edgecase);
+            EditorGUILayout.LabelField($"{(useSourceRig && boneParts.Count > 0 ? "Source BONES" : "Parts")} ({shown.Count} shown{(hidden > 0 ? $", {hidden} hidden by the sliders" : "")}{(unreviewed > 0 ? $", {unreviewed} undecided" : ", all decided")}{(edgecases > 0 ? $", {edgecases} edge-case" : "")}) — mark {(useSourceRig && boneParts.Count > 0 ? "the bones that SPIN (Wheel)" : "the wheels & turret")}:", EditorStyles.boldLabel);
+            // MARK ALL SHOWN (2026-09-17, the SS Romanic: 144 stray copies of one fitting 3 km down the length axis and
+            // 190 m up, an authoring leftover). The filters isolate such a cluster in seconds; marking it row by row
+            // does not scale. One role for every part the filters currently show — the same parts the list draws.
+            if (!(useSourceRig && boneParts.Count > 0) && shown.Count > 0)
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUILayout.Space(EditorGUIUtility.labelWidth);
-                    if (GUILayout.Button("Reset to as-imported", GUILayout.Width(160))) modelRot = Vector3.zero;
-                    foreach (var q in new[] { 90f, -90f, 180f })
-                        if (GUILayout.Button($"Z {q:+0;-0}°", GUILayout.Width(58))) modelRot.z = Mathf.Repeat(modelRot.z + q + 180f, 360f) - 180f;
+                    GUILayout.Label("Mark all shown as:", GUILayout.Width(120));
+                    bulkRole = RolePopup(bulkRole, GUILayout.Width(90));
+                    if (GUILayout.Button(new GUIContent($"Apply to {shown.Count} shown part(s)",
+                            "Sets this role on EVERY part the filters currently show (sliders, Show only, Visibility) — filter first, then apply. " +
+                            "Undo: filter the same way and apply Default."), GUILayout.Width(200)))
+                    { foreach (var x in shown) x.role = bulkRole; Repaint(); }
+                    EditorGUILayout.LabelField($"({shown.Count} of {list.Count} parts pass the filters)", EditorStyles.miniLabel);
                 }
-            }
-
-            // TWO MOTION SECTIONS, collapsible (2026-07-31): a model is almost always EITHER a wheeled vehicle OR a
-            // floating one, so showing both knob sets at once was ~10 permanently-irrelevant rows. Each header
-            // summarises its state while collapsed, so nothing is hidden — only folded away.
-            int wheelCount = list.Count(x => IsSpinner(x.role));
-            string trackAlongY = TrackAlongY(list);
-            if (Section(ref foldSpin, "Spin — wheels & tracks",
-                    (wheelCount == 0 ? "no wheels/rotors marked — inert"
-                    : !spinEnabled ? "DISABLED (rig keeps bones, nothing turns)"
-                    : $"{wheelCount} spinning part(s) · {degrees:0}° / {frames} frames") + (trackAlongY != null ? " · A TRACK RUNS ALONG Y" : "")))
-            {
-                // MASTER SWITCH (2026-08-19, the wave-checkbox lesson applied to spin: disabling spin on a wheeled
-                // vehicle used to mean unmarking every wheel). Off = Generate passes 0 spin degrees and forces
-                // static tracks — bones and markings all survive for re-enabling. Dials stay visible, disabled.
-                spinEnabled = EditorGUILayout.ToggleLeft(new GUIContent("  Enable spin animation",
-                    "Off: the rig is generated with zero wheel/rotor rotation and static tracks — every bone and marking is kept, nothing turns. On: normal spin. Markings and dial values survive toggling."), spinEnabled);
-                // SPIN GATING (2026-08-19, user: "really confusing that this is also present [on a boat] — we
-                // should be able to disable it"): with NO wheel/rotor/turret marked, spin is inert by definition,
-                // so the dials gray out instead of inviting tuning that does nothing. The ONE honest exception is
-                // named below: Spin frames still FLOORS the generated clip length (vehicle_rig: frame_end =
-                // max(spin frames, rock frames)), so a wave-only model with a rock cycle SHORTER than Spin frames
-                // would still be affected — the note says so instead of hiding it.
-                bool spinInert = wheelCount == 0;
-                if (spinInert)
-                    EditorGUILayout.HelpBox("No wheel/rotor/turret parts are marked — spin does nothing on this model. " +
-                        "(Only 'Spin frames' can still matter: it floors the generated clip length, e.g. for a wave-rock cycle shorter than it.)", MessageType.None);
-                using (new EditorGUI.DisabledScope(FastPath || !list.Any(p => IsWheel(p.role))))
-                wheelGroup = EditorGUILayout.Popup(new GUIContent("Wheel parts", "WHICH PARTS TURN TOGETHER. Grouped by distance: the Wheel parts are taken biggest first, and a part joins the first bigger one whose centre lies within 3/4 of that part's LARGEST size; the group turns about the bigger part's centre - right for a wheel that came in several parts (tire, rim, spokes, bolts), and what every earlier bake used. " +
-                    "Every part its own wheel: each Wheel or Secondary wheel part gets its own bone, with the pivot set by Wheel centre - pick it when a wheel ORBITS another wheel in the preview. " +
-                    "That happens when the parts are whole wheels already and stand closer together than they are long: two axles, each fused with both its wheels, are long across the vehicle and close along it. " +
-                    "With this setting a wheel that is still in several parts falls apart - fuse each wheel (or each axle with its wheels) into one part first. " +
-                    "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis too. Under this setting, with the axis set, each wheel's diameter is read across it (on Auto, and under Grouped by distance, it is the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
-                    "The setting also applies with spin animation disabled. The source-skeleton fast path uses the source bones."), wheelGroup == 1 ? 1 : 0, WheelGroupNames);
-                using (new EditorGUI.DisabledScope(spinInert || !spinEnabled))
+            if (useSourceRig && boneParts.Count > 0)   // 2026-08-20: a user hunted for the turret's shards here — in this mode they are ONE row
+                EditorGUILayout.LabelField("Each row is one BONE of the shipped skeleton; all the shards skinned to it count as that row (the turret's parts = the Turret bone). Untick the fast path to list and mark individual parts.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("  Keys:  ↑/↓ = previous/next part   ·   W/T/B = Wheel/Turret/Body   ·   R = Rigging   ·   L = taiL rotor (spins about the lateral axis)   ·   G = Gun (rides the Turret; muzzle/socket anchor)   ·   C = Caterpillar (tread loop)   ·   O = Oar   ·   S = Structure   ·   F = Flip (reverse winding)   ·   P = Preserve (ship byte-identical)   ·   H = sHroud (standing rigging, soup-reduced)   ·   A = rAiling (deck railings, soup-reduced)   ·   N = chaiN (anchor chains, soup-reduced)   ·   K = decK (decks, own weld reduce)   ·   Y = secondarY (secondary armament, own weld reduce)   ·   I = Ignore (DELETED)   ·   D = Default   ·   E = Edgecase", EditorStyles.miniLabel);
+            HandlePartKeys(shown);
+            partsScroll = EditorGUILayout.BeginScrollView(partsScroll, GUILayout.Height(280));   // fixed: a greedy child inside the window scroll would never let it scroll
+            foreach (var p in shown)
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                axisChoice = EditorGUILayout.Popup(new GUIContent("Axle axis", "Auto infers each wheel's axle as its thinnest bbox extent — right for normal wheels; override only if a wheel spins the wrong way around."), axisChoice, AxisOptions);
-                using (new EditorGUI.DisabledScope(FastPath))   // the fast path spins the SOURCE's bones: no wheel bone is placed, the setting is not sent
-                wheelCentre = EditorGUILayout.Popup(new GUIContent("Wheel centre", "WHERE A WHEEL TURNS ABOUT. Box centre: the middle of the wheel's bounding box - exact for a round wheel, and what every earlier bake used. " +
-                    "Surface centroid: the area-weighted middle of the wheel's surface - pick it when a screw or propeller WOBBLES about a point beside its shaft. " +
-                    "A shape with an odd number of blades (3, 5, 7) has a box that is not centred on its axis; its surface centroid is. " +
-                    "Applies to every part marked Wheel (rotors keep their hub), per wheel as the parts are grouped: EVERY part of a wheel is weighed, so join a screw cut into separate blades into one part first, and do not mark off-axle furniture Wheel. " +
-                    "Only the pivot moves; the axle direction stays. Generate shows where each bone went in the status box. " +
-                    "Greyed out on the source-skeleton fast path: there the source's own bones are the pivots."), wheelCentre == 1 ? 1 : 0, WheelCentreNames);
-                if (list.Any(x => x.role == Role.TailRotor))
-                {
-                    tailAxisChoice = EditorGUILayout.Popup(new GUIContent("Tail-rotor axle", "The tail fan spins about a DIFFERENT axis than the main rotor (lateral, not vertical). Auto reads it from the disc; if the fan spins wrong, pick X / Y / Z by eye in the preview — this affects ONLY the tail rotor, so the main rotor stays put."), tailAxisChoice, AxisOptions);
-                    tailYawAdj = EditorGUILayout.Slider(new GUIContent("Tail axle yaw trim", "Swing the tail axle left/right about vertical, degrees — on top of the Auto/forced axle. Dial by eye until the fan spins flat in its ring."), tailYawAdj, -90f, 90f);
-                    tailPitchAdj = EditorGUILayout.Slider(new GUIContent("Tail axle pitch trim", "Tilt the tail axle up/down, degrees — on top of the Auto/forced axle. Dial by eye until the fan spins flat in its ring."), tailPitchAdj, -90f, 90f);
+                    p.role = RolePopup(p.role, GUILayout.Width(70));
+                    // the row label is a BUTTON: click = zoom the preview onto this part and tint it yellow
+                    bool isSel = selectedPart == p.name;
+                    var st = isSel ? EditorStyles.whiteMiniLabel : EditorStyles.miniLabel;
+                    // ⟲ = the inside-out fix would reverse island(s) of this part (probe verdict; struck through
+                    // by role when the fix skips it — the mark shows the fix's REACH whether the toggle is on or off)
+                    string flipTag = p.flip > 0 ? (FixSkips(p.role) ? (FixSkipsRole(p.role) ? "   (⟲ fix would flip, but this role is skipped)" : "   (⟲ fix would flip, but a 2-sided group is skipped)") : $"   ⟲ fix flips {(p.flip == 1 ? "it" : p.flip + " islands")}") : "";
+                    string placedTag = IsPlaced(p) ? "   ⇄ placed" : "";
+                    if (GUILayout.Button($"{(isSel ? "◉ " : "")}{p.name}   ({p.verts} verts, size {p.size.x:0.00}×{p.size.y:0.00}×{p.size.z:0.00}){flipTag}{placedTag}", st))
+                        SelectPart(isSel ? "" : p.name);   // click again = back to full view
                 }
-                frames = EditorGUILayout.IntSlider(new GUIContent("Spin frames", "Length of the generated Spin action. Apparent speed is tuned later with slice steps (Spin[1..N/2]) — this just needs to be a smooth loop. Up to 100: a big slow wheel (a paddle steamer's) wants a long clip, so one turn stays smooth at the slowest slice step."), frames, 5, 100);   // ceiling 60 -> 100 (2026-09-21, user: paddle wheels); the rig script has no upper limit and the wave rock already bakes longer clips
-                degrees = EditorGUILayout.Slider(new GUIContent("Spin degrees", "Wheel rotation over the clip (one full turn = 360). Which SIGN rolls forward depends on the model's nose direction — check the preview and negate if the wheels roll backward. For a +X-facing model (like the Ehrhardt), +360 is forward."), degrees, -720f, 720f);
-                if (list.Any(x => x.role == Role.Caterpillar))
-                {
-                    // The isolation switch FIRST, gating the dials it makes moot (user design 2026-08-19: "the
-                    // checkbox should be moved before tread speed and should enable the tread speed controls").
-                    tracksStatic = EditorGUILayout.Toggle(new GUIContent("Static tracks (no movement)", "ISOLATION SWITCH: rig the tread loops rigid to the hull — no link bones, no conveyor animation. Wheels still spin; the track geometry stays but doesn't run. For debugging (or a cheap LOD-style rig). Untick to enable the tread dials below."), tracksStatic);
-                    // A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: its hull imports along Y, and the rig laid the
-                    // path round the band's cross-section). The Lab previews the axis check that Generate runs on the mesh.
-                    if (trackAlongY != null && !TreadsStatic)
-                    {
-                        // the cure stays clickable with no wheel marked: this block sits in the section's greyed-out scope then
-                        bool greyed = !GUI.enabled; GUI.enabled = true;
-                        bool turnCures = QuarterYawCures(list, out float turnedYaw);
-                        string advice = turnCures
-                            ? "Use the button below to add 90° to Yaw Z."
-                            : "Adjust Orientation so the hull runs along X. Check the Caterpillar markings if the warning persists.";
-                        EditorGUILayout.HelpBox("Track '" + trackAlongY + "' appears to run along Y. Moving treads need the hull along X. " +
-                            advice + (greyed ? "" : " Enable Static tracks to keep the treads fixed."), MessageType.Warning);
-                        if (turnCures)
-                        {
-                            using var row = new EditorGUILayout.HorizontalScope();
-                            GUILayout.Space(EditorGUIUtility.labelWidth);
-                            if (GUILayout.Button(new GUIContent("Turn the model 90° (Yaw Z)", "Adds 90 degrees to Orientation > Yaw Z. The Lab predicts this will clear its track warning. " +
-                                    "The turn is baked into the generated model. The Factory's own Rotation sets the facing in game. " +
-                                    "If the wheels and tracks then roll backward, negate Spin degrees. If the two tracks come out unequal, try the opposite quarter turn (Orientation's Z +180° button). " +
-                                    "On a fused model whose fuse left out unseen faces, Generate asks about any turn, as it does for the dial."), GUILayout.Width(200)))
-                                modelRot.z = turnedYaw;
-                        }
-                        GUI.enabled = !greyed;
-                    }
-                    using (new EditorGUI.DisabledScope(tracksStatic))
-                    {
-                        treadMode = EditorGUILayout.Popup(new GUIContent("Tread type", "HOW THE TRACK RUNS. Conveyor: the tread since 2026-07 - rigid cells with link bones on the wheel wraps, the straight runs sliding as shuttles, a short loop that restarts onto itself. Rigid links: learned from the T-62 - one complete link of the ground run is copied onto every place of the loop, each copy flat on its own bone, and the clip runs ONE FULL CIRCUIT, so nothing stretches and nothing snaps back (a longer clip, a polygon round each wheel). Tread detail then asks for bones per link, as far as the 126-bone wall allows; Tread speed sets the pace. Switch back any time - the choice is saved in the recipe."), treadMode == 1 ? 1 : 0, TreadModeNames);
-                        using (new EditorGUI.DisabledScope(treadMode != 1))
-                            treadLinkCount = VehicleLabRules.TreadLinkCount(EditorGUILayout.DelayedIntField(new GUIContent("Links per track (0 = measured)", "LINKS PER TRACK - RIGID LINKS ONLY. 0 = measured: the Lab finds the link length on the track's ground run and cuts by it. Any other number (4 to 126) cuts each track into that many links, whatever it measures.\n\nSet it when:\n- the track is a smooth band with the links only PAINTED on. There is nothing to measure, so Rigid links leave the band on the carriers (it sags under the road wheels mid-loop) and the Generate log says 'no measurable link pitch';\n- the model is not in metres. The measurement reads link lengths of 0.04 to 0.5 units;\n- the measured count is one off, or you want shorter links: more links wrap the wheels more smoothly and cost a bone each.\n\nA link about half as long as the smallest wrap wheel's radius is a good start (a half-track ran well on 49). The rig has a bone limit. If that reduces the requested count, Generate reports the resulting count. On a counted track the template link comes from the middle of the ground run. Tread detail still splits each link into cells. With 'Tracks keep pace with the wheels' unticked, Tread speed counts quarter links, so more links also make a longer clip."), treadLinkCount));
-                        using (new EditorGUI.DisabledScope(treadMode != 1))
-                            treadFollowWheels = EditorGUILayout.Toggle(new GUIContent("Tracks keep pace with the wheels", "RIGID LINKS ONLY. Ticked: the track runs at the rim speed of its own front or rear wheel, whichever is larger, at the Spin degrees dialed above, so the teeth and the links travel together - for a slower or faster track, change Spin degrees. The whole loop still takes a whole number of spin loops, so the pace is the nearest such step to the rim's (0.3 % off on a T-28 that takes six loops, more on a short track that takes fewer); Generate prints both. At Spin degrees 0 there is no rim travel and Tread speed sets the pace. Unticked: Tread speed below sets the pace, in quarter MOLDED links per spin loop - at most two links a loop, which on a finely linked track is a crawl beside wheels that turn a full round (a T-28, 2026-12-07: 0.4 a loop against a rim travelling 5.2). A recipe saved before this box loads with it unticked and keeps its pace."), treadFollowWheels);
-                        using (new EditorGUI.DisabledScope(treadMode == 1 && treadFollowWheels && Mathf.Abs(degrees) > 1e-6f))
-                            treadAdvCells = EditorGUILayout.IntSlider(new GUIContent("Tread speed (cells/loop)", "Belt advance per Spin loop, in cells (cell size set by Tread detail below). At detail 4: 4 cells = one full link — the belt matches the big wrap wheels exactly; 3 = slightly slower. Restarts stay invisible at any value (the pattern maps onto the cleat sub-grid). Greyed out under Rigid links with 'Tracks keep pace with the wheels' ticked: the wheels set the pace there."), treadAdvCells, 1, 8);
-                        int di = System.Array.IndexOf(TreadDetailValues, treadCellsPerLink); if (di < 0) di = 0;
-                        di = EditorGUILayout.Popup(new GUIContent("Tread detail (cells/link)", "THE BONES DIAL: how many rigid tread pieces per molded track link. Above 1 splits links (smoother wheel wraps, more bones); below 1 MERGES links (one bone carries 2 or 4 links — the escape hatch for finely-molded tracks like the Bradley's 0.186 pitch, where even one-per-link is 75 bones a side). Tread speed is in these cells; the pattern still maps at every restart."), di, TreadDetailLabels);
-                        treadCellsPerLink = TreadDetailValues[di];
-                    }
-                    // road-wheel/roller and rear-idler speeds are AUTOMATIC: rims match the belt's advance
-                    // (belt-continuity), each snapped to its own spoke-symmetry grid for pop-free loop restarts
-                    // (both proven manually via dials first, then automated at the user's request)
-                }
-                }   // end spin-inert DisabledScope
-            }
-
-            // VERTICES CONTROL — its own section (2026-09-05 user requests: the reduce dials and the two facing
-            // checkboxes lived inside Spin, where they had no business). Everything here reshapes the exported
-            // GEOMETRY at Generate: facing fixes (double-sided, winding) + the three source-side reduction tiers.
-            {
-                int nRig = ActiveParts.Count(p => p.role == Role.Rigging), nStr = ActiveParts.Count(p => p.role == Role.Structure), nBod = ActiveParts.Count(p => p.role == Role.Body);
-                int nOar = ActiveParts.Count(p => p.role == Role.Oar), nSail = ActiveParts.Count(p => p.role == Role.Sail);
-                int nRud = ActiveParts.Count(p => p.role == Role.Rudder);
-                int nWhl = ActiveParts.Count(p => IsWheel(p.role));   // the wheel reduce dial reaches the Secondary wheels too
-                int nFlp = ActiveParts.Count(p => p.role == Role.Flip);
-                int nPre = ActiveParts.Count(p => p.role == Role.Preserve);
-                int nDet = ActiveParts.Count(p => p.role == Role.Detail);
-                int nShr = ActiveParts.Count(p => p.role == Role.Shroud);
-                int nGun = ActiveParts.Count(p => p.role == Role.Gun);
-                int nTur = ActiveParts.Count(p => p.role == Role.Turret);
-                int nWin = ActiveParts.Count(p => p.role == Role.Window);
-                int nRai = ActiveParts.Count(p => p.role == Role.Railing);
-                int nCha = ActiveParts.Count(p => p.role == Role.Chain);
-                int nDck = ActiveParts.Count(p => p.role == Role.Deck);
-                int nSec = ActiveParts.Count(p => p.role == Role.Secondaries);
-                int nCat = ActiveParts.Count(p => p.role == Role.Caterpillar);
-                int nDef = ActiveParts.Count(p => p.role == Role.Default);
-                string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
-                if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
-                // Only tiers with parts marked make the header — five always-on entries would drown it.
-                string reduceSummary = null;
-                var twoSidedGroupsNow = TwoSidedGroupRoles(); bool boxesCount = !FastPath;   // on the fast path the boxes are inert, like the dials
-                void Tier(int n, string label, float pct, Role? group = null) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%" + (boxesCount && group.HasValue && twoSidedGroupsNow.Contains((int)group.Value) ? " 2-sided" : ""); }
-                Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, sailSingleSided && boxesCount ? "sail (not doubled)" : "sail", sailReducePct); Tier(nRud, rudderSingleSided && boxesCount ? "rudder (not doubled)" : "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); if (CaterpillarDialApplies) Tier(nCat, "caterpillar", caterpillarReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
-                if (Section(ref foldReduce, "Vertices control — facing & density at the source",
-                        facingSummary == null && reduceSummary == null ? "geometry exported as authored"
-                            : facingSummary == null ? reduceSummary
-                            : reduceSummary == null ? facingSummary : facingSummary + " · " + reduceSummary))
-                {
-                    doubleSided = EditorGUILayout.ToggleLeft(new GUIContent("  Double-sided (fix see-through parts)",
-                        "The game culls backfaces, so single-sided / CAD parts (thin spokes, flat plates) render see-through from the wrong angle. On: the exported Spin GLB gets a reversed, slightly-inset copy of every face, making it genuinely two-sided at the source — the animated bake and both previews then just work. Doubles the triangle count; leave off for already-solid models. Marked Oar and Preserve meshes are never doubled — galley blades are authored as front/back pairs, and doubling them z-shimmers (Sail/Flag/Rudder are double-sided by their ROLE regardless of this switch; a Sail or Rudder row whose 2-sided box is unticked is left as authored by this switch too)."), doubleSided);
-                    int flipAffected = list.Count(x => x.flip > 0 && !FixSkips(x.role));
-                    bool flipProbed = list.Any(x => x.flip >= 0);
-                    fixInsideOut = EditorGUILayout.ToggleLeft(new GUIContent(
-                        "  Fix inside-out faces" + (flipProbed ? $"   (⟲ would flip {flipAffected} part(s) — marked in the list)" : "   (re-Probe to see which parts it would flip)"),
-                        "For a source whose winding ships partly INVERTED — you see through the near hull wall from outside while the far wall's interior renders. On: islands that provably face the hull's interior (inverted side planking) are REVERSED at export — no extra triangles; everything else keeps the artist's winding, as do marked Sail, Oar, Rudder and Preserve meshes. A Flip-marked part composes with this as an XOR (per island): where this fix flips, the Flip mark cancels it back. Sails are a ROLE (dropdown): mark the canvas instead of relying on any detection — marked sails are double-sided (the Sail row's 2-sided box, ticked unless you untick it) and hide at idle. " +
-                        "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
-                    EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. A group without the box shows it greyed: hover it for the reason.", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField("  On the Sail and Rudder rows the box is the role's own doubling of EVERY face, ticked as it always was: untick it for a sail or rudder the source already models with both sides, and it ships without the extra layer.", EditorStyles.miniLabel);
-                    // THE FIX AND A TWO-SIDED PART (review of PR 336, measured 2026-12-03). The fix judges every joined mesh about an axis
-                    // taken from that mesh's own vertices, and a two-sided part is a mesh of its own: what is left of its bone's mesh
-                    // has another axis, so the fix winds some of ITS faces differently. With the Body and Default boxes checked: 37 of
-                    // 9,963 triangles of the Khelandion's remaining hull mesh, 594 of 67,858 of the Espana's. (A Two-sided, Rudder,
-                    // Preserve or Flip part always did the same; a box does it for a whole group.)
-                    if (fixInsideOut && TwoSidedParts(list).Any())
-                        EditorGUILayout.HelpBox("Fix inside-out faces is on and " + TwoSidedParts(list).Count() + " part(s) are two-sided. The fix judges each joined mesh about its own axis, and a " +
-                            "two-sided part leaves its bone's mesh: the fix can then turn faces of the OTHER parts that it left alone before, or leave ones it turned " +
-                            "(the list's marks do not show this: they are judged about the whole model). Look the model over after Generate; mark a part Flip where a face turned.", MessageType.Info);
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nDef == 0))
-                    {
-                        defaultReducePct = EditorGUILayout.Slider(WeldDial("Default reduce (%)",
-                            "The CATCH-ALL tier (2026-09-19): every part still marked Default — nothing chosen for it — " +
-                            "cut by this one dial at Generate, exactly as Body parts are (seams welded, then collapse; no " +
-                            "exemptions). A model whose thousand small fittings are all undecided slims in one move, " +
-                            "without marking each one. Marking a part anything else takes it out of this tier. Every part is " +
-                            "cut on its own, so a model with thousands of undecided shards spends real time in Blender here — " +
-                            "watch the Generate log. 0 = untouched."),
-                            defaultReducePct, ReduceDialMin, 95f);
-                        defaultTwoSided = TwoSidedBox(defaultTwoSided, "Default");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nRig == 0))
-                    {
-                        riggingReducePct = RopeDial(new GUIContent("Rigging reduce (%)",
-                            "Percentage of vertices REMOVED from Rigging-marked parts at Generate (dissolve + collapse on the raw mesh — ropes thin to lines, at the " +
-                            "source — every preview and the bake see the slim mesh). Rope/line geometry is dense but barely " +
-                            "visible at game distance; mark it Rigging in the dropdown and dial how hard to cut. 0 = untouched."),
-                            riggingReducePct);
-                        NoTwoSidedBox(false, "Rigging has no 2-sided box: beside marked sails it rides the Sail bone, where the canvas rule would double every face of a 2-sided part. Mark a single part Two-sided instead.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nShr == 0))
-                    {
-                        shroudReducePct = RopeDial(new GUIContent("Shroud reduce (%)",
-                            "The STANDING rigging's own dial — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the " +
-                            "raw mesh, no weld: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
-                            "sailing ship and usually want a harder cut than the running rigging. Shroud parts never ride the Sail " +
-                            "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
-                            shroudReducePct);
-                        shroudTwoSided = TwoSidedBox(shroudTwoSided, "Shroud");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nRai == 0))
-                    {
-                        railingReducePct = RopeDial(new GUIContent("Railing reduce (%)",
-                            "The Railing parts' own dial - deck railings, stanchions, guard wires, ladders. Hundreds of thin posts " +
-                            "and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on " +
-                            "the raw mesh, no weld: posts thin to lines) but separately, so the railings can take a harder cut than " +
-                            "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
-                            railingReducePct);
-                        railingTwoSided = TwoSidedBox(railingTwoSided, "Railing");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nCha == 0))
-                    {
-                        chainReducePct = RopeDial(new GUIContent("Chain reduce (%)",
-                            "The Chain parts' own dial - anchor chains and chain cables. Links by the hundred, each a tiny closed " +
-                            "ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + " +
-                            "collapse on the raw mesh, no weld) but separately, so the chains can take a harder cut than the " +
-                            "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
-                            chainReducePct);
-                        chainTwoSided = TwoSidedBox(chainTwoSided, "Chain");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nTur == 0))
-                    {
-                        turretReducePct = EditorGUILayout.Slider(WeldDial("Turret reduce (%)",
-                            "The Turret parts' own reduction tier (everything on the Turret bone). A ripped turret carries hatches, " +
-                            "periscopes, bolts and vision blocks modelled for a close-up. Seams welded within each material, then " +
-                            "collapse, at Generate (the dial counts welded vertices), before the Turret bone is measured, so its " +
-                            "pivot comes from the reduced mesh. 0 = untouched."),
-                            turretReducePct, ReduceDialMin, 95f);
-                        turretTwoSided = TwoSidedBox(turretTwoSided, "Turret");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nGun == 0))
-                    {
-                        gunReducePct = EditorGUILayout.Slider(WeldDial("Gun reduce (%)",
-                            "The Gun parts' own reduction tier (the barrel assembly on the Gun bone). CAD barrels, breeches and " +
-                            "muzzle brakes are turned from dense rings for what reads as a tube at game distance. Seams welded " +
-                            "within each material, then collapse, at Generate (the dial counts welded vertices), before the Gun " +
-                            "bone is measured, so the recoil and the muzzle tip still come from the reduced tube. 0 = untouched."),
-                            gunReducePct, ReduceDialMin, 95f);
-                        gunTwoSided = TwoSidedBox(gunTwoSided, "Gun");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nSec == 0))
-                    {
-                        secondariesReducePct = EditorGUILayout.Slider(WeldDial("Secondaries reduce (%)",
-                            "The Secondaries parts' own dial - the secondary armament: casemate guns, small mounts and their shields, " +
-                            "dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (weld within " +
-                            "each material, then the collapse) but separately, so the small guns can take a harder cut than the main " +
-                            "battery. The parts stay rigid with the hull: no bone of their own. Mark parts Secondaries in the " +
-                            "dropdown (or press Y). 0 = untouched."),
-                            secondariesReducePct, ReduceDialMin, 95f);
-                        secondariesTwoSided = TwoSidedBox(secondariesTwoSided, "Secondaries");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nWin == 0))
-                    {
-                        windowReducePct = EditorGUILayout.Slider(WeldDial("Window reduce (%)",
-                            "The Window parts' own reduction tier: glazing - portholes, bridge windows, windshields, skylights. Panes " +
-                            "are often modelled as dense curved or bevelled sheets that read as a flat glint at game distance. Seams " +
-                            "welded within each material, then collapse, at Generate (the dial counts welded vertices). 0 = untouched."),
-                            windowReducePct, ReduceDialMin, 95f);
-                        windowTwoSided = TwoSidedBox(windowTwoSided, "Window");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nStr == 0))
-                    {
-                        structureReducePct = EditorGUILayout.Slider(WeldDial("Structure reduce (%)",
-                            "The SECOND reduction tier: small-but-dense DETAIL geometry (railings, a carved bow figure) that " +
-                            "is more visible than rigging, so it usually takes a gentler cut. Mark parts Structure in the " +
-                            "dropdown; seams welded, then collapse, at Generate (the dial counts welded vertices), separate dial. 0 = untouched."),
-                            structureReducePct, ReduceDialMin, 95f);
-                        structureTwoSided = TwoSidedBox(structureTwoSided, "Structure");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nBod == 0))
-                    {
-                        bodyReducePct = EditorGUILayout.Slider(WeldDial("Body reduce (%)",
-                            "The THIRD reduction tier: parts explicitly marked Body. Default 0 = untouched — the hull is the " +
-                            "model's face, and the Factory's global 'Reduce to ~tris' is usually the smarter place to slim " +
-                            "it. Use this only when the reviewed body geometry is itself needlessly dense at the source."),
-                            bodyReducePct, ReduceDialMin, 95f);
-                        bodyTwoSided = TwoSidedBox(bodyTwoSided, "Body");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nDck == 0))
-                    {
-                        deckReducePct = EditorGUILayout.Slider(WeldDial("Deck reduce (%)",
-                            "The Deck parts' own dial - the decks: a few large flat faces the eye reads at once. Cut like Body " +
-                            "(weld within each material, then the collapse) but separately, so a deck can keep its big faces while " +
-                            "the hull and fittings take a harder cut (2026-11-27, the Saleg's Revenge: at Body 65 % its deck lost a " +
-                            "wedge once the fuse had left out its hidden faces). Mark parts Deck in the dropdown (or press K). 0 = untouched."),
-                            deckReducePct, ReduceDialMin, 95f);
-                        deckTwoSided = TwoSidedBox(deckTwoSided, "Deck");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nOar == 0))
-                    {
-                        oarReducePct = EditorGUILayout.Slider(WeldDial("Oar reduce (%)",
-                            "Cuts the Oar-marked meshes themselves (a galley's merged oar meshes can be very dense). " +
-                            "Runs BEFORE the per-oar clustering and skinning, so the bones and weights land on the slim " +
-                            "mesh; separate oars stay separate. Keep it gentle — the blades are thin sheets and over-" +
-                            "cutting shows at the waterline. 0 = untouched."),
-                            oarReducePct, ReduceDialMin, 95f);
-                        NoTwoSidedBox(false, "Oars are never doubled: blades are authored as front/back pairs.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nSail == 0))
-                    {
-                        sailReducePct = EditorGUILayout.Slider(WeldDial("Sail reduce (%)",
-                            "Cuts the Sail-marked canvas at the source. Worth a look because sails are exported DOUBLE-" +
-                            "sided — every vertex kept here ships twice (with the 2-sided box at the end of this row ticked) — " +
-                            "but the canvas curvature is the sail's whole shape, so cut gently. 0 = untouched."),
-                            sailReducePct, ReduceDialMin, 95f);
-                        sailSingleSided = !RoleDoubledBox(!sailSingleSided, "Sail",
-                            "the Sail role doubles every face of the canvas - a copy facing the other way, set a hair inside -, so a one-sheet sail shows from both tacks.",
-                            "the canvas is not doubled.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nRud == 0))
-                    {
-                        rudderReducePct = EditorGUILayout.Slider(WeldDial("Rudder reduce (%)",
-                            "Cuts the Rudder-marked parts at the source. Rudders are exported DOUBLE-sided — every kept " +
-                            "vertex ships twice (with the 2-sided box at the end of this row ticked) — so a dense rudder pays " +
-                            "double; the cut runs before the doubling. " +
-                            "0 = untouched."),
-                            rudderReducePct, ReduceDialMin, 95f);
-                        rudderSingleSided = !RoleDoubledBox(!rudderSingleSided, "Rudder",
-                            "the Rudder role doubles every face - a copy facing the other way, set a hair inside -, so a rudder blade of one sheet, or one wound inside-out on a side, shows from both sides.",
-                            "the rudder is not doubled.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nWhl == 0))
-                    {
-                        wheelReducePct = EditorGUILayout.Slider(WeldDial("Wheel reduce (%)",
-                            "Cuts the Wheel-marked parts at the source. CAD-style rims — bolted flanges, individual " +
-                            "spokes — carry far more vertices than a spinning disc ever shows at game distance. Runs " +
-                            "before the wheel clustering and axle inference, which read the slim mesh. Each part keeps " +
-                            "at least 8 verts, so triangle-soup wheels (hundreds of tiny shards) cut less than the dial " +
-                            "asks — the log prints the real total. 0 = untouched."),
-                            wheelReducePct, ReduceDialMin, 95f);
-                        NoTwoSidedBox(false, "Wheel has no 2-sided box: the spoke snap looks a wheel up as one mesh by its bone, and a 2-sided part ships as a mesh of its own. See-through spokes: the Double-sided switch above.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))
-                    {
-                        // drawn on the weld tiers' track, so its 0 sits where every dial's does; left of 0 the value stays 0
-                        caterpillarReducePct = Mathf.Max(0f, EditorGUILayout.Slider(new GUIContent("Caterpillar reduce (%)",
-                            "Cuts the Caterpillar-marked tracks at the source. What it cuts depends on how the track runs (Spin section):\n\n" +
-                            "RIGID LINKS - every link of the loop is a copy of ONE template link, so the dial cuts that link (laid flat: " +
-                            "seams welded, then collapse) before it is copied. Every link stays identical, and the link count, the belt's " +
-                            "path and its speed do not change - only the link's own shape. The dial's target for a link never goes below 8 vertices.\n\n" +
-                            "STATIC TRACKS (the box, or Spin switched off) - the tracks are hull geometry: cut like Wheel or Body parts.\n\n" +
-                            "CONVEYOR - not applied, and this row is greyed: the conveyor re-cuts its band to short edges so it can bend, " +
-                            "which would undo the dial. Pick Rigid links (Tread type) or Static tracks.\n\n" +
-                            "Tracks are often the densest part of a tank: the Generate log prints each link's real before/after, and " +
-                            "Verify counts the whole tread after a Generate. This dial only reduces: left of 0 it stays at 0. 0 = untouched."),
-                            CaterpillarPct, ReduceDialMin, 95f));
-                        NoTwoSidedBox(false, "Caterpillar has no 2-sided box: the tread rig rebuilds the track and skins it link by link, and a 2-sided part ships as a mesh of its own. See-through tracks: the Double-sided switch above.");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nFlp == 0))
-                    {
-                        flipReducePct = EditorGUILayout.Slider(WeldDial("Flip reduce (%)",
-                            "Cuts the Flip-marked parts at the source. Flip = winding reversed ONCE at export, on top " +
-                            "of the inside-out fix: a part the fix flips wrongly (a deck, a stern overhang) lands back " +
-                            "on its authored winding; with the fix off it corrects a part authored inside-out. " +
-                            "0 = untouched."),
-                            flipReducePct, ReduceDialMin, 95f);
-                        NoTwoSidedBox(false, "Flip has no 2-sided box: the role is one reversal of the winding, and a 2-sided part is never reversed.");
-                    }
-                    // Detail before Preserve (user 2026-09-19): Preserve is the exception, and an exception reads last.
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nDet == 0))
-                    {
-                        detailReducePct = EditorGUILayout.Slider(WeldDial("Detail reduce (%)",
-                            "Cuts the Detail-marked parts at the source — a plain reduction tier of its own, for " +
-                            "ornament/trim geometry that wants a dial between Structure and Body. No exemptions: the " +
-                            "winding fix and doubling treat Detail like Body. 0 = untouched."),
-                            detailReducePct, ReduceDialMin, 95f);
-                        detailTwoSided = TwoSidedBox(detailTwoSided, "Detail");
-                    }
-                    using (new EditorGUILayout.HorizontalScope())
-                    using (new EditorGUI.DisabledScope(nPre == 0))
-                    {
-                        preserveReducePct = EditorGUILayout.Slider(WeldDial("Preserve reduce (%)",
-                            "Cuts the Preserve-marked parts at the source. 0 (the default) keeps Preserve's promise — " +
-                            "byte-identical geometry. A non-zero dial opts reduction in; every OTHER exemption (no " +
-                            "winding fix, no doubling) always holds."),
-                            preserveReducePct, ReduceDialMin, 95f);
-                        NoTwoSidedBox(false, "Preserve has no 2-sided box: the role promises no doubling.");
-                    }
-                }
-            }
-
-            // TRAILS — a split-trail gun's DEPLOY. The arms marked Trail get a bone hinged at their body end and a
-            // separate "Deploy" action that swings them open, mirrored per side; `Spin` keeps the wheels rolling
-            // with the arms at their folded rest. Assign in the Lab as: Idle/reference `Deploy`, Idle stance
-            // `Deploy[N..N]`, Movement `Spin`, After-move `Deploy`, Pre-move `Deploy[N..0]`.
-            int deploySails = ActiveParts.Count(p => p.role == Role.Sail);
-            int deployBanners = FastPath ? 0 : ActiveParts.Count(p => p.role == Role.Banner);   // the fast path builds no Banner bone: no box to offer there
-            if (Section(ref foldTrails, "Deploy — trails opening, sails furling",
-                    (ActiveParts.Count(p => p.role == Role.Trail) == 0 && deploySails == 0 && deployBanners == 0) ? "no trails or sails marked"
-                        : string.Join(" · ", new[] {
-                            ActiveParts.Count(p => p.role == Role.Trail) > 0 ? $"{ActiveParts.Count(p => p.role == Role.Trail)} trail(s) · {trailSpreadDeg:0.#}° over {trailFrames} frames" : null,
-                            gunDeployElev != 0f ? $"gun +{gunDeployElev:0.#}°" : null,
-                            deploySails > 0 ? (sailFoldIdle ? $"sail curls {sailFoldAngleDeg:0.#}° over {Mathf.Max(1, sailFoldFrames)} frames" : "sail hides at idle") : null,
-                            deployBanners > 0 ? (bannerHide ? "banners hide while moving" : "banners always shown") : null,
-                          }.Where(s => s != null))))
-            {
-                using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
-                {
-                    trailSpreadDeg = EditorGUILayout.Slider(new GUIContent("Spread (deg)",
-                        "How far each trail swings OUT from its towing position when the gun deploys — mirrored per " +
-                        "side, hinged at the arm's body end and rotated about the vertical. The M114's trails open " +
-                        "to roughly 35–45°. 0 = no deploy motion."), trailSpreadDeg, 0f, 90f);
-                    trailFrames = EditorGUILayout.IntSlider(new GUIContent("Deploy frames",
-                        "Length of the 'Deploy' clip in frames. " + FrameTiming), trailFrames, 2, 60);
-                }
-                // SAIL FURL (2026-09-09, user: "like the deployment mechanic ... move it to deploy section"):
-                // the canvas is the naval deploy — its Furl clip is held as the idle stance and, with frames,
-                // PLAYED by Pre-move/After-move exactly like the trails' Deploy.
-                if (deploySails > 0)
-                {
-                    EditorGUILayout.HelpBox(sailFoldIdle
-                        ? "Sails marked, FOLD mode: the 'Furl' clip CURLS the canvas up to the yard over " +
-                          $"{Mathf.Max(1, sailFoldFrames)} frame(s) (a hand-close roll on generated fold bones — the sail stays visible, " +
-                          "like the vanilla ships'). Assign after baking: Idle/reference = Spin[0..0] (defines the rest — never put Furl " +
-                          $"here) · Idle stance (override) = Furl[{Mathf.Max(1, sailFoldFrames)}..{Mathf.Max(1, sailFoldFrames)}] (sails folded) · Movement = Spin (sails up) · " +
-                          $"Pre-move = Furl[{Mathf.Max(1, sailFoldFrames)}..0] and After-move = Furl[0..{Mathf.Max(1, sailFoldFrames)}] to PLAY the gather (leave both " +
-                          "EMPTY for a one-tick swap). Keep bone translations can stay OFF: the stance is pure rotation."
-                        : "Sails marked: the rig authors a separate 'Furl' clip whose frame 1 FLIPS the canvas below the keel " +
-                          "(rotation-only, the Deploy-proven stance mechanism) — a STANCE, never an animation to play. Assign after baking: " +
-                          "Idle/reference = Spin[0..0] (defines the rest — never put Furl here, or the bind adopts the struck pose) · " +
-                          "Idle stance (override) = Furl[1..1] (no sails) · Movement = Spin (sails up) · After-move and Pre-move EMPTY — " +
-                          "the state change swaps the pose in one tick. Keep bone translations can stay OFF: the stance is pure rotation.",
-                        MessageType.None);
-                    sailFoldIdle = EditorGUILayout.ToggleLeft(new GUIContent("  Fold sail at idle (instead of hiding)",
-                        "On: the idle stance gathers the canvas into a visible bundle at the yard — the vanilla ships' " +
-                        "brailed-up look, the underside folding up to the beam — via a Sail→SailF1..F3 fold chain, pure rotation keys. Rigging keeps " +
-                        "standing (it rides the root Sail bone). Off (default): the canvas flips below the keel and " +
-                        "disappears at idle, as before. Regenerate + rebake to apply. Not available on the source-" +
-                        "skeleton fast path (the fold needs generated bones and band skinning)."), sailFoldIdle);
-                    using (new EditorGUI.DisabledScope(!sailFoldIdle))
-                    {
-                        sailFoldFrames = EditorGUILayout.IntSlider(new GUIContent("  Fold frames",
-                            "Frames the Furl clip spends gathering the canvas. Assign Pre-move = Furl[N..0] and " +
-                            "After-move = Furl[0..N] in the Animation Lab and the game PLAYS the fold/unfold at " +
-                            "stop/start (the split-trail Deploy pattern); with those empty the pose still swaps in " +
-                            "one tick regardless of this number."), Mathf.Max(1, sailFoldFrames), 1, 60);
-                        sailFoldAngleDeg = EditorGUILayout.Slider(new GUIContent("  Curl (° total)",
-                            "TOTAL degrees the canvas rolls through, split over the three fold joints — all bending " +
-                            "the same way, like fingers closing onto a palm. 270 (default) = 90 per joint, the " +
-                            "canvas's foot lands at the beam in a C-shaped roll; less = a looser, more open curl; " +
-                            "360 wraps a full turn."), sailFoldAngleDeg, 90f, 360f);
-                        sailFoldReverse = EditorGUILayout.ToggleLeft(new GUIContent("  Reverse curl direction",
-                            "Mirrors the roll to the other side of the sail plane. Which way is 'backwards' depends " +
-                            "on the source model's facing, so it can't be auto-derived — if the curl tucks toward the " +
-                            "bow (or through the mast), tick this."), sailFoldReverse);
-                        sailFoldSag = EditorGUILayout.Slider(new GUIContent("  Sag (gravity)",
-                            "Drapes the folded roll: gravity pulls every cloth segment toward hanging vertical, " +
-                            "squashing the roll's horizontal spread while the curl shape survives. 0 = the free " +
-                            "zero-g curl; 0.5 ≈ half the horizontal width; 1 = hangs flat. The hand-close motion " +
-                            "is unchanged."), sailFoldSag, 0f, 1f);
-                    }
-                }
-                // BANNERS — shown or hidden while moving (2026-12-26, user: "a checkbox ... that will explicitly hide the
-                // banner while moving, meaning by default it will always show at the same location"). Drawn before the
-                // flag block: ticked, the banners are flag parts in everything that block says and dials.
-                if (deployBanners > 0)
-                {
-                    bannerHide = EditorGUILayout.ToggleLeft(new GUIContent("  Hide banners while moving",
-                        "Off (default): a part marked Banner is always shown, in the same place on the model - at idle and " +
-                        "while moving. It rides the hull: no clip moves it on its own, and it takes no part in the flags' strike or fold. " +
-                        "On: banners move as the flags do - struck below the keel while moving, or folded with them in " +
-                        "Fold mode. That is the rig's motion: it shows in the preview here and in an ANIMATED bake. A static bake " +
-                        "drops the rig and shows the banner all the time, with the box in either state. Regenerate + rebake to apply."), bannerHide);
-                    if (!bannerHide)
-                        EditorGUILayout.HelpBox("Banners marked: always shown, in the same place on the model, at idle and while moving. " +
-                            "They need no clip of their own and none assigned for them.", MessageType.None);
-                    else   // the box acts on the rig: say where that is seen, so a static bake's banner is no surprise
-                        EditorGUILayout.HelpBox("Banners hide with the flags while moving: in the preview here and in an animated bake. " +
-                            "A static bake drops the rig, so there the banner is always shown.", MessageType.None);
-                }
-                // FLAG FOLD — the land-unit deploy: a Flag-marked tripod/stand folds at its TOP hinge instead
-                // of the naval below-keel strike, and the fold PLAYS (2026-09-16, the TOW tripod).
-                // Asked of what RIDES the Flag bone: the flags, and the banners only under the box above.
-                int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));
-                string flagNoun = ActiveParts.Any(p => p.role == Role.Flag) ? "Flags" : "Hidden banners";   // banners alone under the box: say whose motion this is
-                if (deployFlags > 0)
-                {
-                    EditorGUILayout.HelpBox(flagFoldOn
-                        ? flagNoun + " marked, FOLD mode: the 'Furl' clip FOLDS them " +
-                          $"{flagFoldDeg:0.#}° at their TOP hinge over {flagFoldFrames} frame(s) — deployed at idle" +
-                          (Mathf.Abs(flagFoldDeg) < 0.01f ? " AND while moving (angle 0 = no fold, never struck)" : ", tucked while moving") +
-                          ". Assign after baking (or press Auto-detect): Idle/reference = Furl[0..0] (the DEPLOYED frame — " +
-                          "never Spin[0..0]: Spin holds the folded pose on every frame, and a folded reference bakes into " +
-                          $"the rest skeleton and the bake's grounding lifts the model into the sky) · Movement = Spin · Pre-move = Furl[0..{flagFoldFrames}] " +
-                          $"(folds before moving — the unit WAITS for it) · After-move = Furl[{flagFoldFrames}..0] (redeploys on arrival)."
-                        : flagNoun + " marked: they fly at idle and are struck below the keel while moving (an instant stance " +
-                          "swap — the naval default). For a tripod/stand, tick Fold mode below: the part then folds at its " +
-                          "TOP hinge by the dialed angle — or stays deployed at angle 0 — instead of mirroring under the model.", MessageType.None);
-                    flagFoldOn = EditorGUILayout.ToggleLeft(new GUIContent("  Fold mode (instead of the naval strike)",
-                        "On: flag parts hinge at the TOP of their geometry and fold by the angle below while moving — " +
-                        "angle 0 means they simply STAY DEPLOYED (never struck). Off: the naval default — flags " +
-                        "mirrored below the keel while moving. Regenerate + rebake to apply."), flagFoldOn);
-                    using (new EditorGUI.DisabledScope(!flagFoldOn))
-                    {
-                        flagFoldDeg = EditorGUILayout.Slider(new GUIContent("  Flag fold (°)",
-                            "How far the flag parts fold about their TOP hinge while the unit moves. 0 = stay deployed; " +
-                            "~100 tucks a tripod against its mount; negative folds the other way."), flagFoldDeg, -175f, 175f);
-                    }
-                    using (new EditorGUI.DisabledScope(!flagFoldOn || Mathf.Abs(flagFoldDeg) < 0.01f))
-                        flagFoldFrames = EditorGUILayout.IntSlider(new GUIContent("  Flag fold frames",
-                            "Frames the fold takes. Assign Pre-move = Furl[0..N] and After-move = Furl[N..0] and " +
-                            "the game plays the fold at move start/stop, waiting for it like the howitzer's trails. " + FrameTiming),
-                            Mathf.Max(1, flagFoldFrames), 1, 60);
-                }
-                using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
-                {
-                    EditorGUILayout.HelpBox("Assign after baking: Idle/reference = Deploy · Idle stance = Deploy[" +
-                        trailFrames + ".." + trailFrames + "] · Movement = Spin · After-move = Deploy · Pre-move = Deploy[" +
-                        trailFrames + "..0]", MessageType.None);
-                }
-            }
-
-            // GUN — pivot, deploy raise, recoil (2026-09-26, user: "I cannot set this value, why is it in deploy anyway?"):
-            // the gun's own section. The pivot used to sit inside Deploy, greyed out until a gun role was marked; it is a
-            // recipe value that the Animation Lab's pivot preview now names, so it is always editable here, and the note
-            // below says when it takes effect. The deploy raise still rides the Deploy clip (it says so).
-            int nGunParts = ActiveParts.Count(p => p.role == Role.Gun || p.role == Role.Muzzle || p.role == Role.Cradle);
-            if (Section(ref foldGun, "Gun — pivot, deploy raise & recoil",
-                    nGunParts == 0 ? "no gun parts marked"
-                        : string.Join(" · ", new[] {
-                            $"pivot {gunPivot:0.00}",
-                            gunDeployElev != 0f ? $"raise +{gunDeployElev:0.#}° on deploy" : null,
-                            recoilDist > 0f ? $"recoil {recoilDist:0.##} of tube" : null,
-                            rollBack > 0f ? $"rolls back {rollBack:0.##} of tube" : null }.Where(x => x != null))))
-            {
-                // THE PIVOT: the Gun bone's origin, and so where the runtime elevation turns (Animation Lab > Gun elevation
-                // rotates the bone about ITS OWN ORIGIN). Always editable: the Animation Lab's Pivot slider previews the
-                // effect on the baked model and names the value to dial here; Generate places the bone, Bake ships it.
-                gunPivot = EditorGUILayout.Slider(new GUIContent("Gun pivot (breech→muzzle)",
-                    "Where the Gun bone sits along the gun assembly — and therefore where the barrel ELEVATES " +
-                    "from, measured along the TUBE: 0 = the breech end, 1 = the muzzle, 0.5 = halfway along it. " +
-                    "(Until 2026-09-26 exactly 0.5 meant something else — the whole assembly's bounding-box centre, " +
-                    "cradle included — so a gun left at the default moves slightly the next time it is generated.) " +
-                    "A real gun pivots at " +
-                    "its trunnions: ~0.4 on the M114. Too far forward and the breech swings down through the " +
-                    "carriage when the gun elevates."), gunPivot, 0f, 1f);
-                if (nGunParts == 0)
-                    EditorGUILayout.HelpBox("No Gun, Muzzle or Cradle part is marked yet — the value is kept in the recipe and " +
-                    "places the Gun bone as soon as one is. Mark the barrel Gun (G) in the parts list above.", MessageType.None);
-                else
-                    EditorGUILayout.HelpBox("Takes effect at Generate (the bone is placed there), then Bake in the Animation Lab. " +
-                    "To find the value: Animation Lab > Pivot (breech→muzzle, preview) turns the baked model about any point and names it.", MessageType.None);
-                gunDeployElev = EditorGUILayout.Slider(new GUIContent("Gun raise on deploy (deg)",
-                    "Degrees the gun elevates ACROSS the Deploy clip — same frames as the trail spread, because " +
-                    "a towed gun travels clamped level over its closed trails and only comes up once they are " +
-                    "planted. Every use the state machine makes of Deploy carries it: unfold raises, the " +
-                    "reversed clip lowers it back onto the travel lock before the unit rolls, the held last " +
-                    "frame keeps it up. Composes with the Animation Lab's runtime 'Gun elevation — max', which " +
-                    "writes a separate channel — dial that one against this raised base, not against level. " +
-                    "0 = leave the gun level. Needs trails: the Deploy clip is what carries it."),
-                    gunDeployElev, 0f, 45f);
-                if (gunDeployElev != 0f && ActiveParts.Count(p => p.role == Role.Trail) == 0)
-                    EditorGUILayout.HelpBox("No trails marked — there is no Deploy clip to carry the raise, so " +
-                        "this is doing nothing. Mark the trail arms (T) first.", MessageType.Warning);
-                // MUZZLE marking is optional, so say what it is FOR rather than leaving the role a mystery in
-                // the dropdown — and say plainly that it is not a bone, which is the thing to get wrong.
-                // The three gun roles all weld to the ONE Gun bone, so the dropdown alone cannot explain why they
-                // are separate. Say what each one is FOR — the differences only appear in the span and, later,
-                // in recoil.
-                int nM = ActiveParts.Count(p => p.role == Role.Muzzle), nC = ActiveParts.Count(p => p.role == Role.Cradle);
-                EditorGUILayout.HelpBox(
-                    "Gun · Cradle · Muzzle all weld to the one Gun bone — they elevate together about the " +
-                    "trunnions. They differ in what else they mean:\n" +
-                    "• Gun — the tube itself. Defines the breech→muzzle span the pivot above slides along, and " +
-                    "it is the part that will KICK BACK when recoil is authored.\n" +
-                    "• Cradle — the frame that holds the tube (trunnions, recoil cylinders, the trough it slides " +
-                    "in). Kept OUT of the span, because a cradle stops well short of the muzzle and would " +
-                    "otherwise shrink it. It is what STAYS while the barrel recoils.\n" +
-                    "• Muzzle — a separately-modelled brake or flash hider. Pins the tip exactly instead of " +
-                    "guessing at the gun bbox's far extreme, and the run reports the measured fire origin for " +
-                    "the Animation Lab's Muzzle offset. Skip it if the brake is modelled INTO the barrel mesh."
-                    + (nM + nC > 0 ? $"\n\nMarked: {nC} cradle, {nM} muzzle." : ""), MessageType.None);
-
-                // RECOIL — the one motion that needs Gun and Cradle on SEPARATE bones, so it lives with them.
-                recoilDist = EditorGUILayout.Slider(new GUIContent("Recoil (fraction of tube)",
-                    "How far the tube kicks back when the gun fires, as a fraction of its OWN length — so the " +
-                    "dial means the same thing on any model at any scale. 0 = off, and off means no Barrel bone " +
-                    "is created at all, so a gun that never recoils costs nothing.\n\n" +
-                    "AN ELEVATED GUN WANTS LESS. Sliding back down a raised bore drives the breech DOWN as well " +
-                    "as back, so the stroke a level gun can afford will bury the breech in the ground at 45°. " +
-                    "Real howitzers solve this with variable recoil — a shorter stroke the higher they elevate. " +
-                    "The ~0.3 quoted for an M114 is its LOW-elevation stroke; on the 45° M114 rig, 0.15 is " +
-                    "about the ceiling. The run measures the actual clearance and warns you.\n\n" +
-                    "This is the only motion that needs the tube and the cradle on SEPARATE bones — mark them " +
-                    "Gun and Cradle above, or the whole assembly slides together."), recoilDist, 0f, 0.6f);
-                using (new EditorGUI.DisabledScope(recoilDist <= 0f && rollBack <= 0f))
-                    recoilLead = EditorGUILayout.IntSlider(new GUIContent("Recoil lead-in (frames)",
-                        "Frames the gun holds STILL at the start of the Recoil clip, before the kick. The engine " +
-                        "starts the attack clip on its own strike clock — an estimate that can fire while the gun " +
-                        "is still slewing onto the target — and the front of this clip is the one part of that " +
-                        "timing under our control. Raise it until the kick visibly lands AFTER the turn. " +
-                        "0 = kick immediately. " + FrameTiming), recoilLead, 0, 96);
-                using (new EditorGUI.DisabledScope(recoilDist <= 0f))
-                    recoilFrames = EditorGUILayout.IntSlider(new GUIContent("Recoil frames",
-                        "Length of the 'Recoil' clip in frames. The kick takes the first ~15% and the ride " +
-                        "forward gets the rest — that asymmetry is what reads as a shot, so it is derived " +
-                        "rather than left to be set wrong. A gun kicks back in a blink and the recuperator eases it home " +
-                        "over about a second, so ~16-36 frames is the realistic range. (The proven M114 attack " +
-                        "clip is 157 frames, but that is its whole fire cycle — slam, slide home, reload, aiming " +
-                        "raise — not the kick.) " + FrameTiming), recoilFrames, 3, 160);
-                if (recoilDist > 0f)
-                {
-                    int nG = ActiveParts.Count(p => p.role == Role.Gun);
-                    if (nG == 0)
-                        EditorGUILayout.HelpBox("Recoil needs Gun parts — nothing is marked Gun, so there is no " +
-                            "tube to slide.", MessageType.Warning);
-                    else if (nC == 0)
-                        EditorGUILayout.HelpBox("No Cradle marked: the whole gun assembly will slide back " +
-                            "together, mount and all. Mark the frame that holds the tube as Cradle so it stays.",
-                            MessageType.Warning);
-                    EditorGUILayout.HelpBox("Recoil is a TRANSLATION. Tick Animation Lab ▸ Keep bone " +
-                        "translations, or the bake discards it and the gun will not move at all — the clip bake " +
-                        "is rotation-only by default. Assign 'Recoil' to the Attack clip.", MessageType.Info);
-                }
-                // ROLL-BACK - the whole piece runs back when it fires and is pushed forward again (2026-12-28).
-                rollBack = EditorGUILayout.Slider(new GUIContent("Roll back (fraction of tube)",
-                    "How far the WHOLE gun rolls back on its wheels when it fires, as a fraction of the tube's length, " +
-                    "before it rolls forward again to where it stood. 0 = off (the default): no bone and no key is added.\n\n" +
-                    "The barrel's Recoil above slides the tube on its carriage; this moves the carriage itself, the " +
-                    "way a gun without a recoil system (or a light one on hard ground) runs back. Use either, or both.\n\n" +
-                    "The travel is part of the 'Recoil' clip, so it plays when 'Recoil' is the Attack clip; pick 'Recoil' in " +
-                    "the preview's clip list to look at it here. It is built from rotation alone: a hidden arm far below " +
-                    "the carriage turns a little, so at the far end of the travel the model is tilted by 2 degrees, muzzle up, " +
-                    "and stands a little lower. Bake it with the Lab's usual settings (Convert raw rig on). It needs a gun part (Gun, Muzzle or Cradle): " +
-                    "the gun rolls away from its muzzle.\n\n" +
-                    "Wheels that stand on the ground turn by the distance, the way a wheel that is pushed back rolls, " +
-                    "whatever the Spin dial says. A tracked vehicle keeps its wheels and tracks still. A gun on a turret " +
-                    "rolls the way the tube points in the model as it stands, also when the turret is aimed elsewhere in game.\n\n" +
-                    "The Generate log prints the distance in the model's units and each wheel's turn " +
-                    "(VEHICLE ROLLBACK ...)."), rollBack, 0f, VehicleLabRules.RollBackMax);
-                using (new EditorGUI.DisabledScope(rollBack <= 0f))
-                    rollFrames = EditorGUILayout.IntSlider(new GUIContent("Roll-back frames",
-                        "Frames the roll back and forward takes, counted from the end of the lead-in. The gun runs back " +
-                        "over the first 3/10 of them (fast at the shot, slowing), stands for 1/10 and rolls forward over " +
-                        "the rest. With barrel recoil enabled, the clip lasts for the longer of Recoil frames and Roll-back frames. " +
-                        "An extra frame at the end lets the game sample both motions at rest. " +
-                        "A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
-                        "a wheel passes 170 degrees in one frame. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
-                if (rollBack > 0f)
-                {
-                    if (FastPath)
-                        EditorGUILayout.HelpBox("Roll back is not made on the source-skeleton path (Use source skeleton): " +
-                            "that path keeps the model's own bones and adds none.", MessageType.Warning);
-                    else if (nGunParts == 0)
-                        EditorGUILayout.HelpBox("Roll back needs a gun part (Gun, Muzzle or Cradle): the gun rolls away from " +
-                            "its muzzle, and the distance is a fraction of the tube's length. None is marked, so Generate " +
-                            "will make no roll-back and say so.", MessageType.Warning);
-                    else
-                        EditorGUILayout.HelpBox("Assign 'Recoil' to the Attack clip in the Animation Lab. The roll-back ends " +
-                            "where it began, so the unit stands on its own spot again when the clip is over.", MessageType.Info);
-                }
-            }
-
-            // OARS — a galley's rowing bank. Unlike every other role, ONE marked oar mesh (poles + blades, each
-            // spanning both sides) becomes MANY bones: the rig splits it into one bone per oar and bakes the stroke.
-            if (Section(ref foldOars, "Oars — a galley rowing",
-                    ActiveParts.Count(p => p.role == Role.Oar) == 0 ? "no oars marked"
-                        : $"{ActiveParts.Count(p => p.role == Role.Oar)} oar part(s) · sweep {oarSweepDeg:0.#}° · dip {oarDipDeg:0.#}° over {oarFrames} frames"))
-            {
-                using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Oar) == 0))
-                {
-                    oarSweepDeg = EditorGUILayout.Slider(new GUIContent("Sweep (deg)",
-                        "The TOTAL fore-aft arc each oar swings about its oarlock, split evenly around the stroke " +
-                        "centre — 24 means 12° forward and 12° back. POSITIVE rows the ship forward on a correctly " +
-                        "oriented model (bow toward the forward arrow) — same convention as Rake; flip the sign if it " +
-                        "rows backwards (the Spin-degrees convention for wheels). ~24–48° total reads clearly from " +
-                        "the game's distance."), oarSweepDeg, -90f, 90f);
-                    oarDipDeg = EditorGUILayout.Slider(new GUIContent("Dip (deg)",
-                        "How far the blades drop into the water on the drive and lift clear on the recovery — a second " +
-                        "rotation phase-locked to the sweep. NEGATIVE flips WHICH half of the stroke is submerged — the " +
-                        "other way to reverse the rowing direction (flip either Sweep or Dip, not both: both flips " +
-                        "cancel). 0 = a flat fore-aft sweep with no dip. Keep |Sweep| above ~2x the dip so the stroke " +
-                        "reads directional instead of churning."), oarDipDeg, -45f, 45f);
-                    oarLiftDeg = EditorGUILayout.Slider(new GUIContent("Lift (deg)",
-                        "Re-centres the WHOLE stroke's height: a constant tilt about the dip axis, with the dip " +
-                        "oscillating around it. Positive raises every oar toward horizontal — the fix when the source " +
-                        "models the oars raked steeply into the water and they ride too deep at any dip (the dip's " +
-                        "sign cannot do this: ±dip is the same oscillation, phase-flipped). 0 = the modelled rake."),
-                        oarLiftDeg, -60f, 60f);
-                    oarRakeDeg = EditorGUILayout.Slider(new GUIContent("Rake (deg)",
-                        "Re-centres the sweep ARC fore/aft: a constant rotation about the oarlock, with the sweep " +
-                        "oscillating around it — the horizontal twin of Lift. A source that models the oars raked far " +
-                        "aft swings 'all backward, nothing forward' at any sweep; rake the arc toward the bow until the " +
-                        "stroke straddles the perpendicular. Same sign convention as Sweep — flip if it shifts the " +
-                        "wrong way. 0 = the modelled rake."), oarRakeDeg, -90f, 90f);
-                    oarPivotPct = EditorGUILayout.Slider(new GUIContent("Pivot (%)",
-                        "Where the oarlock — the fulcrum every sweep/dip/lift/rake rotates about — sits along each " +
-                        "oar, as a percentage of its inboard→outboard extent. 0 = at the handle (the whole oar " +
-                        "swings), higher = further out toward the blade (less oar moves, and the inboard handle " +
-                        "counter-swings more). 30 is the historical default. Needs a re-Generate: the pivot is the " +
-                        "bone's position."), oarPivotPct, 0f, 90f);
-                    oarLengthPct = EditorGUILayout.Slider(new GUIContent("Length (%)",
-                        "Stretches each oar along its own axis ABOUT THE OARLOCK — the pivot stays planted at the " +
-                        "hull, the blade reaches further out and down (and the handle further in). Pure lengthening: " +
-                        "blade width and pole thickness are untouched. 100 = the modelled length. Needs a re-Generate: " +
-                        "it reshapes the rest geometry."), oarLengthPct, 50f, 200f);
-                    oarFrames = EditorGUILayout.IntSlider(new GUIContent("Stroke frames",
-                        "Preferred length of one stroke. When another Spin motion uses a longer clip, Vehicle Lab fits " +
-                        "the nearest whole number of strokes across it so every subsystem loops without a pause or snap. " +
-                        FrameTiming), oarFrames, 4, 90);
-                    oarBladeRollDeg = EditorGUILayout.Slider(new GUIContent("Blade roll (deg)",
-                        "Spins each oar about its own long axis in the rest geometry, for sources whose blades are " +
-                        "modelled FEATHERED — flat face parallel to the stroke, knifing through the water edge-on " +
-                        "instead of scooping. 90 squares such a blade to the water; 0 = leave the source untouched. " +
-                        "The cylindrical pole shows no change — only the blade face turns."), oarBladeRollDeg, -180f, 180f);
-                    // THE HULL'S AXIS, reachable here too (2026-12-23, the Galliot: its hull runs along Y and the oars flew). The
-                    // same field as Wave rock's dial - that one is greyed while the wave is off, and a galley need not rock.
-                    // ONE FIELD, so X or Y left over from the wave rock (kept while the wave is off) now decides the banks too: a
-                    // forced value that is not the hull's real axis cuts the banks bow from stern. The dial showing here is what
-                    // makes that visible (2026-12-23: none of the 69 saved recipes forces it). Auto is two rules: the oars
-                    // measure the parts that are not oars, the rock every part.
-                    rockAxisChoice = EditorGUILayout.Popup(new GUIContent("Hull length axis",
-                        "Which axis the hull RUNS ALONG — the oars stick out along the other horizontal axis, one bank on " +
-                        "each side of the hull. Auto measures the hull WITHOUT its oars and takes the longer horizontal " +
-                        "extent, so a galley rows the same whether its file runs along X or along Y. Override when Auto " +
-                        "picks the wrong one: Generate's log then reports a 'modelled oar rake' near 90 and the oars swing " +
-                        "about points along the hull. This is the SAME dial as Wave rock ▸ Hull length axis: X or Y chosen in " +
-                        "either place holds for both, also while the wave is off. Only Auto differs — the wave rock's Auto " +
-                        "measures the whole model, its oars included."), rockAxisChoice, RockAxisOptions);
-                }
-                EditorGUILayout.HelpBox("Mark the oar meshes (O) — poles and blades, each a single merged mesh spanning " +
-                    "both banks. The rig recovers every oar to its own bone and bakes the stroke into Spin, so the oars " +
-                    "row whenever the movement clip plays. Adds one bone per oar (~60 on a galley) — well within budget.",
-                    MessageType.None);
-            }
-
-            // WAVE ROCK — a FLOATING unit's idle sway. Independent of wheels: a boat marks nothing but Ignore
-            // (to strip parts) and rocks. Rotation-only on a Hull bone, so no Keep-translations needed downstream.
-            if (Section(ref foldWave, "Wave rock — floating units",
-                    !waveEnabled ? "off"
-                    : rockDegrees > 0f || rockPitchDeg > 0f ? $"roll {rockDegrees:0.#}°×{rockRollCycles} · pitch {rockPitchDeg:0.#}°×{rockPitchCycles} · {rockFrames} frames" : "on (0°)"))
-            {
-                // ONE CHECKBOX to disable the whole section (2026-08-01, user request): a wheeled/tracked vehicle needs
-                // no sway, and hunting for two amplitude sliders to zero is clumsy. Off by default — floating units tick
-                // it on. When off, nothing is authored regardless of the slider values (they stay for when you re-enable).
-                waveEnabled = EditorGUILayout.ToggleLeft(new GUIContent("  Enable wave rock",
-                    "Idle sway for FLOATING units (boats). Leave OFF for wheeled/tracked vehicles — the wheels' Spin is all they need."), waveEnabled);
-                using (new EditorGUI.DisabledScope(!waveEnabled))
-                {
-                    // TWO INDEPENDENT WAVES, stated plainly (2026-07-31): each swing owns its amplitude in DEGREES and
-                    // its own whole cycle count. Ratios and multipliers coupled them and made the outcome unpredictable.
-                    EditorGUILayout.LabelField("  Two independent sine waves on the hull. Each: how far (degrees) and how many full swings per clip.", EditorStyles.miniLabel);
-                    rockFrames = EditorGUILayout.IntSlider(new GUIContent("Clip length (frames)",
-                        "How long the whole looping clip is, in frames. The cycle counts below are per " +
-                        "THIS clip, so a longer clip at the same cycle count means slower motion. " + FrameTiming), rockFrames, 20, 600);
-
-                    EditorGUILayout.LabelField("  Roll — side to side, about the hull's length", EditorStyles.miniBoldLabel);
-                    rockDegrees = EditorGUILayout.Slider(new GUIContent("   Roll amount (deg)",
-                        "How far the vessel heels each way. 3-8 suits a small boat."), rockDegrees, 0f, 30f);
-                    rockRollCycles = EditorGUILayout.IntSlider(new GUIContent("   Roll swings per clip",
-                        "How many full roll cycles fit in the clip. Whole numbers only, so the loop never pops."), rockRollCycles, 1, 8);
-
-                    EditorGUILayout.LabelField("  Pitch — bow up and down, across the hull", EditorStyles.miniBoldLabel);
-                    rockPitchDeg = EditorGUILayout.Slider(new GUIContent("   Pitch amount (deg)",
-                        "How far the bow rises and falls. 0 = a pure beam roll with no pitching at all."), rockPitchDeg, 0f, 30f);
-                    rockPitchCycles = EditorGUILayout.IntSlider(new GUIContent("   Pitch swings per clip",
-                        "How many full pitch cycles fit in the clip. Set it EQUAL to the roll count for both axes at the " +
-                        "same speed; higher makes the bow bob faster than the vessel heels."), rockPitchCycles, 1, 8);
-                    rockPitchPhase = EditorGUILayout.Slider(new GUIContent("   Pitch offset (deg)",
-                        "How far the pitch wave is shifted against the roll. At EQUAL swing counts this decides the shape: " +
-                        "0 keeps them in lockstep so the hull tilts along one fixed diagonal (reads as a single axis), " +
-                        "90 traces an ellipse — the hull circling as it bobs — and 180 mirrors that."), rockPitchPhase, 0f, 360f);
-
-                    EditorGUILayout.LabelField("  Axis", EditorStyles.miniBoldLabel);
-                    rockAxisChoice = EditorGUILayout.Popup(new GUIContent("   Hull length axis",
-                        "Which axis the hull RUNS ALONG — it rolls about this one and pitches about the other horizontal " +
-                        "axis. Auto picks the longer horizontal extent of the whole model, oars included. Override if roll and " +
-                        "pitch appear swapped. The oars read this SAME dial (Oars ▸ Hull length axis): X or Y here also puts " +
-                        "their banks on either side of that axis — on a galley, name the axis the hull really runs along. " +
-                        "On Auto the oars measure the hull without its oars."), rockAxisChoice, RockAxisOptions);
-                    rockHeading = EditorGUILayout.Slider(new GUIContent("   Axis heading (deg)",
-                        "Swings both axes around the vertical together. For a hull that isn't axis-aligned, or to take " +
-                        "the swell on the quarter."), rockHeading, -90f, 90f);
-                }
-            }
-            EditorGUILayout.Space(4);
-
-            // the gate is asked in one place (Gate, below): Verify reads the same answer
-            var gate = Gate(list);
-            bool canRig = gate.canRig, fastPathOars = gate.fastPathOars, fastWave = gate.fastWave, fastSailFold = gate.fastSailFold, fastModel2 = gate.fastModel2, fastFlagFold = gate.fastFlagFold;
-            int fastRotors = gate.fastRotors, fastFlip = gate.fastFlip; string fastTwoSided = gate.fastTwoSided;
-            // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
-            // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
-            // the section silently did nothing on this path since it existed).
-            if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
-                             || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
-                             || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || caterpillarReducePct != 0f || TwoSidedGroupRoles().Count > 0))
-                EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, every reduce dial and every group's 2-sided box) does not run " +
-                    "on the source-skeleton fast path — rigfast exports the source geometry as-is. Disable Use source " +
-                    "skeleton for facing fixes or reduction.", MessageType.Info);
-            if (fastPathOars)
-                EditorGUILayout.HelpBox("Oar recovery is not available on the source-skeleton fast path. Disable " +
-                    "Use source skeleton, Probe parts, and mark the merged oar meshes instead.", MessageType.Warning);
-            if (fastRotors > 0)
-                EditorGUILayout.HelpBox("Rotor / Tail rotor roles don't run on the source-skeleton fast path — mark the " +
-                    "spinning source BONE as Wheel instead (fast-path bones spin about their own axis), or disable " +
-                    "Use source skeleton to rig the mesh parts.", MessageType.Warning);
-            if (fastFlip > 0)
-                EditorGUILayout.HelpBox("Flip (winding surgery) doesn't run on the source-skeleton fast path — rigfast " +
-                    "exports the source geometry as-is. Disable Use source skeleton to flip mesh parts.", MessageType.Warning);
-            if (fastTwoSided != null)
-                EditorGUILayout.HelpBox(fastTwoSided, MessageType.Warning);
-            // every two-sided part ships as a mesh of its own (the rig finds it by name), and the join per bone exists because
-            // thousands of meshes made the animated bake time out (vehicle_rig.py, _join_per_bone: 3,350 objects). The limit
-            // here is a judgment, not a measurement: a fused model has a few dozen parts, an unfused one hundreds or thousands.
-            int twoSidedCount = TwoSidedParts(list).Count();
-            if (twoSidedCount > TwoSidedManyParts)
-                EditorGUILayout.HelpBox(twoSidedCount + " parts are two-sided (the Two-sided role and the checked 2-sided boxes). Each ships as a mesh of its own instead of " +
-                    "being joined with its bone, and the pass casts rays from every face of each: Generate and the bake slow down, and Generate stops at five minutes. " +
-                    "Fuse the model in the Model Fuser first, or uncheck the box of the large group.", MessageType.Warning);
-            if (fastWave)
-                EditorGUILayout.HelpBox("Wave rock doesn't run on the source-skeleton fast path — disable Use source " +
-                    "skeleton to rig the mesh with a rocking hull.", MessageType.Warning);
-            if (fastSailFold)
-                EditorGUILayout.HelpBox("Fold sail at idle doesn't run on the source-skeleton fast path — the fold " +
-                    "needs generated bones and band skinning. Disable Use source skeleton, or the fold option.", MessageType.Warning);
-            if (fastModel2)
-                EditorGUILayout.HelpBox("A second model can't merge on the source-skeleton fast path — rigfast keeps " +
-                    "the artist skeleton and geometry as-is. Disable Use source skeleton, or clear the second model.", MessageType.Warning);
-            if (fastFlagFold)
-                EditorGUILayout.HelpBox("Flag fold needs the generated Flag bone + Furl clip — not available on the " +
-                    "source-skeleton fast path. Disable Use source skeleton, or set Flag fold back to 0.", MessageType.Warning);
-            bool blenderAvailable = File.Exists(BlenderExecutablePath());
-            string normalized = BlenderVehicleRigInProcess.NormalizeRoute(generateRoute);
-            generateRoute = new[] { "", "blender", "csharp" }[EditorGUILayout.Popup("Generate backend", normalized == "blender" ? 1 : normalized == "csharp" ? 2 : 0,
-                GenerateBackendLabels(blenderAvailable, EditorPrefs.GetString(GenerateRouteDefaultPref, BlenderVehicleRigInProcess.FactoryDefaultRoute)))];
-            if (!blenderAvailable)
-                EditorGUILayout.HelpBox("Blender was not found. Supported models can generate in C#. Models that require Blender cannot generate until Blender is installed or its executable is set in the Model Factory Settings.", MessageType.Warning);
-            using (new EditorGUI.DisabledScope(!canRig || string.IsNullOrEmpty(outGlb)))
-                if (GUILayout.Button(new GUIContent($"Generate rig{(useSourceRig && boneParts.Count > 0 ? " (fast path)" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
-                        gate.refusal ?? "Generates the rig, actions, GLB and preview with the selected backend."), GUILayout.Height(28)))
-                    Vehicleize();
+            EditorGUILayout.EndScrollView();
+            DrawPartPlacement();
+            if (inst == null)
+                EditorGUILayout.LabelField("  (probe preview unavailable — part focus needs the probe's preview FBX; re-Probe after recompiling)", EditorStyles.miniLabel);
+            else
+                EditorGUILayout.LabelField("  Click a row to zoom + highlight it in the preview below; click again for the full view.", EditorStyles.miniLabel);
         }
+    }
 
-        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
-        EditorGUILayout.EndScrollView();
+    // THE FILTERS of the part list (head written 2026-12-29). First, and drawing nothing: an arrow key is taken away
+    // from a control that still holds the keyboard, a field being typed in aside (second note below). Then the button
+    // that opens every filter, the seven sliders and Show only; the first note below is the first slider's. Visibility,
+    // the other popup, is drawn by DrawPartsSection right after this.
+    void DrawPartFilters(List<Part> list)
+    {
+        // Tiny-fragment collapse: a triangle-soup FBX probes into THOUSANDS of 3-4-vert shards — they all belong
+        // to Body anyway (anything not marked wheel/turret skins to Root). Only substantial parts are listed.
+        // THE ARROWS BELONG TO THE PART LIST (2026-11-18, "these sliders keep getting shifted unrequested"). The review
+        // loop below reads the arrow keys, but it runs AFTER the filters draw, and a slider or popup that still has the
+        // keyboard focus from an earlier click takes the key first and moves. Drop that focus before they draw. A
+        // number being typed in a field keeps its keys.
+        {
+            var kev = Event.current;
+            if (kev.type == EventType.KeyDown && !EditorGUIUtility.editingTextField && GUIUtility.keyboardControl != 0 &&
+                (kev.keyCode == KeyCode.UpArrow || kev.keyCode == KeyCode.DownArrow || kev.keyCode == KeyCode.LeftArrow || kev.keyCode == KeyCode.RightArrow))
+                GUIUtility.keyboardControl = 0;
+        }
+        // SHOW ALL PARTS (2026-11-18 user request: "I often get confused by these filters"). Seven sliders and two
+        // popups each hide parts, and a list that reads "0 shown" does not say which one did it. One button opens
+        // them all. View only: no filter reaches Generate, and the roles are untouched.
+        {
+            int filteredOut = list.Count(x => !(VisiblePart(x) && MatchesFilter(x.role) && MatchesVis(x)));
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(filteredOut == 0))
+                    if (GUILayout.Button(new GUIContent(filteredOut > 0 ? $"Show all {list.Count} parts  ({filteredOut} hidden now)" : $"All {list.Count} parts are shown",
+                            "Opens every filter below at once: the verts, size, height, side and flat sliders, Show only and Visibility. " +
+                            "The roles you marked stay as they are, and the filters never change what Generate builds."), GUILayout.Height(24)))
+                    { ShowAllParts(); GUI.FocusControl(null); Repaint(); }
+            }
+        }
+        minVerts = EditorGUILayout.IntSlider(new GUIContent("Hide parts under (verts)",
+            "Parts smaller than this are collapsed into Body automatically (they skin to Root). Raise it if the list is still noisy; lower it if a small wheel is missing."), minVerts, 1, 2000);
+        minPartSize = EditorGUILayout.Slider(new GUIContent("Hide parts under (size)",
+            "Parts whose largest bbox dimension is below this are hidden (they stay on the hull, like the verts filter). Drop the verts slider and raise this to find LARGE parts with only a few vertices — flat discs and plates."), minPartSize, 0f, 2f);
+        // Height filter: slider range auto-fits the model's actual vertical span (probe center heights, Z-up).
+        // PAD the ends a hair BEYOND the outermost part (user finding 2026-08-01): the default clamps to the exact
+        // min/max, but the slider rounds slightly inside, clipping the edge part ("1 hidden by the sliders" at rest).
+        // With the pad, "fully open" sits just past the parts, so nothing hides until you actually drag inward.
+        float zLo = list.Min(x => x.center.z), zHi = list.Max(x => x.center.z), zPad = Mathf.Max(0.02f, (zHi - zLo) * 0.02f);
+        minHeight = EditorGUILayout.Slider(new GUIContent("Hide parts below (height)",
+            "Parts whose center height is below this are hidden. Slide up past the hull deck to isolate turret-level parts."), Mathf.Clamp(minHeight, zLo - zPad, zHi + zPad), zLo - zPad, zHi + zPad);
+        maxHeight = EditorGUILayout.Slider(new GUIContent("Hide parts above (height)",
+            "Parts whose center height is above this are hidden. Slide down to strip the superstructure and isolate wheel/chassis-level parts."), Mathf.Clamp(maxHeight, zLo - zPad, zHi + zPad), zLo - zPad, zHi + zPad);
+        // Left/right (width) filter (user request 2026-08-01): the horizontal companion to the height bracket —
+        // slice along the WIDTH axis (center.y, where the two wheels mirror) to isolate ONE side's wheel. Same
+        // end-padding so a fresh model hides nothing until you drag.
+        float yLo = list.Min(x => x.center.y), yHi = list.Max(x => x.center.y), yPad = Mathf.Max(0.02f, (yHi - yLo) * 0.02f);
+        minWidth = EditorGUILayout.Slider(new GUIContent("Hide parts left of (side)",
+            "Parts whose center is LEFT of this on the width axis are hidden — bracket with the next slider to keep just one side's wheel. (Straighten the model in Orientation first so the two wheels split along this axis.)"), Mathf.Clamp(minWidth, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
+        maxWidth = EditorGUILayout.Slider(new GUIContent("Hide parts right of (side)",
+            "Parts whose center is RIGHT of this on the width axis are hidden. Slide the two together onto one wheel to isolate it, then mark it Wheel."), Mathf.Clamp(maxWidth, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
+        minFlatPct = EditorGUILayout.Slider(new GUIContent("Only flat parts (≥ % level)",
+            "The deck finder: hide parts whose surface area is less than this % LEVEL (within 30° of horizontal, " +
+            "measured on the preview meshes). Slide up to ~60 and the walking decks, platforms and hatch tops " +
+            "remain while masts, hull plating and rigging vanish; combine with the height sliders to pick one deck " +
+            "level. 0 = off. Parts the preview can't measure stay visible."), minFlatPct, 0f, 100f);
+        {   // the role entries in alphabetical order after the two fixed ones (2026-11-27); partFilter keeps its number
+            int shownAt = Array.IndexOf(FilterOrder, partFilter);
+            int picked = EditorGUILayout.Popup(new GUIContent("Show only",
+                "Filter the list to one classification. Marking a part out of the current filter removes it from the list and auto-advances to the next."), shownAt < 0 ? 0 : shownAt, FilterLabelsSorted);
+            partFilter = picked >= 0 && picked < FilterOrder.Length ? FilterOrder[picked] : 0;
+        }
+    }
+
+    // Keyboard review loop: ↑/↓ step the selection (zoom+highlight follows), W/T/B/I mark the selected
+    // part's role — the whole list can be reviewed without mousing between rows and dropdowns.
+    void HandlePartKeys(List<Part> shown)
+    {
+        var ev = Event.current;
+        if (ev.type == EventType.KeyDown && shown.Count > 0 && !EditorGUIUtility.editingTextField)
+        {
+            int idx = shown.FindIndex(x => x.name == selectedPart);
+            if (ev.keyCode == KeyCode.UpArrow || ev.keyCode == KeyCode.DownArrow)
+            {
+                idx = ev.keyCode == KeyCode.DownArrow ? Mathf.Min(idx + 1, shown.Count - 1) : Mathf.Max(idx - 1, 0);
+                SelectPart(shown[idx].name);
+                partsScroll.y = Mathf.Max(0f, idx * 20f - 120f);   // keep the selected row in view (~20px rows)
+                GUIUtility.keyboardControl = 0;                    // a focused slider/popup must not swallow the arrows
+                ev.Use(); Repaint();
+            }
+            else if (idx >= 0 && (ev.keyCode == KeyCode.W || ev.keyCode == KeyCode.T || ev.keyCode == KeyCode.B || ev.keyCode == KeyCode.I || ev.keyCode == KeyCode.D || ev.keyCode == KeyCode.E || ev.keyCode == KeyCode.C || ev.keyCode == KeyCode.G || ev.keyCode == KeyCode.R || ev.keyCode == KeyCode.L || ev.keyCode == KeyCode.O || ev.keyCode == KeyCode.S || ev.keyCode == KeyCode.H || ev.keyCode == KeyCode.A || ev.keyCode == KeyCode.N || ev.keyCode == KeyCode.K || ev.keyCode == KeyCode.Y || ev.keyCode == KeyCode.F || ev.keyCode == KeyCode.P))
+            {
+                shown[idx].role = ev.keyCode == KeyCode.W ? Role.Wheel
+                                : ev.keyCode == KeyCode.T ? Role.Turret
+                                : ev.keyCode == KeyCode.I ? Role.Ignore
+                                : ev.keyCode == KeyCode.D ? Role.Default
+                                : ev.keyCode == KeyCode.H ? Role.Shroud      // H = sHroud (2026-10-20 user request, reclassifying the galley: masts and stays are marked by the dozen)
+                                : ev.keyCode == KeyCode.A ? Role.Railing     // A = rAiling (2026-11-12): a warship carries railing sections by the dozen; R is Rigging
+                                : ev.keyCode == KeyCode.N ? Role.Chain       // N = chaiN (2026-11-25): an anchor chain is links by the hundred; C is Caterpillar
+                                : ev.keyCode == KeyCode.K ? Role.Deck        // K = decK (2026-11-27): D is Default
+                                : ev.keyCode == KeyCode.Y ? Role.Secondaries // Y = secondarY (2026-12-03): S is Structure
+                                : ev.keyCode == KeyCode.E ? Role.Edgecase
+                                : ev.keyCode == KeyCode.C ? Role.Caterpillar
+                                : ev.keyCode == KeyCode.G ? Role.Gun
+                                : ev.keyCode == KeyCode.R ? Role.Rigging   // R = Rigging (2026-09-06 user request; Rotor is dropdown-only — ropes are marked by the dozen, rotors once per helicopter)
+                                : ev.keyCode == KeyCode.O ? Role.Oar
+                                : ev.keyCode == KeyCode.S ? Role.Structure   // S = Structure (2026-09-06 user request; Sail is dropdown-only — a review pass marks far more railings than canvases)
+                                : ev.keyCode == KeyCode.F ? Role.Flip       // F = Flip (2026-09-08 user request; Flag is dropdown-only — winding surgery is marked far more often than a banner)
+                                : ev.keyCode == KeyCode.P ? Role.Preserve   // P = Preserve (2026-09-13 user request; shipped byte-identical, spared every automatic pass)
+                                : ev.keyCode == KeyCode.L ? Role.TailRotor : Role.Body;
+                // If the new role falls outside the active filter, the part leaves the list — advance to the
+                // next one so the sweep continues instead of the selection dying with the removed row.
+                if (partFilter != 0 && !MatchesFilter(shown[idx].role))
+                {
+                    SelectPart(idx + 1 < shown.Count ? shown[idx + 1].name : idx > 0 ? shown[idx - 1].name : "");
+                    partsScroll.y = Mathf.Max(0f, idx * 20f - 120f);
+                }
+                ev.Use(); Repaint();
+            }
+        }
+    }
+
+    // PLACEMENT of the selected part (2026-09-20, "address the floating objects"). The pipeline was measured
+    // clean end to end — Cutter 962/962 parts in place, Fuser 20/20 groups, probe 20/20 — so a prop that
+    // floats or intersects is AUTHORED that way, and the fix is per part, by hand. Lives on the selected
+    // row rather than in every row: a marking session is hundreds of rows, and six number fields each
+    // would bury the list. Applied by vehicle_rig.py right after the split, before straightening, in
+    // BOTH probe and rig modes — so re-Probe shows exactly what Generate will bake.
+    void DrawPartPlacement()
+    {
+        var sp = string.IsNullOrEmpty(selectedPart) ? null : parts.FirstOrDefault(x => x.name == selectedPart);
+        int placedCount = parts.Count(IsPlaced);
+        if (sp != null)
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                EditorGUILayout.LabelField($"Placement — {sp.name}", EditorStyles.boldLabel);
+                sp.offset = EditorGUILayout.Vector3Field(new GUIContent("Offset (X, Y, Z)",
+                    "Nudge this part, in the model file's own axes and units — the same frame as the centre/size " +
+                    "in the row and the second model's Offset. Applied before the Orientation straightening, so " +
+                    "Probe and Generate agree. Re-Probe to see it in the preview; Generate to bake it."), sp.offset);
+                sp.scale = EditorGUILayout.Vector3Field(new GUIContent("Scale (X, Y, Z)",
+                    "Resize this part about its OWN centre (a shrunk wheel stays where it is). 1 = as authored; " +
+                    "unequal values stretch it. Must be positive — the rig script refuses 0 or less and uses 1."), sp.scale);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("Reset", "Back to as authored: offset 0, scale 1."), GUILayout.Width(60)))
+                    { sp.offset = Vector3.zero; sp.scale = Vector3.one; }
+                    EditorGUILayout.LabelField(placedCount > 0
+                        ? $"{placedCount} part(s) placed — re-Probe to see them, Generate to bake them (the log prints each part's centre and size before and after)"
+                        : "Saved in the recipe and kept across a re-Probe by part name, like the role.", EditorStyles.miniLabel);
+                }
+            }
+        else if (placedCount > 0)
+            EditorGUILayout.LabelField($"  {placedCount} part(s) placed (⇄) — click a row to edit its Offset / Scale", EditorStyles.miniLabel);
+    }
+
+    // ORIENTATION first among the knobs: it changes what every measurement below sees, so it reads as step one.
+    void DrawOrientationSection()
+    {
+        if (Section(ref foldOrient, "Orientation — straighten the model",
+                modelRot == Vector3.zero ? "as imported" : $"{modelRot.x:0}° / {modelRot.y:0}° / {modelRot.z:0}°"))
+        {
+            EditorGUILayout.LabelField("  Rotates the model BEFORE rigging, baked into the mesh — so the axle, tread and hull-length inferences all read the straightened pose. (The Factory's own Rotation turns the finished bake instead.)", EditorStyles.miniLabel);
+            modelRot.x = EditorGUILayout.Slider(new GUIContent("Roll X (deg)", "Rotate about X. Use to stand up a model that imports lying on its side."), modelRot.x, -180f, 180f);
+            modelRot.y = EditorGUILayout.Slider(new GUIContent("Pitch Y (deg)", "Rotate about Y. Use to level a model that imports nose-up or nose-down."), modelRot.y, -180f, 180f);
+            modelRot.z = EditorGUILayout.Slider(new GUIContent("Yaw Z (deg)", "Rotate about the vertical. Use to point the model along the axis the rig expects (vehicles here run along X)."), modelRot.z, -180f, 180f);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUIUtility.labelWidth);
+                if (GUILayout.Button("Reset to as-imported", GUILayout.Width(160))) modelRot = Vector3.zero;
+                foreach (var q in new[] { 90f, -90f, 180f })
+                    if (GUILayout.Button($"Z {q:+0;-0}°", GUILayout.Width(58))) modelRot.z = Mathf.Repeat(modelRot.z + q + 180f, 360f) - 180f;
+            }
+        }
+    }
+
+    // SPIN: the wheels and the tracks (2 lines written 2026-12-29). The note under it is about this section AND Wave rock
+    // (DrawWaveSection), the other of the two, which is drawn five sections further down.
+    // TWO MOTION SECTIONS, collapsible (2026-07-31): a model is almost always EITHER a wheeled vehicle OR a
+    // floating one, so showing both knob sets at once was ~10 permanently-irrelevant rows. Each header
+    // summarises its state while collapsed, so nothing is hidden — only folded away.
+    void DrawSpinSection(List<Part> list)
+    {
+        int wheelCount = list.Count(x => IsSpinner(x.role));
+        string trackAlongY = TrackAlongY(list);
+        if (Section(ref foldSpin, "Spin — wheels & tracks",
+                (wheelCount == 0 ? "no wheels/rotors marked — inert"
+                : !spinEnabled ? "DISABLED (rig keeps bones, nothing turns)"
+                : $"{wheelCount} spinning part(s) · {degrees:0}° / {frames} frames") + (trackAlongY != null ? " · A TRACK RUNS ALONG Y" : "")))
+        {
+            // MASTER SWITCH (2026-08-19, the wave-checkbox lesson applied to spin: disabling spin on a wheeled
+            // vehicle used to mean unmarking every wheel). Off = Generate passes 0 spin degrees and forces
+            // static tracks — bones and markings all survive for re-enabling. Dials stay visible, disabled.
+            spinEnabled = EditorGUILayout.ToggleLeft(new GUIContent("  Enable spin animation",
+                "Off: the rig is generated with zero wheel/rotor rotation and static tracks — every bone and marking is kept, nothing turns. On: normal spin. Markings and dial values survive toggling."), spinEnabled);
+            // SPIN GATING (2026-08-19, user: "really confusing that this is also present [on a boat] — we
+            // should be able to disable it"): with NO wheel/rotor/turret marked, spin is inert by definition,
+            // so the dials gray out instead of inviting tuning that does nothing. The ONE honest exception is
+            // named below: Spin frames still FLOORS the generated clip length (vehicle_rig: frame_end =
+            // max(spin frames, rock frames)), so a wave-only model with a rock cycle SHORTER than Spin frames
+            // would still be affected — the note says so instead of hiding it.
+            bool spinInert = wheelCount == 0;
+            if (spinInert)
+                EditorGUILayout.HelpBox("No wheel/rotor/turret parts are marked — spin does nothing on this model. " +
+                    "(Only 'Spin frames' can still matter: it floors the generated clip length, e.g. for a wave-rock cycle shorter than it.)", MessageType.None);
+            using (new EditorGUI.DisabledScope(FastPath || !list.Any(p => IsWheel(p.role))))
+            wheelGroup = EditorGUILayout.Popup(new GUIContent("Wheel parts", "WHICH PARTS TURN TOGETHER. Grouped by distance: the Wheel parts are taken biggest first, and a part joins the first bigger one whose centre lies within 3/4 of that part's LARGEST size; the group turns about the bigger part's centre - right for a wheel that came in several parts (tire, rim, spokes, bolts), and what every earlier bake used. " +
+                "Every part its own wheel: each Wheel or Secondary wheel part gets its own bone, with the pivot set by Wheel centre - pick it when a wheel ORBITS another wheel in the preview. " +
+                "That happens when the parts are whole wheels already and stand closer together than they are long: two axles, each fused with both its wheels, are long across the vehicle and close along it. " +
+                "With this setting a wheel that is still in several parts falls apart - fuse each wheel (or each axle with its wheels) into one part first. " +
+                "An axle with its wheels is longer than it is thick, so Auto reads its axle wrong: set the Axle axis too. Under this setting, with the axis set, each wheel's diameter is read across it (on Auto, and under Grouped by distance, it is the part's largest size), which sets how fast it turns beside wheels of another size. Rotors keep their own grouping. Verify counts the wheels either way, and Generate shows the count in the status box. " +
+                "The setting also applies with spin animation disabled. The source-skeleton fast path uses the source bones."), wheelGroup == 1 ? 1 : 0, WheelGroupNames);
+            using (new EditorGUI.DisabledScope(spinInert || !spinEnabled))
+            {
+            axisChoice = EditorGUILayout.Popup(new GUIContent("Axle axis", "Auto infers each wheel's axle as its thinnest bbox extent — right for normal wheels; override only if a wheel spins the wrong way around."), axisChoice, AxisOptions);
+            using (new EditorGUI.DisabledScope(FastPath))   // the fast path spins the SOURCE's bones: no wheel bone is placed, the setting is not sent
+            wheelCentre = EditorGUILayout.Popup(new GUIContent("Wheel centre", "WHERE A WHEEL TURNS ABOUT. Box centre: the middle of the wheel's bounding box - exact for a round wheel, and what every earlier bake used. " +
+                "Surface centroid: the area-weighted middle of the wheel's surface - pick it when a screw or propeller WOBBLES about a point beside its shaft. " +
+                "A shape with an odd number of blades (3, 5, 7) has a box that is not centred on its axis; its surface centroid is. " +
+                "Applies to every part marked Wheel (rotors keep their hub), per wheel as the parts are grouped: EVERY part of a wheel is weighed, so join a screw cut into separate blades into one part first, and do not mark off-axle furniture Wheel. " +
+                "Only the pivot moves; the axle direction stays. Generate shows where each bone went in the status box. " +
+                "Greyed out on the source-skeleton fast path: there the source's own bones are the pivots."), wheelCentre == 1 ? 1 : 0, WheelCentreNames);
+            if (list.Any(x => x.role == Role.TailRotor))
+            {
+                tailAxisChoice = EditorGUILayout.Popup(new GUIContent("Tail-rotor axle", "The tail fan spins about a DIFFERENT axis than the main rotor (lateral, not vertical). Auto reads it from the disc; if the fan spins wrong, pick X / Y / Z by eye in the preview — this affects ONLY the tail rotor, so the main rotor stays put."), tailAxisChoice, AxisOptions);
+                tailYawAdj = EditorGUILayout.Slider(new GUIContent("Tail axle yaw trim", "Swing the tail axle left/right about vertical, degrees — on top of the Auto/forced axle. Dial by eye until the fan spins flat in its ring."), tailYawAdj, -90f, 90f);
+                tailPitchAdj = EditorGUILayout.Slider(new GUIContent("Tail axle pitch trim", "Tilt the tail axle up/down, degrees — on top of the Auto/forced axle. Dial by eye until the fan spins flat in its ring."), tailPitchAdj, -90f, 90f);
+            }
+            frames = EditorGUILayout.IntSlider(new GUIContent("Spin frames", "Length of the generated Spin action. Apparent speed is tuned later with slice steps (Spin[1..N/2]) — this just needs to be a smooth loop. Up to 100: a big slow wheel (a paddle steamer's) wants a long clip, so one turn stays smooth at the slowest slice step."), frames, 5, 100);   // ceiling 60 -> 100 (2026-09-21, user: paddle wheels); the rig script has no upper limit and the wave rock already bakes longer clips
+            degrees = EditorGUILayout.Slider(new GUIContent("Spin degrees", "Wheel rotation over the clip (one full turn = 360). Which SIGN rolls forward depends on the model's nose direction — check the preview and negate if the wheels roll backward. For a +X-facing model (like the Ehrhardt), +360 is forward."), degrees, -720f, 720f);
+            if (list.Any(x => x.role == Role.Caterpillar))
+            {
+                // The isolation switch FIRST, gating the dials it makes moot (user design 2026-08-19: "the
+                // checkbox should be moved before tread speed and should enable the tread speed controls").
+                tracksStatic = EditorGUILayout.Toggle(new GUIContent("Static tracks (no movement)", "ISOLATION SWITCH: rig the tread loops rigid to the hull — no link bones, no conveyor animation. Wheels still spin; the track geometry stays but doesn't run. For debugging (or a cheap LOD-style rig). Untick to enable the tread dials below."), tracksStatic);
+                // A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: its hull imports along Y, and the rig laid the
+                // path round the band's cross-section). The Lab previews the axis check that Generate runs on the mesh.
+                if (trackAlongY != null && !TreadsStatic)
+                {
+                    // the cure stays clickable with no wheel marked: this block sits in the section's greyed-out scope then
+                    bool greyed = !GUI.enabled; GUI.enabled = true;
+                    bool turnCures = QuarterYawCures(list, out float turnedYaw);
+                    string advice = turnCures
+                        ? "Use the button below to add 90° to Yaw Z."
+                        : "Adjust Orientation so the hull runs along X. Check the Caterpillar markings if the warning persists.";
+                    EditorGUILayout.HelpBox("Track '" + trackAlongY + "' appears to run along Y. Moving treads need the hull along X. " +
+                        advice + (greyed ? "" : " Enable Static tracks to keep the treads fixed."), MessageType.Warning);
+                    if (turnCures)
+                    {
+                        using var row = new EditorGUILayout.HorizontalScope();
+                        GUILayout.Space(EditorGUIUtility.labelWidth);
+                        if (GUILayout.Button(new GUIContent("Turn the model 90° (Yaw Z)", "Adds 90 degrees to Orientation > Yaw Z. The Lab predicts this will clear its track warning. " +
+                                "The turn is baked into the generated model. The Factory's own Rotation sets the facing in game. " +
+                                "If the wheels and tracks then roll backward, negate Spin degrees. If the two tracks come out unequal, try the opposite quarter turn (Orientation's Z +180° button). " +
+                                "On a fused model whose fuse left out unseen faces, Generate asks about any turn, as it does for the dial."), GUILayout.Width(200)))
+                            modelRot.z = turnedYaw;
+                    }
+                    GUI.enabled = !greyed;
+                }
+                using (new EditorGUI.DisabledScope(tracksStatic))
+                {
+                    treadMode = EditorGUILayout.Popup(new GUIContent("Tread type", "HOW THE TRACK RUNS. Conveyor: the tread since 2026-07 - rigid cells with link bones on the wheel wraps, the straight runs sliding as shuttles, a short loop that restarts onto itself. Rigid links: learned from the T-62 - one complete link of the ground run is copied onto every place of the loop, each copy flat on its own bone, and the clip runs ONE FULL CIRCUIT, so nothing stretches and nothing snaps back (a longer clip, a polygon round each wheel). Tread detail then asks for bones per link, as far as the 126-bone wall allows; Tread speed sets the pace. Switch back any time - the choice is saved in the recipe."), treadMode == 1 ? 1 : 0, TreadModeNames);
+                    using (new EditorGUI.DisabledScope(treadMode != 1))
+                        treadLinkCount = VehicleLabRules.TreadLinkCount(EditorGUILayout.DelayedIntField(new GUIContent("Links per track (0 = measured)", "LINKS PER TRACK - RIGID LINKS ONLY. 0 = measured: the Lab finds the link length on the track's ground run and cuts by it. Any other number (4 to 126) cuts each track into that many links, whatever it measures.\n\nSet it when:\n- the track is a smooth band with the links only PAINTED on. There is nothing to measure, so Rigid links leave the band on the carriers (it sags under the road wheels mid-loop) and the Generate log says 'no measurable link pitch';\n- the model is not in metres. The measurement reads link lengths of 0.04 to 0.5 units;\n- the measured count is one off, or you want shorter links: more links wrap the wheels more smoothly and cost a bone each.\n\nA link about half as long as the smallest wrap wheel's radius is a good start (a half-track ran well on 49). The rig has a bone limit. If that reduces the requested count, Generate reports the resulting count. On a counted track the template link comes from the middle of the ground run. Tread detail still splits each link into cells. With 'Tracks keep pace with the wheels' unticked, Tread speed counts quarter links, so more links also make a longer clip."), treadLinkCount));
+                    using (new EditorGUI.DisabledScope(treadMode != 1))
+                        treadFollowWheels = EditorGUILayout.Toggle(new GUIContent("Tracks keep pace with the wheels", "RIGID LINKS ONLY. Ticked: the track runs at the rim speed of its own front or rear wheel, whichever is larger, at the Spin degrees dialed above, so the teeth and the links travel together - for a slower or faster track, change Spin degrees. The whole loop still takes a whole number of spin loops, so the pace is the nearest such step to the rim's (0.3 % off on a T-28 that takes six loops, more on a short track that takes fewer); Generate prints both. At Spin degrees 0 there is no rim travel and Tread speed sets the pace. Unticked: Tread speed below sets the pace, in quarter MOLDED links per spin loop - at most two links a loop, which on a finely linked track is a crawl beside wheels that turn a full round (a T-28, 2026-12-07: 0.4 a loop against a rim travelling 5.2). A recipe saved before this box loads with it unticked and keeps its pace."), treadFollowWheels);
+                    using (new EditorGUI.DisabledScope(treadMode == 1 && treadFollowWheels && Mathf.Abs(degrees) > 1e-6f))
+                        treadAdvCells = EditorGUILayout.IntSlider(new GUIContent("Tread speed (cells/loop)", "Belt advance per Spin loop, in cells (cell size set by Tread detail below). At detail 4: 4 cells = one full link — the belt matches the big wrap wheels exactly; 3 = slightly slower. Restarts stay invisible at any value (the pattern maps onto the cleat sub-grid). Greyed out under Rigid links with 'Tracks keep pace with the wheels' ticked: the wheels set the pace there."), treadAdvCells, 1, 8);
+                    int di = System.Array.IndexOf(TreadDetailValues, treadCellsPerLink); if (di < 0) di = 0;
+                    di = EditorGUILayout.Popup(new GUIContent("Tread detail (cells/link)", "THE BONES DIAL: how many rigid tread pieces per molded track link. Above 1 splits links (smoother wheel wraps, more bones); below 1 MERGES links (one bone carries 2 or 4 links — the escape hatch for finely-molded tracks like the Bradley's 0.186 pitch, where even one-per-link is 75 bones a side). Tread speed is in these cells; the pattern still maps at every restart."), di, TreadDetailLabels);
+                    treadCellsPerLink = TreadDetailValues[di];
+                }
+                // road-wheel/roller and rear-idler speeds are AUTOMATIC: rims match the belt's advance
+                // (belt-continuity), each snapped to its own spoke-symmetry grid for pop-free loop restarts
+                // (both proven manually via dials first, then automated at the user's request)
+            }
+            }   // end spin-inert DisabledScope
+        }
+    }
+
+    // VERTICES CONTROL — its own section (2026-09-05 user requests: the reduce dials and the two facing
+    // checkboxes lived inside Spin, where they had no business). Everything here reshapes the exported
+    // GEOMETRY at Generate: facing fixes (double-sided, winding) + the three source-side reduction tiers.
+    void DrawVerticesSection(List<Part> list)
+    {
+        int nRig = ActiveParts.Count(p => p.role == Role.Rigging), nStr = ActiveParts.Count(p => p.role == Role.Structure), nBod = ActiveParts.Count(p => p.role == Role.Body);
+        int nOar = ActiveParts.Count(p => p.role == Role.Oar), nSail = ActiveParts.Count(p => p.role == Role.Sail);
+        int nRud = ActiveParts.Count(p => p.role == Role.Rudder);
+        int nWhl = ActiveParts.Count(p => IsWheel(p.role));   // the wheel reduce dial reaches the Secondary wheels too
+        int nFlp = ActiveParts.Count(p => p.role == Role.Flip);
+        int nPre = ActiveParts.Count(p => p.role == Role.Preserve);
+        int nDet = ActiveParts.Count(p => p.role == Role.Detail);
+        int nShr = ActiveParts.Count(p => p.role == Role.Shroud);
+        int nGun = ActiveParts.Count(p => p.role == Role.Gun);
+        int nTur = ActiveParts.Count(p => p.role == Role.Turret);
+        int nWin = ActiveParts.Count(p => p.role == Role.Window);
+        int nRai = ActiveParts.Count(p => p.role == Role.Railing);
+        int nCha = ActiveParts.Count(p => p.role == Role.Chain);
+        int nDck = ActiveParts.Count(p => p.role == Role.Deck);
+        int nSec = ActiveParts.Count(p => p.role == Role.Secondaries);
+        int nCat = ActiveParts.Count(p => p.role == Role.Caterpillar);
+        int nDef = ActiveParts.Count(p => p.role == Role.Default);
+        string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
+        if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
+        // Only tiers with parts marked make the header — five always-on entries would drown it.
+        string reduceSummary = null;
+        var twoSidedGroupsNow = TwoSidedGroupRoles(); bool boxesCount = !FastPath;   // on the fast path the boxes are inert, like the dials
+        void Tier(int n, string label, float pct, Role? group = null) { if (n > 0) reduceSummary = (reduceSummary == null ? "" : reduceSummary + " · ") + $"{n} {label} @ {pct:0}%" + (boxesCount && group.HasValue && twoSidedGroupsNow.Contains((int)group.Value) ? " 2-sided" : ""); }
+        Tier(nDef, "default", defaultReducePct, Role.Default); Tier(nRig, "rigging", riggingReducePct); Tier(nShr, "shroud", shroudReducePct, Role.Shroud); Tier(nRai, "railing", railingReducePct, Role.Railing); Tier(nCha, "chain", chainReducePct, Role.Chain); Tier(nStr, "structure", structureReducePct, Role.Structure); Tier(nBod, "body", bodyReducePct, Role.Body); Tier(nDck, "deck", deckReducePct, Role.Deck); Tier(nOar, "oar", oarReducePct); Tier(nSail, sailSingleSided && boxesCount ? "sail (not doubled)" : "sail", sailReducePct); Tier(nRud, rudderSingleSided && boxesCount ? "rudder (not doubled)" : "rudder", rudderReducePct); Tier(nWhl, "wheel", wheelReducePct); if (CaterpillarDialApplies) Tier(nCat, "caterpillar", caterpillarReducePct); Tier(nFlp, "flip", flipReducePct); Tier(nPre, "preserve", preserveReducePct); Tier(nDet, "detail", detailReducePct, Role.Detail); Tier(nTur, "turret", turretReducePct, Role.Turret); Tier(nGun, "gun", gunReducePct, Role.Gun); Tier(nSec, "secondaries", secondariesReducePct, Role.Secondaries); Tier(nWin, "window", windowReducePct, Role.Window);
+        if (Section(ref foldReduce, "Vertices control — facing & density at the source",
+                facingSummary == null && reduceSummary == null ? "geometry exported as authored"
+                    : facingSummary == null ? reduceSummary
+                    : reduceSummary == null ? facingSummary : facingSummary + " · " + reduceSummary))
+        {
+            doubleSided = EditorGUILayout.ToggleLeft(new GUIContent("  Double-sided (fix see-through parts)",
+                "The game culls backfaces, so single-sided / CAD parts (thin spokes, flat plates) render see-through from the wrong angle. On: the exported Spin GLB gets a reversed, slightly-inset copy of every face, making it genuinely two-sided at the source — the animated bake and both previews then just work. Doubles the triangle count; leave off for already-solid models. Marked Oar and Preserve meshes are never doubled — galley blades are authored as front/back pairs, and doubling them z-shimmers (Sail/Flag/Rudder are double-sided by their ROLE regardless of this switch; a Sail or Rudder row whose 2-sided box is unticked is left as authored by this switch too)."), doubleSided);
+            int flipAffected = list.Count(x => x.flip > 0 && !FixSkips(x.role));
+            bool flipProbed = list.Any(x => x.flip >= 0);
+            fixInsideOut = EditorGUILayout.ToggleLeft(new GUIContent(
+                "  Fix inside-out faces" + (flipProbed ? $"   (⟲ would flip {flipAffected} part(s) — marked in the list)" : "   (re-Probe to see which parts it would flip)"),
+                "For a source whose winding ships partly INVERTED — you see through the near hull wall from outside while the far wall's interior renders. On: islands that provably face the hull's interior (inverted side planking) are REVERSED at export — no extra triangles; everything else keeps the artist's winding, as do marked Sail, Oar, Rudder and Preserve meshes. A Flip-marked part composes with this as an XOR (per island): where this fix flips, the Flip mark cancels it back. Sails are a ROLE (dropdown): mark the canvas instead of relying on any detection — marked sails are double-sided (the Sail row's 2-sided box, ticked unless you untick it) and hide at idle. " +
+                "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
+            EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. A group without the box shows it greyed: hover it for the reason.", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("  On the Sail and Rudder rows the box is the role's own doubling of EVERY face, ticked as it always was: untick it for a sail or rudder the source already models with both sides, and it ships without the extra layer.", EditorStyles.miniLabel);
+            // THE FIX AND A TWO-SIDED PART (review of PR 336, measured 2026-12-03). The fix judges every joined mesh about an axis
+            // taken from that mesh's own vertices, and a two-sided part is a mesh of its own: what is left of its bone's mesh
+            // has another axis, so the fix winds some of ITS faces differently. With the Body and Default boxes checked: 37 of
+            // 9,963 triangles of the Khelandion's remaining hull mesh, 594 of 67,858 of the Espana's. (A Two-sided, Rudder,
+            // Preserve or Flip part always did the same; a box does it for a whole group.)
+            if (fixInsideOut && TwoSidedParts(list).Any())
+                EditorGUILayout.HelpBox("Fix inside-out faces is on and " + TwoSidedParts(list).Count() + " part(s) are two-sided. The fix judges each joined mesh about its own axis, and a " +
+                    "two-sided part leaves its bone's mesh: the fix can then turn faces of the OTHER parts that it left alone before, or leave ones it turned " +
+                    "(the list's marks do not show this: they are judged about the whole model). Look the model over after Generate; mark a part Flip where a face turned.", MessageType.Info);
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nDef == 0))
+            {
+                defaultReducePct = EditorGUILayout.Slider(WeldDial("Default reduce (%)",
+                    "The CATCH-ALL tier (2026-09-19): every part still marked Default — nothing chosen for it — " +
+                    "cut by this one dial at Generate, exactly as Body parts are (seams welded, then collapse; no " +
+                    "exemptions). A model whose thousand small fittings are all undecided slims in one move, " +
+                    "without marking each one. Marking a part anything else takes it out of this tier. Every part is " +
+                    "cut on its own, so a model with thousands of undecided shards spends real time in Blender here — " +
+                    "watch the Generate log. 0 = untouched."),
+                    defaultReducePct, ReduceDialMin, 95f);
+                defaultTwoSided = TwoSidedBox(defaultTwoSided, "Default");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nRig == 0))
+            {
+                riggingReducePct = RopeDial(new GUIContent("Rigging reduce (%)",
+                    "Percentage of vertices REMOVED from Rigging-marked parts at Generate (dissolve + collapse on the raw mesh — ropes thin to lines, at the " +
+                    "source — every preview and the bake see the slim mesh). Rope/line geometry is dense but barely " +
+                    "visible at game distance; mark it Rigging in the dropdown and dial how hard to cut. 0 = untouched."),
+                    riggingReducePct);
+                NoTwoSidedBox(false, "Rigging has no 2-sided box: beside marked sails it rides the Sail bone, where the canvas rule would double every face of a 2-sided part. Mark a single part Two-sided instead.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nShr == 0))
+            {
+                shroudReducePct = RopeDial(new GUIContent("Shroud reduce (%)",
+                    "The STANDING rigging's own dial — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the " +
+                    "raw mesh, no weld: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
+                    "sailing ship and usually want a harder cut than the running rigging. Shroud parts never ride the Sail " +
+                    "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
+                    shroudReducePct);
+                shroudTwoSided = TwoSidedBox(shroudTwoSided, "Shroud");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nRai == 0))
+            {
+                railingReducePct = RopeDial(new GUIContent("Railing reduce (%)",
+                    "The Railing parts' own dial - deck railings, stanchions, guard wires, ladders. Hundreds of thin posts " +
+                    "and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on " +
+                    "the raw mesh, no weld: posts thin to lines) but separately, so the railings can take a harder cut than " +
+                    "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
+                    railingReducePct);
+                railingTwoSided = TwoSidedBox(railingTwoSided, "Railing");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nCha == 0))
+            {
+                chainReducePct = RopeDial(new GUIContent("Chain reduce (%)",
+                    "The Chain parts' own dial - anchor chains and chain cables. Links by the hundred, each a tiny closed " +
+                    "ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + " +
+                    "collapse on the raw mesh, no weld) but separately, so the chains can take a harder cut than the " +
+                    "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
+                    chainReducePct);
+                chainTwoSided = TwoSidedBox(chainTwoSided, "Chain");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nTur == 0))
+            {
+                turretReducePct = EditorGUILayout.Slider(WeldDial("Turret reduce (%)",
+                    "The Turret parts' own reduction tier (everything on the Turret bone). A ripped turret carries hatches, " +
+                    "periscopes, bolts and vision blocks modelled for a close-up. Seams welded within each material, then " +
+                    "collapse, at Generate (the dial counts welded vertices), before the Turret bone is measured, so its " +
+                    "pivot comes from the reduced mesh. 0 = untouched."),
+                    turretReducePct, ReduceDialMin, 95f);
+                turretTwoSided = TwoSidedBox(turretTwoSided, "Turret");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nGun == 0))
+            {
+                gunReducePct = EditorGUILayout.Slider(WeldDial("Gun reduce (%)",
+                    "The Gun parts' own reduction tier (the barrel assembly on the Gun bone). CAD barrels, breeches and " +
+                    "muzzle brakes are turned from dense rings for what reads as a tube at game distance. Seams welded " +
+                    "within each material, then collapse, at Generate (the dial counts welded vertices), before the Gun " +
+                    "bone is measured, so the recoil and the muzzle tip still come from the reduced tube. 0 = untouched."),
+                    gunReducePct, ReduceDialMin, 95f);
+                gunTwoSided = TwoSidedBox(gunTwoSided, "Gun");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nSec == 0))
+            {
+                secondariesReducePct = EditorGUILayout.Slider(WeldDial("Secondaries reduce (%)",
+                    "The Secondaries parts' own dial - the secondary armament: casemate guns, small mounts and their shields, " +
+                    "dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (weld within " +
+                    "each material, then the collapse) but separately, so the small guns can take a harder cut than the main " +
+                    "battery. The parts stay rigid with the hull: no bone of their own. Mark parts Secondaries in the " +
+                    "dropdown (or press Y). 0 = untouched."),
+                    secondariesReducePct, ReduceDialMin, 95f);
+                secondariesTwoSided = TwoSidedBox(secondariesTwoSided, "Secondaries");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nWin == 0))
+            {
+                windowReducePct = EditorGUILayout.Slider(WeldDial("Window reduce (%)",
+                    "The Window parts' own reduction tier: glazing - portholes, bridge windows, windshields, skylights. Panes " +
+                    "are often modelled as dense curved or bevelled sheets that read as a flat glint at game distance. Seams " +
+                    "welded within each material, then collapse, at Generate (the dial counts welded vertices). 0 = untouched."),
+                    windowReducePct, ReduceDialMin, 95f);
+                windowTwoSided = TwoSidedBox(windowTwoSided, "Window");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nStr == 0))
+            {
+                structureReducePct = EditorGUILayout.Slider(WeldDial("Structure reduce (%)",
+                    "The SECOND reduction tier: small-but-dense DETAIL geometry (railings, a carved bow figure) that " +
+                    "is more visible than rigging, so it usually takes a gentler cut. Mark parts Structure in the " +
+                    "dropdown; seams welded, then collapse, at Generate (the dial counts welded vertices), separate dial. 0 = untouched."),
+                    structureReducePct, ReduceDialMin, 95f);
+                structureTwoSided = TwoSidedBox(structureTwoSided, "Structure");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nBod == 0))
+            {
+                bodyReducePct = EditorGUILayout.Slider(WeldDial("Body reduce (%)",
+                    "The THIRD reduction tier: parts explicitly marked Body. Default 0 = untouched — the hull is the " +
+                    "model's face, and the Factory's global 'Reduce to ~tris' is usually the smarter place to slim " +
+                    "it. Use this only when the reviewed body geometry is itself needlessly dense at the source."),
+                    bodyReducePct, ReduceDialMin, 95f);
+                bodyTwoSided = TwoSidedBox(bodyTwoSided, "Body");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nDck == 0))
+            {
+                deckReducePct = EditorGUILayout.Slider(WeldDial("Deck reduce (%)",
+                    "The Deck parts' own dial - the decks: a few large flat faces the eye reads at once. Cut like Body " +
+                    "(weld within each material, then the collapse) but separately, so a deck can keep its big faces while " +
+                    "the hull and fittings take a harder cut (2026-11-27, the Saleg's Revenge: at Body 65 % its deck lost a " +
+                    "wedge once the fuse had left out its hidden faces). Mark parts Deck in the dropdown (or press K). 0 = untouched."),
+                    deckReducePct, ReduceDialMin, 95f);
+                deckTwoSided = TwoSidedBox(deckTwoSided, "Deck");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nOar == 0))
+            {
+                oarReducePct = EditorGUILayout.Slider(WeldDial("Oar reduce (%)",
+                    "Cuts the Oar-marked meshes themselves (a galley's merged oar meshes can be very dense). " +
+                    "Runs BEFORE the per-oar clustering and skinning, so the bones and weights land on the slim " +
+                    "mesh; separate oars stay separate. Keep it gentle — the blades are thin sheets and over-" +
+                    "cutting shows at the waterline. 0 = untouched."),
+                    oarReducePct, ReduceDialMin, 95f);
+                NoTwoSidedBox(false, "Oars are never doubled: blades are authored as front/back pairs.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nSail == 0))
+            {
+                sailReducePct = EditorGUILayout.Slider(WeldDial("Sail reduce (%)",
+                    "Cuts the Sail-marked canvas at the source. Worth a look because sails are exported DOUBLE-" +
+                    "sided — every vertex kept here ships twice (with the 2-sided box at the end of this row ticked) — " +
+                    "but the canvas curvature is the sail's whole shape, so cut gently. 0 = untouched."),
+                    sailReducePct, ReduceDialMin, 95f);
+                sailSingleSided = !RoleDoubledBox(!sailSingleSided, "Sail",
+                    "the Sail role doubles every face of the canvas - a copy facing the other way, set a hair inside -, so a one-sheet sail shows from both tacks.",
+                    "the canvas is not doubled.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nRud == 0))
+            {
+                rudderReducePct = EditorGUILayout.Slider(WeldDial("Rudder reduce (%)",
+                    "Cuts the Rudder-marked parts at the source. Rudders are exported DOUBLE-sided — every kept " +
+                    "vertex ships twice (with the 2-sided box at the end of this row ticked) — so a dense rudder pays " +
+                    "double; the cut runs before the doubling. " +
+                    "0 = untouched."),
+                    rudderReducePct, ReduceDialMin, 95f);
+                rudderSingleSided = !RoleDoubledBox(!rudderSingleSided, "Rudder",
+                    "the Rudder role doubles every face - a copy facing the other way, set a hair inside -, so a rudder blade of one sheet, or one wound inside-out on a side, shows from both sides.",
+                    "the rudder is not doubled.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nWhl == 0))
+            {
+                wheelReducePct = EditorGUILayout.Slider(WeldDial("Wheel reduce (%)",
+                    "Cuts the Wheel-marked parts at the source. CAD-style rims — bolted flanges, individual " +
+                    "spokes — carry far more vertices than a spinning disc ever shows at game distance. Runs " +
+                    "before the wheel clustering and axle inference, which read the slim mesh. Each part keeps " +
+                    "at least 8 verts, so triangle-soup wheels (hundreds of tiny shards) cut less than the dial " +
+                    "asks — the log prints the real total. 0 = untouched."),
+                    wheelReducePct, ReduceDialMin, 95f);
+                NoTwoSidedBox(false, "Wheel has no 2-sided box: the spoke snap looks a wheel up as one mesh by its bone, and a 2-sided part ships as a mesh of its own. See-through spokes: the Double-sided switch above.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nCat == 0 || !CaterpillarDialApplies))
+            {
+                // drawn on the weld tiers' track, so its 0 sits where every dial's does; left of 0 the value stays 0
+                caterpillarReducePct = Mathf.Max(0f, EditorGUILayout.Slider(new GUIContent("Caterpillar reduce (%)",
+                    "Cuts the Caterpillar-marked tracks at the source. What it cuts depends on how the track runs (Spin section):\n\n" +
+                    "RIGID LINKS - every link of the loop is a copy of ONE template link, so the dial cuts that link (laid flat: " +
+                    "seams welded, then collapse) before it is copied. Every link stays identical, and the link count, the belt's " +
+                    "path and its speed do not change - only the link's own shape. The dial's target for a link never goes below 8 vertices.\n\n" +
+                    "STATIC TRACKS (the box, or Spin switched off) - the tracks are hull geometry: cut like Wheel or Body parts.\n\n" +
+                    "CONVEYOR - not applied, and this row is greyed: the conveyor re-cuts its band to short edges so it can bend, " +
+                    "which would undo the dial. Pick Rigid links (Tread type) or Static tracks.\n\n" +
+                    "Tracks are often the densest part of a tank: the Generate log prints each link's real before/after, and " +
+                    "Verify counts the whole tread after a Generate. This dial only reduces: left of 0 it stays at 0. 0 = untouched."),
+                    CaterpillarPct, ReduceDialMin, 95f));
+                NoTwoSidedBox(false, "Caterpillar has no 2-sided box: the tread rig rebuilds the track and skins it link by link, and a 2-sided part ships as a mesh of its own. See-through tracks: the Double-sided switch above.");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nFlp == 0))
+            {
+                flipReducePct = EditorGUILayout.Slider(WeldDial("Flip reduce (%)",
+                    "Cuts the Flip-marked parts at the source. Flip = winding reversed ONCE at export, on top " +
+                    "of the inside-out fix: a part the fix flips wrongly (a deck, a stern overhang) lands back " +
+                    "on its authored winding; with the fix off it corrects a part authored inside-out. " +
+                    "0 = untouched."),
+                    flipReducePct, ReduceDialMin, 95f);
+                NoTwoSidedBox(false, "Flip has no 2-sided box: the role is one reversal of the winding, and a 2-sided part is never reversed.");
+            }
+            // Detail before Preserve (user 2026-09-19): Preserve is the exception, and an exception reads last.
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nDet == 0))
+            {
+                detailReducePct = EditorGUILayout.Slider(WeldDial("Detail reduce (%)",
+                    "Cuts the Detail-marked parts at the source — a plain reduction tier of its own, for " +
+                    "ornament/trim geometry that wants a dial between Structure and Body. No exemptions: the " +
+                    "winding fix and doubling treat Detail like Body. 0 = untouched."),
+                    detailReducePct, ReduceDialMin, 95f);
+                detailTwoSided = TwoSidedBox(detailTwoSided, "Detail");
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(nPre == 0))
+            {
+                preserveReducePct = EditorGUILayout.Slider(WeldDial("Preserve reduce (%)",
+                    "Cuts the Preserve-marked parts at the source. 0 (the default) keeps Preserve's promise — " +
+                    "byte-identical geometry. A non-zero dial opts reduction in; every OTHER exemption (no " +
+                    "winding fix, no doubling) always holds."),
+                    preserveReducePct, ReduceDialMin, 95f);
+                NoTwoSidedBox(false, "Preserve has no 2-sided box: the role promises no doubling.");
+            }
+        }
+    }
+
+    // DEPLOY (2 lines written 2026-12-29): the trails, then the sails' furl, the banners' box and the flag's fold, each
+    // under a note of its own inside; last, what to assign for the trails. The note under this line is the trails'.
+    // TRAILS — a split-trail gun's DEPLOY. The arms marked Trail get a bone hinged at their body end and a
+    // separate "Deploy" action that swings them open, mirrored per side; `Spin` keeps the wheels rolling
+    // with the arms at their folded rest. Assign in the Lab as: Idle/reference `Deploy`, Idle stance
+    // `Deploy[N..N]`, Movement `Spin`, After-move `Deploy`, Pre-move `Deploy[N..0]`.
+    void DrawDeploySection()
+    {
+        int deploySails = ActiveParts.Count(p => p.role == Role.Sail);
+        int deployBanners = FastPath ? 0 : ActiveParts.Count(p => p.role == Role.Banner);   // the fast path builds no Banner bone: no box to offer there
+        if (Section(ref foldTrails, "Deploy — trails opening, sails furling",
+                (ActiveParts.Count(p => p.role == Role.Trail) == 0 && deploySails == 0 && deployBanners == 0) ? "no trails or sails marked"
+                    : string.Join(" · ", new[] {
+                        ActiveParts.Count(p => p.role == Role.Trail) > 0 ? $"{ActiveParts.Count(p => p.role == Role.Trail)} trail(s) · {trailSpreadDeg:0.#}° over {trailFrames} frames" : null,
+                        gunDeployElev != 0f ? $"gun +{gunDeployElev:0.#}°" : null,
+                        deploySails > 0 ? (sailFoldIdle ? $"sail curls {sailFoldAngleDeg:0.#}° over {Mathf.Max(1, sailFoldFrames)} frames" : "sail hides at idle") : null,
+                        deployBanners > 0 ? (bannerHide ? "banners hide while moving" : "banners always shown") : null,
+                      }.Where(s => s != null))))
+        {
+            using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
+            {
+                trailSpreadDeg = EditorGUILayout.Slider(new GUIContent("Spread (deg)",
+                    "How far each trail swings OUT from its towing position when the gun deploys — mirrored per " +
+                    "side, hinged at the arm's body end and rotated about the vertical. The M114's trails open " +
+                    "to roughly 35–45°. 0 = no deploy motion."), trailSpreadDeg, 0f, 90f);
+                trailFrames = EditorGUILayout.IntSlider(new GUIContent("Deploy frames",
+                    "Length of the 'Deploy' clip in frames. " + FrameTiming), trailFrames, 2, 60);
+            }
+            // SAIL FURL (2026-09-09, user: "like the deployment mechanic ... move it to deploy section"):
+            // the canvas is the naval deploy — its Furl clip is held as the idle stance and, with frames,
+            // PLAYED by Pre-move/After-move exactly like the trails' Deploy.
+            if (deploySails > 0)
+            {
+                EditorGUILayout.HelpBox(sailFoldIdle
+                    ? "Sails marked, FOLD mode: the 'Furl' clip CURLS the canvas up to the yard over " +
+                      $"{Mathf.Max(1, sailFoldFrames)} frame(s) (a hand-close roll on generated fold bones — the sail stays visible, " +
+                      "like the vanilla ships'). Assign after baking: Idle/reference = Spin[0..0] (defines the rest — never put Furl " +
+                      $"here) · Idle stance (override) = Furl[{Mathf.Max(1, sailFoldFrames)}..{Mathf.Max(1, sailFoldFrames)}] (sails folded) · Movement = Spin (sails up) · " +
+                      $"Pre-move = Furl[{Mathf.Max(1, sailFoldFrames)}..0] and After-move = Furl[0..{Mathf.Max(1, sailFoldFrames)}] to PLAY the gather (leave both " +
+                      "EMPTY for a one-tick swap). Keep bone translations can stay OFF: the stance is pure rotation."
+                    : "Sails marked: the rig authors a separate 'Furl' clip whose frame 1 FLIPS the canvas below the keel " +
+                      "(rotation-only, the Deploy-proven stance mechanism) — a STANCE, never an animation to play. Assign after baking: " +
+                      "Idle/reference = Spin[0..0] (defines the rest — never put Furl here, or the bind adopts the struck pose) · " +
+                      "Idle stance (override) = Furl[1..1] (no sails) · Movement = Spin (sails up) · After-move and Pre-move EMPTY — " +
+                      "the state change swaps the pose in one tick. Keep bone translations can stay OFF: the stance is pure rotation.",
+                    MessageType.None);
+                sailFoldIdle = EditorGUILayout.ToggleLeft(new GUIContent("  Fold sail at idle (instead of hiding)",
+                    "On: the idle stance gathers the canvas into a visible bundle at the yard — the vanilla ships' " +
+                    "brailed-up look, the underside folding up to the beam — via a Sail→SailF1..F3 fold chain, pure rotation keys. Rigging keeps " +
+                    "standing (it rides the root Sail bone). Off (default): the canvas flips below the keel and " +
+                    "disappears at idle, as before. Regenerate + rebake to apply. Not available on the source-" +
+                    "skeleton fast path (the fold needs generated bones and band skinning)."), sailFoldIdle);
+                using (new EditorGUI.DisabledScope(!sailFoldIdle))
+                {
+                    sailFoldFrames = EditorGUILayout.IntSlider(new GUIContent("  Fold frames",
+                        "Frames the Furl clip spends gathering the canvas. Assign Pre-move = Furl[N..0] and " +
+                        "After-move = Furl[0..N] in the Animation Lab and the game PLAYS the fold/unfold at " +
+                        "stop/start (the split-trail Deploy pattern); with those empty the pose still swaps in " +
+                        "one tick regardless of this number."), Mathf.Max(1, sailFoldFrames), 1, 60);
+                    sailFoldAngleDeg = EditorGUILayout.Slider(new GUIContent("  Curl (° total)",
+                        "TOTAL degrees the canvas rolls through, split over the three fold joints — all bending " +
+                        "the same way, like fingers closing onto a palm. 270 (default) = 90 per joint, the " +
+                        "canvas's foot lands at the beam in a C-shaped roll; less = a looser, more open curl; " +
+                        "360 wraps a full turn."), sailFoldAngleDeg, 90f, 360f);
+                    sailFoldReverse = EditorGUILayout.ToggleLeft(new GUIContent("  Reverse curl direction",
+                        "Mirrors the roll to the other side of the sail plane. Which way is 'backwards' depends " +
+                        "on the source model's facing, so it can't be auto-derived — if the curl tucks toward the " +
+                        "bow (or through the mast), tick this."), sailFoldReverse);
+                    sailFoldSag = EditorGUILayout.Slider(new GUIContent("  Sag (gravity)",
+                        "Drapes the folded roll: gravity pulls every cloth segment toward hanging vertical, " +
+                        "squashing the roll's horizontal spread while the curl shape survives. 0 = the free " +
+                        "zero-g curl; 0.5 ≈ half the horizontal width; 1 = hangs flat. The hand-close motion " +
+                        "is unchanged."), sailFoldSag, 0f, 1f);
+                }
+            }
+            // BANNERS — shown or hidden while moving (2026-12-26, user: "a checkbox ... that will explicitly hide the
+            // banner while moving, meaning by default it will always show at the same location"). Drawn before the
+            // flag block: ticked, the banners are flag parts in everything that block says and dials.
+            if (deployBanners > 0)
+            {
+                bannerHide = EditorGUILayout.ToggleLeft(new GUIContent("  Hide banners while moving",
+                    "Off (default): a part marked Banner is always shown, in the same place on the model - at idle and " +
+                    "while moving. It rides the hull: no clip moves it on its own, and it takes no part in the flags' strike or fold. " +
+                    "On: banners move as the flags do - struck below the keel while moving, or folded with them in " +
+                    "Fold mode. That is the rig's motion: it shows in the preview here and in an ANIMATED bake. A static bake " +
+                    "drops the rig and shows the banner all the time, with the box in either state. Regenerate + rebake to apply."), bannerHide);
+                if (!bannerHide)
+                    EditorGUILayout.HelpBox("Banners marked: always shown, in the same place on the model, at idle and while moving. " +
+                        "They need no clip of their own and none assigned for them.", MessageType.None);
+                else   // the box acts on the rig: say where that is seen, so a static bake's banner is no surprise
+                    EditorGUILayout.HelpBox("Banners hide with the flags while moving: in the preview here and in an animated bake. " +
+                        "A static bake drops the rig, so there the banner is always shown.", MessageType.None);
+            }
+            // FLAG FOLD — the land-unit deploy: a Flag-marked tripod/stand folds at its TOP hinge instead
+            // of the naval below-keel strike, and the fold PLAYS (2026-09-16, the TOW tripod).
+            // Asked of what RIDES the Flag bone: the flags, and the banners only under the box above.
+            int deployFlags = ActiveParts.Count(p => RidesFlagBone(p.role));
+            string flagNoun = ActiveParts.Any(p => p.role == Role.Flag) ? "Flags" : "Hidden banners";   // banners alone under the box: say whose motion this is
+            if (deployFlags > 0)
+            {
+                EditorGUILayout.HelpBox(flagFoldOn
+                    ? flagNoun + " marked, FOLD mode: the 'Furl' clip FOLDS them " +
+                      $"{flagFoldDeg:0.#}° at their TOP hinge over {flagFoldFrames} frame(s) — deployed at idle" +
+                      (Mathf.Abs(flagFoldDeg) < 0.01f ? " AND while moving (angle 0 = no fold, never struck)" : ", tucked while moving") +
+                      ". Assign after baking (or press Auto-detect): Idle/reference = Furl[0..0] (the DEPLOYED frame — " +
+                      "never Spin[0..0]: Spin holds the folded pose on every frame, and a folded reference bakes into " +
+                      $"the rest skeleton and the bake's grounding lifts the model into the sky) · Movement = Spin · Pre-move = Furl[0..{flagFoldFrames}] " +
+                      $"(folds before moving — the unit WAITS for it) · After-move = Furl[{flagFoldFrames}..0] (redeploys on arrival)."
+                    : flagNoun + " marked: they fly at idle and are struck below the keel while moving (an instant stance " +
+                      "swap — the naval default). For a tripod/stand, tick Fold mode below: the part then folds at its " +
+                      "TOP hinge by the dialed angle — or stays deployed at angle 0 — instead of mirroring under the model.", MessageType.None);
+                flagFoldOn = EditorGUILayout.ToggleLeft(new GUIContent("  Fold mode (instead of the naval strike)",
+                    "On: flag parts hinge at the TOP of their geometry and fold by the angle below while moving — " +
+                    "angle 0 means they simply STAY DEPLOYED (never struck). Off: the naval default — flags " +
+                    "mirrored below the keel while moving. Regenerate + rebake to apply."), flagFoldOn);
+                using (new EditorGUI.DisabledScope(!flagFoldOn))
+                {
+                    flagFoldDeg = EditorGUILayout.Slider(new GUIContent("  Flag fold (°)",
+                        "How far the flag parts fold about their TOP hinge while the unit moves. 0 = stay deployed; " +
+                        "~100 tucks a tripod against its mount; negative folds the other way."), flagFoldDeg, -175f, 175f);
+                }
+                using (new EditorGUI.DisabledScope(!flagFoldOn || Mathf.Abs(flagFoldDeg) < 0.01f))
+                    flagFoldFrames = EditorGUILayout.IntSlider(new GUIContent("  Flag fold frames",
+                        "Frames the fold takes. Assign Pre-move = Furl[0..N] and After-move = Furl[N..0] and " +
+                        "the game plays the fold at move start/stop, waiting for it like the howitzer's trails. " + FrameTiming),
+                        Mathf.Max(1, flagFoldFrames), 1, 60);
+            }
+            using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Trail) == 0))
+            {
+                EditorGUILayout.HelpBox("Assign after baking: Idle/reference = Deploy · Idle stance = Deploy[" +
+                    trailFrames + ".." + trailFrames + "] · Movement = Spin · After-move = Deploy · Pre-move = Deploy[" +
+                    trailFrames + "..0]", MessageType.None);
+            }
+        }
+    }
+
+    // GUN — pivot, deploy raise, recoil (2026-09-26, user: "I cannot set this value, why is it in deploy anyway?"):
+    // the gun's own section. The pivot used to sit inside Deploy, greyed out until a gun role was marked; it is a
+    // recipe value that the Animation Lab's pivot preview now names, so it is always editable here, and the note
+    // below says when it takes effect. The deploy raise still rides the Deploy clip (it says so).
+    void DrawGunSection()
+    {
+        int nGunParts = ActiveParts.Count(p => p.role == Role.Gun || p.role == Role.Muzzle || p.role == Role.Cradle);
+        if (Section(ref foldGun, "Gun — pivot, deploy raise & recoil",
+                nGunParts == 0 ? "no gun parts marked"
+                    : string.Join(" · ", new[] {
+                        $"pivot {gunPivot:0.00}",
+                        gunDeployElev != 0f ? $"raise +{gunDeployElev:0.#}° on deploy" : null,
+                        recoilDist > 0f ? $"recoil {recoilDist:0.##} of tube" : null,
+                        rollBack > 0f ? $"rolls back {rollBack:0.##} of tube" : null }.Where(x => x != null))))
+        {
+            // THE PIVOT: the Gun bone's origin, and so where the runtime elevation turns (Animation Lab > Gun elevation
+            // rotates the bone about ITS OWN ORIGIN). Always editable: the Animation Lab's Pivot slider previews the
+            // effect on the baked model and names the value to dial here; Generate places the bone, Bake ships it.
+            gunPivot = EditorGUILayout.Slider(new GUIContent("Gun pivot (breech→muzzle)",
+                "Where the Gun bone sits along the gun assembly — and therefore where the barrel ELEVATES " +
+                "from, measured along the TUBE: 0 = the breech end, 1 = the muzzle, 0.5 = halfway along it. " +
+                "(Until 2026-09-26 exactly 0.5 meant something else — the whole assembly's bounding-box centre, " +
+                "cradle included — so a gun left at the default moves slightly the next time it is generated.) " +
+                "A real gun pivots at " +
+                "its trunnions: ~0.4 on the M114. Too far forward and the breech swings down through the " +
+                "carriage when the gun elevates."), gunPivot, 0f, 1f);
+            if (nGunParts == 0)
+                EditorGUILayout.HelpBox("No Gun, Muzzle or Cradle part is marked yet — the value is kept in the recipe and " +
+                "places the Gun bone as soon as one is. Mark the barrel Gun (G) in the parts list above.", MessageType.None);
+            else
+                EditorGUILayout.HelpBox("Takes effect at Generate (the bone is placed there), then Bake in the Animation Lab. " +
+                "To find the value: Animation Lab > Pivot (breech→muzzle, preview) turns the baked model about any point and names it.", MessageType.None);
+            gunDeployElev = EditorGUILayout.Slider(new GUIContent("Gun raise on deploy (deg)",
+                "Degrees the gun elevates ACROSS the Deploy clip — same frames as the trail spread, because " +
+                "a towed gun travels clamped level over its closed trails and only comes up once they are " +
+                "planted. Every use the state machine makes of Deploy carries it: unfold raises, the " +
+                "reversed clip lowers it back onto the travel lock before the unit rolls, the held last " +
+                "frame keeps it up. Composes with the Animation Lab's runtime 'Gun elevation — max', which " +
+                "writes a separate channel — dial that one against this raised base, not against level. " +
+                "0 = leave the gun level. Needs trails: the Deploy clip is what carries it."),
+                gunDeployElev, 0f, 45f);
+            if (gunDeployElev != 0f && ActiveParts.Count(p => p.role == Role.Trail) == 0)
+                EditorGUILayout.HelpBox("No trails marked — there is no Deploy clip to carry the raise, so " +
+                    "this is doing nothing. Mark the trail arms (T) first.", MessageType.Warning);
+            // MUZZLE marking is optional, so say what it is FOR rather than leaving the role a mystery in
+            // the dropdown — and say plainly that it is not a bone, which is the thing to get wrong.
+            // The three gun roles all weld to the ONE Gun bone, so the dropdown alone cannot explain why they
+            // are separate. Say what each one is FOR — the differences only appear in the span and, later,
+            // in recoil.
+            int nM = ActiveParts.Count(p => p.role == Role.Muzzle), nC = ActiveParts.Count(p => p.role == Role.Cradle);
+            EditorGUILayout.HelpBox(
+                "Gun · Cradle · Muzzle all weld to the one Gun bone — they elevate together about the " +
+                "trunnions. They differ in what else they mean:\n" +
+                "• Gun — the tube itself. Defines the breech→muzzle span the pivot above slides along, and " +
+                "it is the part that will KICK BACK when recoil is authored.\n" +
+                "• Cradle — the frame that holds the tube (trunnions, recoil cylinders, the trough it slides " +
+                "in). Kept OUT of the span, because a cradle stops well short of the muzzle and would " +
+                "otherwise shrink it. It is what STAYS while the barrel recoils.\n" +
+                "• Muzzle — a separately-modelled brake or flash hider. Pins the tip exactly instead of " +
+                "guessing at the gun bbox's far extreme, and the run reports the measured fire origin for " +
+                "the Animation Lab's Muzzle offset. Skip it if the brake is modelled INTO the barrel mesh."
+                + (nM + nC > 0 ? $"\n\nMarked: {nC} cradle, {nM} muzzle." : ""), MessageType.None);
+
+            // RECOIL — the one motion that needs Gun and Cradle on SEPARATE bones, so it lives with them.
+            recoilDist = EditorGUILayout.Slider(new GUIContent("Recoil (fraction of tube)",
+                "How far the tube kicks back when the gun fires, as a fraction of its OWN length — so the " +
+                "dial means the same thing on any model at any scale. 0 = off, and off means no Barrel bone " +
+                "is created at all, so a gun that never recoils costs nothing.\n\n" +
+                "AN ELEVATED GUN WANTS LESS. Sliding back down a raised bore drives the breech DOWN as well " +
+                "as back, so the stroke a level gun can afford will bury the breech in the ground at 45°. " +
+                "Real howitzers solve this with variable recoil — a shorter stroke the higher they elevate. " +
+                "The ~0.3 quoted for an M114 is its LOW-elevation stroke; on the 45° M114 rig, 0.15 is " +
+                "about the ceiling. The run measures the actual clearance and warns you.\n\n" +
+                "This is the only motion that needs the tube and the cradle on SEPARATE bones — mark them " +
+                "Gun and Cradle above, or the whole assembly slides together."), recoilDist, 0f, 0.6f);
+            using (new EditorGUI.DisabledScope(recoilDist <= 0f && rollBack <= 0f))
+                recoilLead = EditorGUILayout.IntSlider(new GUIContent("Recoil lead-in (frames)",
+                    "Frames the gun holds STILL at the start of the Recoil clip, before the kick. The engine " +
+                    "starts the attack clip on its own strike clock — an estimate that can fire while the gun " +
+                    "is still slewing onto the target — and the front of this clip is the one part of that " +
+                    "timing under our control. Raise it until the kick visibly lands AFTER the turn. " +
+                    "0 = kick immediately. " + FrameTiming), recoilLead, 0, 96);
+            using (new EditorGUI.DisabledScope(recoilDist <= 0f))
+                recoilFrames = EditorGUILayout.IntSlider(new GUIContent("Recoil frames",
+                    "Length of the 'Recoil' clip in frames. The kick takes the first ~15% and the ride " +
+                    "forward gets the rest — that asymmetry is what reads as a shot, so it is derived " +
+                    "rather than left to be set wrong. A gun kicks back in a blink and the recuperator eases it home " +
+                    "over about a second, so ~16-36 frames is the realistic range. (The proven M114 attack " +
+                    "clip is 157 frames, but that is its whole fire cycle — slam, slide home, reload, aiming " +
+                    "raise — not the kick.) " + FrameTiming), recoilFrames, 3, 160);
+            if (recoilDist > 0f)
+            {
+                int nG = ActiveParts.Count(p => p.role == Role.Gun);
+                if (nG == 0)
+                    EditorGUILayout.HelpBox("Recoil needs Gun parts — nothing is marked Gun, so there is no " +
+                        "tube to slide.", MessageType.Warning);
+                else if (nC == 0)
+                    EditorGUILayout.HelpBox("No Cradle marked: the whole gun assembly will slide back " +
+                        "together, mount and all. Mark the frame that holds the tube as Cradle so it stays.",
+                        MessageType.Warning);
+                EditorGUILayout.HelpBox("Recoil is a TRANSLATION. Tick Animation Lab ▸ Keep bone " +
+                    "translations, or the bake discards it and the gun will not move at all — the clip bake " +
+                    "is rotation-only by default. Assign 'Recoil' to the Attack clip.", MessageType.Info);
+            }
+            // ROLL-BACK - the whole piece runs back when it fires and is pushed forward again (2026-12-28).
+            rollBack = EditorGUILayout.Slider(new GUIContent("Roll back (fraction of tube)",
+                "How far the WHOLE gun rolls back on its wheels when it fires, as a fraction of the tube's length, " +
+                "before it rolls forward again to where it stood. 0 = off (the default): no bone and no key is added.\n\n" +
+                "The barrel's Recoil above slides the tube on its carriage; this moves the carriage itself, the " +
+                "way a gun without a recoil system (or a light one on hard ground) runs back. Use either, or both.\n\n" +
+                "The travel is part of the 'Recoil' clip, so it plays when 'Recoil' is the Attack clip; pick 'Recoil' in " +
+                "the preview's clip list to look at it here. It is built from rotation alone: a hidden arm far below " +
+                "the carriage turns a little, so at the far end of the travel the model is tilted by 2 degrees, muzzle up, " +
+                "and stands a little lower. Bake it with the Lab's usual settings (Convert raw rig on). It needs a gun part (Gun, Muzzle or Cradle): " +
+                "the gun rolls away from its muzzle.\n\n" +
+                "Wheels that stand on the ground turn by the distance, the way a wheel that is pushed back rolls, " +
+                "whatever the Spin dial says. A tracked vehicle keeps its wheels and tracks still. A gun on a turret " +
+                "rolls the way the tube points in the model as it stands, also when the turret is aimed elsewhere in game.\n\n" +
+                "The Generate log prints the distance in the model's units and each wheel's turn " +
+                "(VEHICLE ROLLBACK ...)."), rollBack, 0f, VehicleLabRules.RollBackMax);
+            using (new EditorGUI.DisabledScope(rollBack <= 0f))
+                rollFrames = EditorGUILayout.IntSlider(new GUIContent("Roll-back frames",
+                    "Frames the roll back and forward takes, counted from the end of the lead-in. The gun runs back " +
+                    "over the first 3/10 of them (fast at the shot, slowing), stands for 1/10 and rolls forward over " +
+                    "the rest. With barrel recoil enabled, the clip lasts for the longer of Recoil frames and Roll-back frames. " +
+                    "An extra frame at the end lets the game sample both motions at rest. " +
+                    "A long way in few frames turns the wheels faster than a clip can show: Generate warns when " +
+                    "a wheel passes 170 degrees in one frame. " + FrameTiming), VehicleLabRules.RollFrames(rollFrames), 8, 400);
+            if (rollBack > 0f)
+            {
+                if (FastPath)
+                    EditorGUILayout.HelpBox("Roll back is not made on the source-skeleton path (Use source skeleton): " +
+                        "that path keeps the model's own bones and adds none.", MessageType.Warning);
+                else if (nGunParts == 0)
+                    EditorGUILayout.HelpBox("Roll back needs a gun part (Gun, Muzzle or Cradle): the gun rolls away from " +
+                        "its muzzle, and the distance is a fraction of the tube's length. None is marked, so Generate " +
+                        "will make no roll-back and say so.", MessageType.Warning);
+                else
+                    EditorGUILayout.HelpBox("Assign 'Recoil' to the Attack clip in the Animation Lab. The roll-back ends " +
+                        "where it began, so the unit stands on its own spot again when the clip is over.", MessageType.Info);
+            }
+        }
+    }
+
+    // OARS — a galley's rowing bank. Unlike every other role, ONE marked oar mesh (poles + blades, each
+    // spanning both sides) becomes MANY bones: the rig splits it into one bone per oar and bakes the stroke.
+    void DrawOarsSection()
+    {
+        if (Section(ref foldOars, "Oars — a galley rowing",
+                ActiveParts.Count(p => p.role == Role.Oar) == 0 ? "no oars marked"
+                    : $"{ActiveParts.Count(p => p.role == Role.Oar)} oar part(s) · sweep {oarSweepDeg:0.#}° · dip {oarDipDeg:0.#}° over {oarFrames} frames"))
+        {
+            using (new EditorGUI.DisabledScope(ActiveParts.Count(p => p.role == Role.Oar) == 0))
+            {
+                oarSweepDeg = EditorGUILayout.Slider(new GUIContent("Sweep (deg)",
+                    "The TOTAL fore-aft arc each oar swings about its oarlock, split evenly around the stroke " +
+                    "centre — 24 means 12° forward and 12° back. POSITIVE rows the ship forward on a correctly " +
+                    "oriented model (bow toward the forward arrow) — same convention as Rake; flip the sign if it " +
+                    "rows backwards (the Spin-degrees convention for wheels). ~24–48° total reads clearly from " +
+                    "the game's distance."), oarSweepDeg, -90f, 90f);
+                oarDipDeg = EditorGUILayout.Slider(new GUIContent("Dip (deg)",
+                    "How far the blades drop into the water on the drive and lift clear on the recovery — a second " +
+                    "rotation phase-locked to the sweep. NEGATIVE flips WHICH half of the stroke is submerged — the " +
+                    "other way to reverse the rowing direction (flip either Sweep or Dip, not both: both flips " +
+                    "cancel). 0 = a flat fore-aft sweep with no dip. Keep |Sweep| above ~2x the dip so the stroke " +
+                    "reads directional instead of churning."), oarDipDeg, -45f, 45f);
+                oarLiftDeg = EditorGUILayout.Slider(new GUIContent("Lift (deg)",
+                    "Re-centres the WHOLE stroke's height: a constant tilt about the dip axis, with the dip " +
+                    "oscillating around it. Positive raises every oar toward horizontal — the fix when the source " +
+                    "models the oars raked steeply into the water and they ride too deep at any dip (the dip's " +
+                    "sign cannot do this: ±dip is the same oscillation, phase-flipped). 0 = the modelled rake."),
+                    oarLiftDeg, -60f, 60f);
+                oarRakeDeg = EditorGUILayout.Slider(new GUIContent("Rake (deg)",
+                    "Re-centres the sweep ARC fore/aft: a constant rotation about the oarlock, with the sweep " +
+                    "oscillating around it — the horizontal twin of Lift. A source that models the oars raked far " +
+                    "aft swings 'all backward, nothing forward' at any sweep; rake the arc toward the bow until the " +
+                    "stroke straddles the perpendicular. Same sign convention as Sweep — flip if it shifts the " +
+                    "wrong way. 0 = the modelled rake."), oarRakeDeg, -90f, 90f);
+                oarPivotPct = EditorGUILayout.Slider(new GUIContent("Pivot (%)",
+                    "Where the oarlock — the fulcrum every sweep/dip/lift/rake rotates about — sits along each " +
+                    "oar, as a percentage of its inboard→outboard extent. 0 = at the handle (the whole oar " +
+                    "swings), higher = further out toward the blade (less oar moves, and the inboard handle " +
+                    "counter-swings more). 30 is the historical default. Needs a re-Generate: the pivot is the " +
+                    "bone's position."), oarPivotPct, 0f, 90f);
+                oarLengthPct = EditorGUILayout.Slider(new GUIContent("Length (%)",
+                    "Stretches each oar along its own axis ABOUT THE OARLOCK — the pivot stays planted at the " +
+                    "hull, the blade reaches further out and down (and the handle further in). Pure lengthening: " +
+                    "blade width and pole thickness are untouched. 100 = the modelled length. Needs a re-Generate: " +
+                    "it reshapes the rest geometry."), oarLengthPct, 50f, 200f);
+                oarFrames = EditorGUILayout.IntSlider(new GUIContent("Stroke frames",
+                    "Preferred length of one stroke. When another Spin motion uses a longer clip, Vehicle Lab fits " +
+                    "the nearest whole number of strokes across it so every subsystem loops without a pause or snap. " +
+                    FrameTiming), oarFrames, 4, 90);
+                oarBladeRollDeg = EditorGUILayout.Slider(new GUIContent("Blade roll (deg)",
+                    "Spins each oar about its own long axis in the rest geometry, for sources whose blades are " +
+                    "modelled FEATHERED — flat face parallel to the stroke, knifing through the water edge-on " +
+                    "instead of scooping. 90 squares such a blade to the water; 0 = leave the source untouched. " +
+                    "The cylindrical pole shows no change — only the blade face turns."), oarBladeRollDeg, -180f, 180f);
+                // THE HULL'S AXIS, reachable here too (2026-12-23, the Galliot: its hull runs along Y and the oars flew). The
+                // same field as Wave rock's dial - that one is greyed while the wave is off, and a galley need not rock.
+                // ONE FIELD, so X or Y left over from the wave rock (kept while the wave is off) now decides the banks too: a
+                // forced value that is not the hull's real axis cuts the banks bow from stern. The dial showing here is what
+                // makes that visible (2026-12-23: none of the 69 saved recipes forces it). Auto is two rules: the oars
+                // measure the parts that are not oars, the rock every part.
+                rockAxisChoice = EditorGUILayout.Popup(new GUIContent("Hull length axis",
+                    "Which axis the hull RUNS ALONG — the oars stick out along the other horizontal axis, one bank on " +
+                    "each side of the hull. Auto measures the hull WITHOUT its oars and takes the longer horizontal " +
+                    "extent, so a galley rows the same whether its file runs along X or along Y. Override when Auto " +
+                    "picks the wrong one: Generate's log then reports a 'modelled oar rake' near 90 and the oars swing " +
+                    "about points along the hull. This is the SAME dial as Wave rock ▸ Hull length axis: X or Y chosen in " +
+                    "either place holds for both, also while the wave is off. Only Auto differs — the wave rock's Auto " +
+                    "measures the whole model, its oars included."), rockAxisChoice, RockAxisOptions);
+            }
+            EditorGUILayout.HelpBox("Mark the oar meshes (O) — poles and blades, each a single merged mesh spanning " +
+                "both banks. The rig recovers every oar to its own bone and bakes the stroke into Spin, so the oars " +
+                "row whenever the movement clip plays. Adds one bone per oar (~60 on a galley) — well within budget.",
+                MessageType.None);
+        }
+    }
+
+    // WAVE ROCK — a FLOATING unit's idle sway. Independent of wheels: a boat marks nothing but Ignore
+    // (to strip parts) and rocks. Rotation-only on a Hull bone, so no Keep-translations needed downstream.
+    void DrawWaveSection()
+    {
+        if (Section(ref foldWave, "Wave rock — floating units",
+                !waveEnabled ? "off"
+                : rockDegrees > 0f || rockPitchDeg > 0f ? $"roll {rockDegrees:0.#}°×{rockRollCycles} · pitch {rockPitchDeg:0.#}°×{rockPitchCycles} · {rockFrames} frames" : "on (0°)"))
+        {
+            // ONE CHECKBOX to disable the whole section (2026-08-01, user request): a wheeled/tracked vehicle needs
+            // no sway, and hunting for two amplitude sliders to zero is clumsy. Off by default — floating units tick
+            // it on. When off, nothing is authored regardless of the slider values (they stay for when you re-enable).
+            waveEnabled = EditorGUILayout.ToggleLeft(new GUIContent("  Enable wave rock",
+                "Idle sway for FLOATING units (boats). Leave OFF for wheeled/tracked vehicles — the wheels' Spin is all they need."), waveEnabled);
+            using (new EditorGUI.DisabledScope(!waveEnabled))
+            {
+                // TWO INDEPENDENT WAVES, stated plainly (2026-07-31): each swing owns its amplitude in DEGREES and
+                // its own whole cycle count. Ratios and multipliers coupled them and made the outcome unpredictable.
+                EditorGUILayout.LabelField("  Two independent sine waves on the hull. Each: how far (degrees) and how many full swings per clip.", EditorStyles.miniLabel);
+                rockFrames = EditorGUILayout.IntSlider(new GUIContent("Clip length (frames)",
+                    "How long the whole looping clip is, in frames. The cycle counts below are per " +
+                    "THIS clip, so a longer clip at the same cycle count means slower motion. " + FrameTiming), rockFrames, 20, 600);
+
+                EditorGUILayout.LabelField("  Roll — side to side, about the hull's length", EditorStyles.miniBoldLabel);
+                rockDegrees = EditorGUILayout.Slider(new GUIContent("   Roll amount (deg)",
+                    "How far the vessel heels each way. 3-8 suits a small boat."), rockDegrees, 0f, 30f);
+                rockRollCycles = EditorGUILayout.IntSlider(new GUIContent("   Roll swings per clip",
+                    "How many full roll cycles fit in the clip. Whole numbers only, so the loop never pops."), rockRollCycles, 1, 8);
+
+                EditorGUILayout.LabelField("  Pitch — bow up and down, across the hull", EditorStyles.miniBoldLabel);
+                rockPitchDeg = EditorGUILayout.Slider(new GUIContent("   Pitch amount (deg)",
+                    "How far the bow rises and falls. 0 = a pure beam roll with no pitching at all."), rockPitchDeg, 0f, 30f);
+                rockPitchCycles = EditorGUILayout.IntSlider(new GUIContent("   Pitch swings per clip",
+                    "How many full pitch cycles fit in the clip. Set it EQUAL to the roll count for both axes at the " +
+                    "same speed; higher makes the bow bob faster than the vessel heels."), rockPitchCycles, 1, 8);
+                rockPitchPhase = EditorGUILayout.Slider(new GUIContent("   Pitch offset (deg)",
+                    "How far the pitch wave is shifted against the roll. At EQUAL swing counts this decides the shape: " +
+                    "0 keeps them in lockstep so the hull tilts along one fixed diagonal (reads as a single axis), " +
+                    "90 traces an ellipse — the hull circling as it bobs — and 180 mirrors that."), rockPitchPhase, 0f, 360f);
+
+                EditorGUILayout.LabelField("  Axis", EditorStyles.miniBoldLabel);
+                rockAxisChoice = EditorGUILayout.Popup(new GUIContent("   Hull length axis",
+                    "Which axis the hull RUNS ALONG — it rolls about this one and pitches about the other horizontal " +
+                    "axis. Auto picks the longer horizontal extent of the whole model, oars included. Override if roll and " +
+                    "pitch appear swapped. The oars read this SAME dial (Oars ▸ Hull length axis): X or Y here also puts " +
+                    "their banks on either side of that axis — on a galley, name the axis the hull really runs along. " +
+                    "On Auto the oars measure the hull without its oars."), rockAxisChoice, RockAxisOptions);
+                rockHeading = EditorGUILayout.Slider(new GUIContent("   Axis heading (deg)",
+                    "Swings both axes around the vertical together. For a hull that isn't axis-aligned, or to take " +
+                    "the swell on the quarter."), rockHeading, -90f, 90f);
+            }
+        }
+    }
+
+    // THE GENERATE ROW (head written 2026-12-29): the notes and warnings on this marking (most of them the gate's
+    // answers), the backend popup (and that Blender is missing), Generate, greyed on a refusal or without an output.
+    void DrawGenerateRow(List<Part> list)
+    {
+        // the gate is asked in one place (Gate, below): Verify reads the same answer
+        var gate = Gate(list);
+        bool canRig = gate.canRig, fastPathOars = gate.fastPathOars, fastWave = gate.fastWave, fastSailFold = gate.fastSailFold, fastModel2 = gate.fastModel2, fastFlagFold = gate.fastFlagFold;
+        int fastRotors = gate.fastRotors, fastFlip = gate.fastFlip; string fastTwoSided = gate.fastTwoSided;
+        // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
+        // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
+        // the section silently did nothing on this path since it existed).
+        if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
+                         || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
+                         || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || caterpillarReducePct != 0f || TwoSidedGroupRoles().Count > 0))
+            EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, every reduce dial and every group's 2-sided box) does not run " +
+                "on the source-skeleton fast path — rigfast exports the source geometry as-is. Disable Use source " +
+                "skeleton for facing fixes or reduction.", MessageType.Info);
+        if (fastPathOars)
+            EditorGUILayout.HelpBox("Oar recovery is not available on the source-skeleton fast path. Disable " +
+                "Use source skeleton, Probe parts, and mark the merged oar meshes instead.", MessageType.Warning);
+        if (fastRotors > 0)
+            EditorGUILayout.HelpBox("Rotor / Tail rotor roles don't run on the source-skeleton fast path — mark the " +
+                "spinning source BONE as Wheel instead (fast-path bones spin about their own axis), or disable " +
+                "Use source skeleton to rig the mesh parts.", MessageType.Warning);
+        if (fastFlip > 0)
+            EditorGUILayout.HelpBox("Flip (winding surgery) doesn't run on the source-skeleton fast path — rigfast " +
+                "exports the source geometry as-is. Disable Use source skeleton to flip mesh parts.", MessageType.Warning);
+        if (fastTwoSided != null)
+            EditorGUILayout.HelpBox(fastTwoSided, MessageType.Warning);
+        // every two-sided part ships as a mesh of its own (the rig finds it by name), and the join per bone exists because
+        // thousands of meshes made the animated bake time out (vehicle_rig.py, _join_per_bone: 3,350 objects). The limit
+        // here is a judgment, not a measurement: a fused model has a few dozen parts, an unfused one hundreds or thousands.
+        int twoSidedCount = TwoSidedParts(list).Count();
+        if (twoSidedCount > TwoSidedManyParts)
+            EditorGUILayout.HelpBox(twoSidedCount + " parts are two-sided (the Two-sided role and the checked 2-sided boxes). Each ships as a mesh of its own instead of " +
+                "being joined with its bone, and the pass casts rays from every face of each: Generate and the bake slow down, and Generate stops at five minutes. " +
+                "Fuse the model in the Model Fuser first, or uncheck the box of the large group.", MessageType.Warning);
+        if (fastWave)
+            EditorGUILayout.HelpBox("Wave rock doesn't run on the source-skeleton fast path — disable Use source " +
+                "skeleton to rig the mesh with a rocking hull.", MessageType.Warning);
+        if (fastSailFold)
+            EditorGUILayout.HelpBox("Fold sail at idle doesn't run on the source-skeleton fast path — the fold " +
+                "needs generated bones and band skinning. Disable Use source skeleton, or the fold option.", MessageType.Warning);
+        if (fastModel2)
+            EditorGUILayout.HelpBox("A second model can't merge on the source-skeleton fast path — rigfast keeps " +
+                "the artist skeleton and geometry as-is. Disable Use source skeleton, or clear the second model.", MessageType.Warning);
+        if (fastFlagFold)
+            EditorGUILayout.HelpBox("Flag fold needs the generated Flag bone + Furl clip — not available on the " +
+                "source-skeleton fast path. Disable Use source skeleton, or set Flag fold back to 0.", MessageType.Warning);
+        bool blenderAvailable = File.Exists(BlenderExecutablePath());
+        string normalized = BlenderVehicleRigInProcess.NormalizeRoute(generateRoute);
+        generateRoute = new[] { "", "blender", "csharp" }[EditorGUILayout.Popup("Generate backend", normalized == "blender" ? 1 : normalized == "csharp" ? 2 : 0,
+            GenerateBackendLabels(blenderAvailable, EditorPrefs.GetString(GenerateRouteDefaultPref, BlenderVehicleRigInProcess.FactoryDefaultRoute)))];
+        if (!blenderAvailable)
+            EditorGUILayout.HelpBox("Blender was not found. Supported models can generate in C#. Models that require Blender cannot generate until Blender is installed or its executable is set in the Model Factory Settings.", MessageType.Warning);
+        using (new EditorGUI.DisabledScope(!canRig || string.IsNullOrEmpty(outGlb)))
+            if (GUILayout.Button(new GUIContent($"Generate rig{(useSourceRig && boneParts.Count > 0 ? " (fast path)" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
+                    gate.refusal ?? "Generates the rig, actions, GLB and preview with the selected backend."), GUILayout.Height(28)))
+                Vehicleize();
     }
 
     // turntable preview (the real imported preview FBX playing its Spin clip) — drawn directly UNDER the part

@@ -10,8 +10,9 @@ off by default, switched on with the F8 box in a running game. It is now **on by
 
 Not yet seen in the game, and known only from the drill on the game's camera code: a session that starts with it
 on, a save's heading brought back by a load, a cinematic on a turned map, switching off while turned, and the F8
-**Face north** button. Nothing was reported about the look of the map from behind (terrain, buildings and fog edges
-are drawn for a camera that looks roughly north).
+**Face north** button. The first look at a map turned right round (2026-12-28) showed the tile yield icons upside
+down, which [The yield icons](#the-yield-icons) answers; nothing else was reported about the look of the map from
+behind (terrain, buildings and fog edges are drawn for a camera that looks roughly north).
 
 ## Using it
 
@@ -43,11 +44,45 @@ In `BepInEx/config/community.humankind.haf.cfg`:
 ```
 [Factory]
 FreeCameraRotation = true
+TurnYieldIconsWithMap = true
 CameraFaceNorthKey = None
 ```
 
+`TurnYieldIconsWithMap = false` leaves the tile yield icons facing north on a turned map, as the game draws them
+([The yield icons](#the-yield-icons)). The F8 window has a box for it too, under the free rotation box: **Turn the
+tile yield icons with the map**. It works at once and is kept in the config file.
+
 `CameraFaceNorthKey` gives facing north a second key, beside the game's own: any Unity key name, for example `Home`.
 HAF does not check it against the game's key bindings.
+
+## The yield icons
+
+The tile yield icons (the discs with a pictogram and a number, and the district placement preview) lie on the map.
+The game draws them facing north, so on a map turned right round they are upside down. With free rotation on, HAF
+turns them with the map: every icon stays where it is and is upright on your screen at any heading. The look is the
+game's own; the icons of [the yield icon restyle](Yield-Icons.md) turn the same way.
+
+**Status:** built 2026-12-29 after the first in-game look at a turned map (user: "we also need to rotate the surface
+icons"). Drawn with the game's own icon shader in a Unity editor; **not yet seen in the game.**
+
+Nothing is touched until you first turn the map. From then on, for the rest of that session, HAF supplies the icon
+layer's camera values every frame (the game's own, to the bit, while the map faces north), and the log has one line:
+`[IconTurn] the map was turned: HAF supplies the yield icons' camera values from now on in this session`.
+
+When you first look at it, turn the map about a quarter round each way, not only right round: icons turned the wrong
+way would look right at north and from straight behind, and wrong in between.
+
+If icons ever sit off their tiles, lag behind the map or flicker: press **F8** and clear **Turn the tile yield icons
+with the map** (or, with the game closed, set `TurnYieldIconsWithMap = false`), and report what you saw. With the box
+cleared the icons face north again at once. In a session where the map was already turned HAF still supplies the
+camera values, now the game's own, so if the icons are still out of place after clearing the box, start the game
+again: with the setting off from the start the icons are left to the game alone.
+
+- **Switching free rotation off while the map is turned** turns the map back to north, and the icons turn back with
+  it. Once the map reaches north, the icons keep facing north through any later stock camera turns.
+- **A game update that breaks one of the three hooks** switches the whole of it off for that run, with one warning
+  in the log: the icons then face north, as the game draws them. (All three or none: with one missing, the icons
+  could be drawn out of place.)
 
 ## What to expect
 
@@ -94,6 +129,21 @@ HAF does not check it against the game's key bindings.
   the screen centre. A chained cinematic faces north again and keeps the original player heading to restore.
   `Tick` waits for `currentPlayingSequence` to clear before taking the mover again, including when free rotation is
   enabled during an active cinematic. If a save opens during a cinematic, HAF turns to its saved heading after the cinematic.
+- **The yield icons** (`Patches/CameraIconTurn.cs`). The game's kernel `CSAddFIMSParticle` writes every icon's two
+  directions as constants, every frame, and its render shader is compiled code. That shader places a corner as
+  `clip = _CameraWorldToClipMatrix * (decode(_EncodingCamera0Position/XAxis/YAxis/ZAxis) + offset)`. HAF gives the
+  icon layers' materials the encoding camera turned back by the heading and the matrix times the turn, so
+  `clip = M * R * (R^-1 * world + offset) = M * (world + R * offset)`: each icon turns about its own centre. Values
+  on a material shadow the game's globals for that material alone; the pixel programs read none of the five. Three
+  hooks: two postfixes on `RenderPipelineUtilities.BindCameraMatrixUniforms` keep the matrix the game bound last (it
+  binds several a frame, with and without the anti-aliasing jitter), and a postfix on
+  `CameraGraphicService.GetCommandBuffers` matches the fetched icon buffers to their current materials. The matrix
+  must come from the same camera as the pass. The matrix hook checks the map camera heading at render time so
+  a turn after `Plugin.Update` takes effect in the same frame.
+  HAF reads the renderer's current layer array and its draw buffers after pre-cull, when the game may have created
+  the buffers or switched to a full-size material. It looks up the game layer again when the renderer replaces
+  the array. Once a material has local camera values, HAF supplies fresh values each time that material is drawn.
+  The F8 cost report includes the pass hook and the plain matrix bind under `CameraIconPass`.
 - **Sessions.** A new session makes a new mover with the game's own value; HAF takes it over within 15 frames, or
   at once when a load restores a heading (`CameraFreeRotate.Face`, called by `CameraPersist.Restore`): with the
   game's limit still on, the mover's first update would clamp the restored heading. A live mover that leaves the
@@ -111,10 +161,36 @@ HAF does not check it against the game's key bindings.
 
 ## How it is tested
 
+- `bash tools/yield_shader_build.sh` (seven of its 45 rows): the plugin's own writer puts the turned frame on a
+  material and the **game's own icon shader**, read from the installed game, draws with it in a Unity editor: both
+  of its passes draw what icons with turned directions would draw, at four headings, with the camera values as
+  globals the way the game sets them (without HAF's values the same camera draws the icons facing north); the
+  plain frame is the game's own picture to the last step; the icon's shift along the map turns with it; HAF's own
+  shader, flat and standing. One row keeps the game's order: the game records the draw before HAF writes the
+  material and executes it after, through a render pipeline's context, and the picture has to show the values
+  written last (with the last frame's values the icons would swim over the map while it moves). It does, to the
+  last step of every pixel, on a material that holds the last frame's values and on one never written; with the
+  write left out that row fails, and no other (2026-12-29).
+  For these rows the drill's encoding camera stands aside and tilted, as the game's
+  does (there it is the map camera's own transform). From straight above the middle, a frame that left the camera's
+  place or its forward axis unturned drew the same picture: a planted defect of each kind passed every row there.
+  Planted again on 2026-12-29 with the camera aside and tilted, when there were six rows (the one for the game's
+  order came after), the forward axis left unturned failed five of them (the icons leave the picture), and writing
+  only the first of two materials failed the two rows of the game's shader, which draw with the second. These rows
+  run by hand, not in the push gate.
+- `Tests/CameraIconTurnTests.cs` (in the push gate) holds the arithmetic through `IconFrame.For`, the function that
+  makes the five values the writer sets: the place kept and the offset turned at six headings, each of the four
+  camera values turned, the plain frame the game's own to the bit, and the heading as the camera's yaw with its
+  sign. The same two plants: the forward axis unturned fails six of its cases, a flipped sign of the heading twelve.
+- `bash tools/camera_view_game_drill.sh` exercises both game matrix binders and its pass fetcher in Unity with
+  registered command buffers. It checks the first draw after a turn, the buffer and material created after
+  Update, pass and camera isolation, and the return to stock rotation. The full in-game render loop still needs a
+  playtest.
+
 - `Tests/CameraFreeRotateTests.cs`: the turn back to north is the short way round for every heading, and the limit
   test.
 - `bash tools/camera_view_game_drill.sh` runs the plugin's poll against the installed game's own mover with a real
-  `Camera` in a temporary Unity project (33 of its 81 checks): the control with the switch off (under 36 degrees, back
+  `Camera` in a temporary Unity project (33 of its 89 checks): the control with the switch off (under 36 degrees, back
   to north), the key held for nine seconds with the switch on (more than a full circle, the screen centre fixed), the
   camera staying turned, face north from a heading the transform reports above 180, the switch going off while turned
   (no jump, the game's limit back afterwards), a save made while turned (the load brings the same camera back,

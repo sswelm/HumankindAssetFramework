@@ -5,6 +5,7 @@
 # mover: the control, a full circle, face north, switching off while turned, and a save's heading brought back by a load. What is not the game's is listed at the top of
 # tools/camera-view-drill/CameraViewGameDrill.cs. The game is not started and its folders are only read. Not in the push
 # gate (a Unity boot, about half a minute).
+# Also exercises the yield icon render hooks with registered command buffers and the game's matrix binders.
 #
 #   bash tools/camera_view_game_drill.sh [<Humankind .../Humankind_Data/Managed>]
 set -uo pipefail
@@ -12,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
-EXPECT=81   # the drill's checks: a run that stops early, or a check that goes missing, is not a PASS
+EXPECT=89   # the drill's checks: a run that stops early, or a check that goes missing, is not a PASS
 [ -f "$MANAGED/Assembly-CSharp.dll" ] || { echo "SKIP — no game assemblies in $MANAGED; map view persistence and free map rotation were NOT drilled"; exit 3; }
 [ -f "$EDITOR" ] || { echo 'SKIP — Unity missing; map view persistence and free map rotation were NOT drilled'; exit 3; }
 TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
@@ -46,7 +47,7 @@ dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" -nologo -noconfig -nostdlib -langversion
   -r:"$WTMP/bin/HumankindAssetFramework.dll" -r:"$WROOT/References/BepInEx.dll" -r:"$WROOT/References/0Harmony.dll" \
   "$WROOT/tools/camera-view-drill/CameraViewGameDrill.cs" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the drill did not compile'; exit 1; }
-HAF_CV_WORK="$WTMP" HAF_CV_REFS="$WROOT/References" HAF_CV_MANAGED="$WMANAGED" timeout 300 "$EDITOR" -batchmode \
+HAF_CV_WORK="$WTMP" HAF_CV_REFS="$WROOT/References" HAF_CV_MANAGED="$WMANAGED" timeout 300 "$EDITOR" -batchmode -force-d3d11 \
   -projectPath "$WTMP/project" -executeMethod CameraViewDrillBoot.Run -logFile "$WTMP/unity.log" > /dev/null 2>&1
 rc=$?
 [ -f "$TMPD/crash.txt" ] && { cat "$TMPD/result.txt" 2>/dev/null; head -c 3000 "$TMPD/crash.txt"; echo; echo 'FAIL — the drill threw'; exit 1; }
