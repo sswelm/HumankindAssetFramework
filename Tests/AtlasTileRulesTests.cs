@@ -83,6 +83,16 @@ public class AtlasTileRulesTests
     }
 
     [Fact]
+    public void Surface_maps_read_the_window_at_their_own_resolution()
+    {
+        // A cell pixel straddles the wrap seam of an eight-pixel surface map.
+        Assert.Equal((7, 9), AtlasTileRules.SurfacePixelRange(2, 8, 8, true, -0.625, 2));
+        // When the cell is larger than the source, choose the source texel under its centre.
+        Assert.Equal((8, 9), AtlasTileRules.SurfacePixelRange(2, 32, 8, true, -0.15, 2));
+        Assert.Equal((2, 4), AtlasTileRules.SurfacePixelRange(1, 4, 8, false, -0.625, 2));
+    }
+
+    [Fact]
     public void Whole_repeats_put_the_half_tracks_wheels_a_third_of_the_picture_off()
     {
         // what the bake did before: round(1.849) = 2 repeats from the picture's origin under the same linear map
@@ -131,8 +141,8 @@ public class AtlasTileRulesTests
     public void The_baker_fills_a_tiled_cell_by_the_rule_and_shares_it_by_its_window()
     {
         string baker = BakerSource.Main();
-        Assert.Contains("ts.WindowU = AtlasTileRules.Window(ts.TiledU, ts.SpanU, a.width, TileMinRepeatPx);", baker);
-        Assert.Contains("ts.WindowV = AtlasTileRules.Window(ts.TiledV, ts.SpanV, a.height, TileMinRepeatPx);", baker);
+        Assert.Contains("ts.WindowU = preserveSourceMapping && AtlasTileRules.Window(ts.TiledU, ts.SpanU, a.width, TileMinRepeatPx);", baker);
+        Assert.Contains("ts.WindowV = preserveSourceMapping && AtlasTileRules.Window(ts.TiledV, ts.SpanV, a.height, TileMinRepeatPx);", baker);
         Assert.Contains("sx[x] = AtlasTileRules.SourcePixel(x, w, ts.WindowU, ts.U0, ts.SpanU, ts.RU);", baker);
         Assert.Contains("int sy = AtlasTileRules.SourcePixel(y, h, ts.WindowV, ts.V0, ts.SpanV, ts.RV);", baker);
         Assert.Contains("dst[y * w + x] = src[sy * w + sx[x]];", baker);

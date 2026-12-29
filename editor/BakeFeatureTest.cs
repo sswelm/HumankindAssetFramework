@@ -510,17 +510,53 @@ public static class BakeFeatureTest
             {
                 string tag = (alongU ? "tiledpartu" : "tiledpartv") + (side < 96 ? "small" : "");
                 string sheet = WriteTiledSheet(tmp, tag, alongU, side);
+                string surfaceDir = Path.Combine(Path.GetDirectoryName(sheet), "Textures");
+                Directory.CreateDirectory(surfaceDir);
+                WriteBandPicture(Path.Combine(surfaceDir, "bands_Normal.png"), TiledNormalBands, alongU, 128);
+                WriteBandPicture(Path.Combine(surfaceDir, "bands_Roughness.png"), TiledRoughBands, alongU, 128);
                 var c = Cfg(tag, sheet); c.materialMode = MaterialMode.Multi;
                 var m = Bake(c, used, out var rSheet);
-                var t = m != null ? AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + c.resourceName + "_Atlas.asset") : null;
-                string label = "a part reads its own place in a picture that another part repeats (along " + (alongU ? "U" : "V") + (side < 96 ? ", a " + side + " px picture" : "") + ")";
-                if (m == null || t == null) Check(res, ref pass, ref fail, label, false, "no mesh or no atlas (" + rSheet.error + ")");
+                string fixture = "(along " + (alongU ? "U" : "V") + (side < 96 ? ", a " + side + " px picture" : "") + ")";
+                foreach (var (suffix, label, expected, tolerance) in new[]
+                {
+                    ("_Atlas", "a part reads its own place in a picture that another part repeats", TiledSheetBands, 60f),
+                    ("_NormalAtlas", "the normal atlas follows the tiled albedo", TiledNormalAtlasBands, 30f),
+                    ("_RoughAtlas", "the roughness atlas follows the tiled albedo", TiledRoughBands, 30f),
+                })
+                {
+                    string row = label + " " + fixture;
+                    var t = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + c.resourceName + suffix + ".asset");
+                    if (m == null || t == null)
+                    {
+                        Check(res, ref pass, ref fail, row, false, "no mesh or no atlas (" + rSheet.error + ")");
+                        continue;
+                    }
+                    string fault = TiledSheetFault(m, t, alongU, expected, tolerance, out bool readable);
+                    if (!readable) { Skip(res, row, "baked atlas not CPU-readable"); skip++; }
+                    else Check(res, ref pass, ref fail, row, fault == null,
+                        fault ?? "the part inside one tile and five places along the 1.85-tile strip show their mapped bands");
+                }
+            }
+
+            // Both height-mapped bakes should pack the same images. The 64 px colour sheet had only one repeat
+            // before windows were introduced, even with the tiled source UVs.
+            {
+                var tiled = Cfg("heighttiled", WriteTiledSheet(tmp, "heighttiled", false, 64));
+                var control = Cfg("heightuntiled", WriteTiledSheet(tmp, "heightuntiled", false, 64, tiled: false));
+                tiled.materialMode = control.materialMode = MaterialMode.Multi;
+                tiled.heightUV = control.heightUV = true;
+                var tiledAtlas = BakeAtlas(tiled, used);
+                var controlAtlas = BakeAtlas(control, used);
+                const string label = "height-based mapping keeps the atlas independent of short tiled source UVs";
+                if (tiledAtlas == null || controlAtlas == null)
+                    Check(res, ref pass, ref fail, label, false, "one of the bakes produced no atlas");
+                else if (!tiledAtlas.isReadable || !controlAtlas.isReadable)
+                { Skip(res, label, "baked atlas not CPU-readable"); skip++; }
                 else
                 {
-                    string fault = TiledSheetFault(m, t, alongU, out bool readable);
-                    if (!readable) { Skip(res, label, "baked atlas not CPU-readable"); skip++; }
-                    else Check(res, ref pass, ref fail, label, fault == null,
-                        fault ?? "the part inside one tile shows its green band, and five places along the 1.85-tile band each show the band they were mapped on");
+                    bool equal = tiledAtlas.width == controlAtlas.width && tiledAtlas.height == controlAtlas.height
+                        && tiledAtlas.GetPixels32().SequenceEqual(controlAtlas.GetPixels32());
+                    Check(res, ref pass, ref fail, label, equal, equal ? "identical atlas pixels" : "the atlases differ");
                 }
             }
 
@@ -917,9 +953,13 @@ public static class BakeFeatureTest
     // `alongU`: the same with U and V changed over (the run and the picture's bands along U).
     // Neither material's name is part of the other picture's file name (the albedo lookup falls back on names).
     static readonly Color32[] TiledSheetBands = { new Color32(200, 40, 40, 255), new Color32(40, 200, 70, 255), new Color32(50, 90, 220, 255), new Color32(220, 200, 40, 255) };
+    static readonly Color32[] TiledNormalBands = { new Color32(255, 0, 255, 255), new Color32(0, 255, 255, 255), new Color32(0, 0, 255, 255), new Color32(255, 255, 255, 255) };
+    // The exported RGB normal atlas has 35% of the source's relief strength.
+    static readonly Color32[] TiledNormalAtlasBands = { new Color32(172, 83, 255, 255), new Color32(83, 172, 255, 255), new Color32(83, 83, 255, 255), new Color32(172, 172, 255, 255) };
+    static readonly Color32[] TiledRoughBands = { new Color32(24, 24, 24, 255), new Color32(96, 96, 96, 255), new Color32(168, 168, 168, 255), new Color32(240, 240, 240, 255) };
     const float TiledSheetV0 = -0.30f, TiledSheetV1 = 1.55f, TiledSheetInsideV = 0.375f;
 
-    static string WriteTiledSheet(string dir, string name, bool alongU, int S)
+    static string WriteTiledSheet(string dir, string name, bool alongU, int side, bool tiled = true)
     {
         var d = Path.Combine(dir, name); Directory.CreateDirectory(d);
         var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -933,7 +973,7 @@ public static class BakeFeatureTest
             Vt(u0, v0); Vt(u1, v0); Vt(u1, v1); Vt(u0, v1);
         }
         Rect(0f, 0.25f, 0.6f, 0.9f, 0.30f, 0.45f);
-        Rect(2f, 3f, 0.1f, 0.2f, TiledSheetV0, TiledSheetV1);
+        Rect(2f, 3f, 0.1f, 0.2f, tiled ? TiledSheetV0 : 0f, tiled ? TiledSheetV1 : 1f);
         Rect(6f, 1f, 0f, 1f, 0f, 1f);
         void Faces(int first) { sb.AppendLine($"f {first}/{first} {first + 1}/{first + 1} {first + 2}/{first + 2}"); sb.AppendLine($"f {first}/{first} {first + 2}/{first + 2} {first + 3}/{first + 3}"); }
         sb.AppendLine("usemtl bands"); Faces(1); Faces(5);
@@ -943,19 +983,26 @@ public static class BakeFeatureTest
         mtl.AppendLine("newmtl bands"); mtl.AppendLine("map_Kd " + name + "_bands.png");
         mtl.AppendLine("newmtl plain"); mtl.AppendLine("map_Kd " + name + "_plain.png");
         File.WriteAllText(Path.Combine(d, name + ".mtl"), mtl.ToString());
-        var picture = new Texture2D(S, S, TextureFormat.RGBA32, false);
-        var px = new Color32[S * S];
-        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) px[y * S + x] = TiledSheetBands[(alongU ? x : y) * TiledSheetBands.Length / S];
-        picture.SetPixels32(px); picture.Apply();
-        File.WriteAllBytes(Path.Combine(d, name + "_bands.png"), picture.EncodeToPNG());
-        UnityEngine.Object.DestroyImmediate(picture);
-        WriteAlbedo(Path.Combine(d, name + "_plain.png"), new Color(0.6f, 0.6f, 0.62f), S);
+        WriteBandPicture(Path.Combine(d, name + "_bands.png"), TiledSheetBands, alongU, side);
+        WriteAlbedo(Path.Combine(d, name + "_plain.png"), new Color(0.6f, 0.6f, 0.62f), side);
         return Path.Combine(d, name + ".obj");
+    }
+
+    static void WriteBandPicture(string path, Color32[] bands, bool alongU, int side)
+    {
+        var picture = new Texture2D(side, side, TextureFormat.RGBA32, false);
+        var px = new Color32[side * side];
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+                px[y * side + x] = bands[(alongU ? x : y) * bands.Length / side];
+        picture.SetPixels32(px); picture.Apply();
+        File.WriteAllBytes(path, picture.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(picture);
     }
 
     // What is wrong with the tiled-sheet fixture's bake, or null: the texel under the INSIDE part's middle and under five
     // places along the BAND, each against the picture's band at the coordinate the fixture mapped there.
-    static string TiledSheetFault(Mesh mesh, Texture2D atlas, bool alongU, out bool readable)
+    static string TiledSheetFault(Mesh mesh, Texture2D atlas, bool alongU, Color32[] bands, float tolerance, out bool readable)
     {
         readable = false;
         Color32[] px;
@@ -980,15 +1027,15 @@ public static class BakeFeatureTest
         {
             int x = Mathf.Clamp((int)(where.x * atlas.width), 0, atlas.width - 1), y = Mathf.Clamp((int)(where.y * atlas.height), 0, atlas.height - 1);
             Color32 texel = px[y * atlas.width + x];
-            int want = Mathf.Clamp((int)((mappedV - Mathf.Floor(mappedV)) * TiledSheetBands.Length), 0, TiledSheetBands.Length - 1);
+            int want = Mathf.Clamp((int)((mappedV - Mathf.Floor(mappedV)) * bands.Length), 0, bands.Length - 1);
             int best = 0; float bestDistance = float.MaxValue;
-            for (int k = 0; k < TiledSheetBands.Length; k++)
+            for (int k = 0; k < bands.Length; k++)
             {
-                Color32 colour = TiledSheetBands[k];
+                Color32 colour = bands[k];
                 float distance = Mathf.Max(Mathf.Abs(texel.r - colour.r), Mathf.Max(Mathf.Abs(texel.g - colour.g), Mathf.Abs(texel.b - colour.b)));
                 if (distance < bestDistance) { bestDistance = distance; best = k; }
             }
-            return best == want && bestDistance <= 60f ? null
+            return best == want && bestDistance <= tolerance ? null
                 : $"{what} (mapped at {(alongU ? "U" : "V")} {mappedV.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}, band {want}) shows ({texel.r}, {texel.g}, {texel.b}): band {best}, {bestDistance:0} off";
         }
 

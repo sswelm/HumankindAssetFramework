@@ -529,7 +529,9 @@ public static partial class UniversalBaker
                     (tileSpans[i].TiledU || NationFlagCut.WithinOneTile(tileSpans[i].RawU0, tileSpans[i].RawU1)) &&
                     (tileSpans[i].TiledV || NationFlagCut.WithinOneTile(tileSpans[i].RawV0, tileSpans[i].RawV1))).ToArray();
                 foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
-                foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} tiled material {line}");
+                // Height-based UVs sample the whole atlas in a new coordinate frame. Keep the legacy packed images.
+                foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray(), preserveSourceMapping: !cfg.heightUV))
+                    Debug.Log($"[Factory] {name} tiled material {line}");
                 // Does any source albedo carry REAL transparency (alpha-MASK foliage cards etc.)? Checked BEFORE packing:
                 // the old unconditional a=255 below silently flattened cutout foliage into solid triangles (the beech-tree
                 // hunt). Opaque-source models keep the exact old behavior, so their re-bakes stay byte-identical.
@@ -860,7 +862,9 @@ public static partial class UniversalBaker
                 Debug.Log($"[Factory] {name} full-size pictures: " + string.Join(", ", slotTextures.Select((tex, slot) =>
                     $"{tex.name} {tex.width}x{tex.height} {tex.format}" + (slot == 0 && pagePlan.Atlas ? " (the atlas)" : ""))));
             }
-            if (matList.Count > 1) BuildSurfaceAtlases(name, cfg, pagePlan == null ? matList : AtlasOnly(matList.ToArray(), pagePlan).ToList(), AtlasOnly(atlasRects, pagePlan), atlas.width, atlas.height);   // normal/roughness packed with the SAME rects (docs/Wonder-Spike.md)
+            if (matList.Count > 1)
+                BuildSurfaceAtlases(name, cfg, AtlasOnly(matList.ToArray(), pagePlan), AtlasOnly(atlasRects, pagePlan),
+                    AtlasOnly(tileSpans, pagePlan), atlas.width, atlas.height);
             Lap("combine + transforms + atlas DXT/surface");
             return null;
         }

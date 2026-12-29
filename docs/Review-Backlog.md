@@ -2499,9 +2499,8 @@ the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own rang
   or a projectile, or of a long range (13 to 16 tiles on a 769 px picture, the class the tiled rule was made for) was
   compared old against new.** The three Console lines are held by a unit test (`AtlasTileRules.TiledLine`), the
   rule and the pixel by the unit tests; the one model baked both ways has 1.85 tiles on one axis.
-- **Normal and roughness maps of a tiled material do not follow the colour picture** (static bake,
-  `BuildSurfaceAtlases` puts each map into the cell once, whole, while the colour picture in that cell is a range or
-  repeats). It was so before this change. No registry model was checked for it.
+- **Normal and roughness maps still span one tile along capped axes** (static bake). On windowed axes
+  `BuildSurfaceAtlases` now samples the same source UV range as the colour picture.
 - **A material is tiled as a whole.** On the half-track only the track band leaves the unit tile, and none of its
   4,680 triangles in the rigged file crosses a tile edge: folded face by face, band and wheels would both keep the
   picture's full size. The window costs the wheels a factor 1.85 along V. That needs the per-face fold in the animated

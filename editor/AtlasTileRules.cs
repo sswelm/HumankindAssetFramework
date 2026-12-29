@@ -60,6 +60,27 @@ public static class AtlasTileRules
         return pixel < 0 ? 0 : pixel >= pixels ? pixels - 1 : pixel;   // a guard: no input of the tests reaches either side
     }
 
+    /// <summary>Source texel bounds for the surface-map box filter. Windowed axes use the albedo's UV window at the
+    /// surface map's own resolution. Indices beyond its size wrap when the caller reads the map.</summary>
+    internal static (int first, int end) SurfacePixelRange(int cellPixel, int cellPixels, int sourcePixels, bool window, double start, double span)
+    {
+        if (!window)
+        {
+            int wholeFirst = cellPixel * sourcePixels / cellPixels;
+            return (wholeFirst, Math.Max(wholeFirst + 1, (cellPixel + 1) * sourcePixels / cellPixels));
+        }
+
+        double phase = start - Math.Floor(start);
+        double step = span / cellPixels;
+        double left = (phase + cellPixel * step) * sourcePixels;
+        double right = (phase + (cellPixel + 1) * step) * sourcePixels;
+        int first = (int)left, end = (int)right;
+        if (right - left >= 1.0 && end > first) return (first, end);
+
+        int centre = (int)((left + right) * 0.5);
+        return (centre, centre + 1);
+    }
+
     /// <summary>What two materials of one picture must have in common to share a cell that holds a window: the same
     /// run on every windowed axis, to the bit. Null when no axis has a window (the repeats alone say it then).</summary>
     public static string WindowKey(bool windowU, float startU, float spanU, bool windowV, float startV, float spanV)

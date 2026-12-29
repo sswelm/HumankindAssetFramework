@@ -8899,6 +8899,11 @@ SailShipOfTheLine one, because two of their materials share a picture with diffe
 cell. The short-run rule changes 13 materials: StealthHelicopter's eight, two of SailShipOfTheLine's, and one each of
 LightCruisers', EarlyDestroyers' and OceanLiner's.
 
+**Static bake regressions.** The three tiled-sheet fixtures also sample the baked normal and roughness atlases
+at the same mesh UVs as the colour atlas. Their source maps have a different resolution from the albedo.
+A height-based UV fixture compares the atlas with a control whose source UVs stay inside one tile.
+All seven checks failed on the original PR code and passed with the fixes in the temporary Unity project.
+
 **What is not covered.** Nothing was seen in game. The old-against-new bake is one
 model, with 1.85 tiles on one axis; it and the Unity rows ran in a throwaway project with stand-ins for the game's SDK
 types, not in the editor project's own Bake Tests, and the old-against-new bake was made at `a3fcf2e3`, before the
@@ -8906,7 +8911,7 @@ three reviews' commits, and not repeated after them. The user's re-bake was made
 rule, and no model that needs that rule (StealthHelicopter) has been baked with it: the 64 px row holds it. No capped material, no material with one axis on its range and the other
 capped, no long range (13 to 16 tiles), no district, prop or projectile was baked old against new. No row bakes two
 tiled materials that share a cell. The vertices on the cell's
-border were not looked at on screen. A run too long for its picture, a tiled material's normal and roughness maps,
+border were not looked at on screen. A run too long for its picture, the surface maps on capped axes,
 the lost sharing and the cost in sharpness are in the Review Backlog ("Model Factory - a tiled cell holds the
 picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRules.cs`) still describes whole repeats
 for every tiled run: that file is held by the Blender parity stamp, and two comment lines were not worth a parity
