@@ -40,7 +40,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   4 tiles needs only 16 pixels a tile (a stealth helicopter's 32-pixel pictures, run over 1.65 tiles). Static and
   animated bakes go through the same step, including districts and props. Static normal and roughness maps
   sample the same source UV range along windowed axes. Height-based UVs keep the previous atlas packing because
-  they sample the atlas in a coordinate frame derived from the baked geometry.
+  they sample the atlas in a coordinate frame derived from the baked geometry. The static bake measures cutout
+  coverage before resampling can change it.
   **Bake the model again** to get it. A model without a tiled material bakes as before, and so does a tiled material
   that keeps whole repeats. Every other tiled material gets a new picture in its cell on its next bake, also where
   the old one sat right (a cell pixel now shows the source pixel under its centre). **Two tiled materials of one

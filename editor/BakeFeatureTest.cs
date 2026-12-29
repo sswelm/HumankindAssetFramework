@@ -560,6 +560,18 @@ public static class BakeFeatureTest
                 }
             }
 
+            // Four transparent rows are over 1% in the source sheet but under 1% in its 1.85-tile window.
+            {
+                const string tag = "tiledcutout";
+                string sheet = WriteTiledSheet(tmp, tag, false, 256);
+                WriteBandPicture(Path.Combine(Path.GetDirectoryName(sheet), tag + "_bands.png"), TiledSheetBands, false, 256,
+                    cutoutRows: (152, 156));
+                var c = Cfg(tag, sheet); c.materialMode = MaterialMode.Multi;
+                var t = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "a tiled cutout keeps its source alpha", t != null && t.format == TextureFormat.DXT5,
+                    t != null ? "atlas format " + t.format : "no atlas");
+            }
+
             // Tiny translucent materials can survive packing yet land entirely between the final alpha samples.
             // A real bake must keep the swatch's alpha by default and discard it when Solid atlas is ticked.
             {
@@ -988,13 +1000,17 @@ public static class BakeFeatureTest
         return Path.Combine(d, name + ".obj");
     }
 
-    static void WriteBandPicture(string path, Color32[] bands, bool alongU, int side)
+    static void WriteBandPicture(string path, Color32[] bands, bool alongU, int side, (int first, int end) cutoutRows = default)
     {
         var picture = new Texture2D(side, side, TextureFormat.RGBA32, false);
         var px = new Color32[side * side];
         for (int y = 0; y < side; y++)
             for (int x = 0; x < side; x++)
-                px[y * side + x] = bands[(alongU ? x : y) * bands.Length / side];
+            {
+                var colour = bands[(alongU ? x : y) * bands.Length / side];
+                if (y >= cutoutRows.first && y < cutoutRows.end) colour.a = 0;
+                px[y * side + x] = colour;
+            }
         picture.SetPixels32(px); picture.Apply();
         File.WriteAllBytes(path, picture.EncodeToPNG());
         UnityEngine.Object.DestroyImmediate(picture);

@@ -8903,6 +8903,9 @@ LightCruisers', EarlyDestroyers' and OceanLiner's.
 at the same mesh UVs as the colour atlas. Their source maps have a different resolution from the albedo.
 A height-based UV fixture compares the atlas with a control whose source UVs stay inside one tile.
 All seven checks failed on the original PR code and passed with the fixes in the temporary Unity project.
+The tiled cutout fixture has four transparent rows. The window alone reduced their sampled coverage below
+the 1% threshold and produced DXT1. Checking the source before resampling produced DXT5.
+All 48 feature rows passed with the fixes in a temporary Unity project using the modding SDK assemblies.
 
 **What is not covered.** Nothing was seen in game. The old-against-new bake is one
 model, with 1.85 tiles on one axis; it and the Unity rows ran in a throwaway project with stand-ins for the game's SDK

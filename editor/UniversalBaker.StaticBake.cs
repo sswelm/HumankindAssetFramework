@@ -529,20 +529,10 @@ public static partial class UniversalBaker
                     (tileSpans[i].TiledU || NationFlagCut.WithinOneTile(tileSpans[i].RawU0, tileSpans[i].RawU1)) &&
                     (tileSpans[i].TiledV || NationFlagCut.WithinOneTile(tileSpans[i].RawV0, tileSpans[i].RawV1))).ToArray();
                 foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
+                bool srcHasAlpha = SourceHasAlpha(albs, cfg.opaqueAlbedo);
                 // Height-based UVs sample the whole atlas in a new coordinate frame. Keep the legacy packed images.
                 foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray(), preserveSourceMapping: !cfg.heightUV))
                     Debug.Log($"[Factory] {name} tiled material {line}");
-                // Does any source albedo carry REAL transparency (alpha-MASK foliage cards etc.)? Checked BEFORE packing:
-                // the old unconditional a=255 below silently flattened cutout foliage into solid triangles (the beech-tree
-                // hunt). Opaque-source models keep the exact old behavior, so their re-bakes stay byte-identical.
-                bool srcHasAlpha = false;
-                foreach (var a in albs)
-                {
-                    if (cfg.opaqueAlbedo || a == null || srcHasAlpha) continue;
-                    var sp = a.GetPixels32(); int tr = 0, seen = 0;
-                    for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
-                    if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
-                }
                 packedAtlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
                 // A cell of its own for every material a later step reads by its cell: a flat swatch (pinned to its centre), a
                 // shaded image, a tinted or a nation flag cell (the flag is told from the body by its cell), and a material with

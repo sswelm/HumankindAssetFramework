@@ -2867,6 +2867,25 @@ public static partial class UniversalBaker
         return rects;
     }
 
+    // Measure coverage before tiling and packing change how much of a picture's cutout survives in the atlas.
+    static bool SourceHasAlpha(Texture2D[] albedos, bool opaqueAlbedo)
+    {
+        if (opaqueAlbedo) return false;
+        foreach (var albedo in albedos)
+        {
+            if (albedo == null) continue;
+            var pixels = albedo.GetPixels32();
+            int transparent = 0, sampled = 0;
+            for (int i = 0; i < pixels.Length; i += 97)
+            {
+                sampled++;
+                if (pixels[i].a < 250) transparent++;
+            }
+            if (BakerRules.KeepsAlpha(opaqueAlbedo, transparent, sampled)) return true;
+        }
+        return false;
+    }
+
     static void FinishPackedAlbedo(Texture2D atlas, Rect[] rects, bool srcHasAlpha, BakeConfig cfg, bool[] shaded)
     {
         var pixels = atlas.GetPixels32();
@@ -3662,17 +3681,7 @@ public static partial class UniversalBaker
         // hand-editing an extracted swatch into a larger real texture automatically returns that part to normal
         // UV mapping.
         var flatSwatch = albs.Select((a, i) => (shaded == null || !shaded[i]) && a != null && a.width <= 8 && a.height <= 8).ToArray();
-        // Cutout-alpha detection, MIRRORING the static multi branch (review finding 4, 2026-09-07: the beech-tree
-        // fix landed only there — this path still forced a=255, flattening animated cutout foliage into solid
-        // triangles and steering FinalizeAtlas to DXT1). Opaque sources keep the exact old behavior.
-        bool srcHasAlpha = false;
-        foreach (var a in albs)
-        {
-            if (cfg.opaqueAlbedo || a == null || srcHasAlpha) continue;
-            var sp = a.GetPixels32(); int tr = 0, seen = 0;
-            for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
-            if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
-        }
+        bool srcHasAlpha = SourceHasAlpha(albs, cfg.opaqueAlbedo);
         var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
         // the submesh -> cell names (see the ladder note below) are needed BEFORE packing now: tiled materials are
         // measured over the skinned meshes and their cell image pre-tiled, then packed
