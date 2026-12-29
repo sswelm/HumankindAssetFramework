@@ -1271,8 +1271,10 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
 - **The atlas fold's added vertices are not logged** (`UniversalBaker.cs` ~:2779-2798): a jump in a static ship's
   `verts=` line cannot be told apart from a source change.
 - **PLAUSIBLE, not measured**: the atlas packer's 2 px padding against DXT1's 4 x 4 blocks (a block can mix two cells'
-  colours at a cell edge); a tiled material whose run starts mid-tile is drawn shifted by that fraction
-  (`PreTileAlbedos` starts each repeat at the picture's origin).
+  colours at a cell edge). ~~A tiled material whose run starts mid-tile is drawn shifted by that fraction
+  (`PreTileAlbedos` starts each repeat at the picture's origin)~~ - **MEASURED and FIXED 2026-12-29** on the Sd.Kfz. 251
+  half-track (its wheels drew pieces of other wheels' pictures); see "Model Factory - a tiled cell holds the picture's
+  own range" below for what is left.
 - **Process**: `dc70adbb` (fix/compile-gate-cannot-lie, 09-02) never landed - `editor_compile_check.sh` ~:60 still prints
   no reason for a localized failure; 199 merged remote branches, `delete_branch_on_merge` off, no required checks on
   master; #369 merged 29 s before its CI finished. (The two pure-Python tests that ran in the hook only,
@@ -2450,6 +2452,29 @@ Found while fixing a battering ram whose two axle parts shared one wheel bone (t
   Mark I's rollers at 0.04 would move a tread that was tuned by eye, and whether it would look better is not known.
 - **Before acting:** rig the Mark I both ways and look at the tread at the road wheels; the roller radius may not
   matter where the belt's path is fitted to the tread's own mesh.
+
+## Model Factory — a tiled cell holds the picture's own range: left open (2026-12-29)
+
+A tiled material's atlas cell holds the range of the picture that its run covers since 2026-12-29 (`AtlasTileRules`,
+the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own range"). Left as it was:
+
+- **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more started tiles
+  than the picture has 48 px strips). Every coordinate is still spread over the run there, so a part that uses the same
+  picture once is drawn shifted and squeezed, as the half-track's wheels were. Not counted: how many registry models
+  have a capped tiled material that also carries parts inside one tile.
+- **Normal and roughness maps of a tiled material do not follow the colour picture** (static bake,
+  `BuildSurfaceAtlases` puts each map into the cell once, whole, while the colour picture in that cell is a range or
+  repeats). It was so before this change. No registry model was checked for it.
+- **A material is tiled as a whole.** On the half-track only the track band leaves the unit tile, and none of its
+  4,680 triangles in the rigged file crosses a tile edge: folded face by face, band and wheels would both keep the
+  picture's full size. The window costs the wheels a factor 1.85 along V. That needs the per-face fold in the animated
+  bake (the section below).
+- **The cell's picture is point-sampled** from the source, one source pixel per cell pixel, as the whole repeats were:
+  a 1.85-tile range drops almost every second row before the packer scales the cell. A box filter along the tiled axis
+  would keep more. Not measured against the old picture.
+- **The Unity row** (`a part reads its own place in a picture that another part repeats`, Bake Tests, Features) is a
+  static bake. The animated bake shares `PreTileAlbedos` and `TileSpan.Cell` and has no row of its own; the
+  half-track's animated bake was compared by hand, old code against new (a one-off outside the repository).
 
 ## Model Factory — the atlas fold, face by face: left open (2026-12-19)
 

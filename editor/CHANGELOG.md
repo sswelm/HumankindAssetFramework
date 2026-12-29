@@ -5,6 +5,19 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Factory: a part keeps its own place in a picture that another part repeats** (2026-12-29, an Sd.Kfz. 251
+  half-track: "a texture issue with the dark circles in the final bake, where they get clustered, while in the Vehicle
+  Lab it looks fine"). The model's wheels and its track band use one picture, and the band repeats it 1.85 times along
+  its length. The bake calls such a material *tiled*. It filled the material's atlas cell with the picture twice,
+  whole, and spread every part over the band's run, so each wheel drew pieces of other wheels' pictures, a third of
+  the picture off. The cell now holds exactly the range of the picture the model uses, so every part shows the
+  picture where it was painted. The Console line says so: `tiled material '...': UVs span 1 x 1.8 tiles -> its cell
+  holds that range of the picture (U one tile, V -0.545 .. 1.303)`. A run too long for its picture (more tiles than
+  the picture has 48-pixel strips: long deck grain on a small texture) keeps whole repeats, as before. Static and
+  animated bakes, districts and props. **Bake the model again** to get it; a model without a tiled material bakes as
+  before. Measured on that half-track, old code against new in a throwaway Unity project: the mesh is the same to
+  the bit, and of the 23,926 vertices on the wheels' part of the picture all show the source picture's colour within
+  0.10 (before: 84.9 %). Not seen in the Model Factory window or in game yet.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the

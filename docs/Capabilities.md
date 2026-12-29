@@ -151,8 +151,12 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   its picture. Genuine *repeat*-tiling (a small texture spanning [0,N]) remains outside what an atlas can do.
   Two special cases are recognised before packing: a **tiled** material (its UV span exceeds 1.5 tiles, measured over
   the triangles that stretch the texture no more than 50× the material's median, so a broken edge-strip projection
-  cannot make a part tiled) gets its
-  texture repeated inside its cell and its span mapped linearly across it, and a **point-UV** material (every UV
+  cannot make a part tiled) gets the
+  range of its texture that the span covers inside its cell, and the span mapped linearly across it (since 2026-12-29,
+  `AtlasTileRules`: every part reads the texel it was painted on, whatever else uses the picture - until then the cell
+  held a whole number of repeats from the picture's edge, and an Sd.Kfz. 251's wheels, which share a picture with its
+  track band, drew pieces of each other's pictures; a span with more tiles than the texture has 48 px strips still gets
+  capped whole repeats), and a **point-UV** material (every UV
   inside one texel of its texture — a ripped model using the texture as a colour picker, like the Romanic's deck)
   packs as an 8 px swatch of that texel pinned to the cell centre, so neither the cell edge nor the mip average of
   the whole image darkens it.

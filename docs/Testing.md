@@ -8681,3 +8681,58 @@ that had none, and after the review the comments the move had left untrue (below
   nothing at the grain of one stage.
 - Nothing was run in the editor on screen or in the game. Stage 4 (`RunStage4`, 810 lines) and the Lab's own `OnGUI`
   are as they were.
+
+### A tiled cell holds the picture's own range
+
+A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly
+across its atlas cell (`UniversalBaker.TileSpan.Cell`) and makes the cell's image to match (`PreTileAlbedos`). Until
+2026-12-29 that image was the picture repeated a whole number of times from its own origin, `round(run)` repeats. On an
+Sd.Kfz. 251 half-track (unit `MechanizedInfantry`, an animated bake) one picture, `Tracks`, holds the track strip and
+the wheel faces. The track band runs V -0.546 to 1.303 (1.85 tiles); the wheels use the picture once. The cell got the
+picture twice and every coordinate was spread over the band's run, so a wheel mapped at V 0.5 read the picture at
+2 x (0.5 + 0.546) / 1.849 = 1.13, that is 0.13: every wheel drew pieces of other wheels' pictures ("the dark circles ...
+get clustered, while in the Vehicle Lab it looks fine"). Now the cell holds the window of the wrapped picture that the
+run covers (`editor/AtlasTileRules.cs`: `Window` decides, `SourcePixel` is the pixel a cell pixel shows), and the same
+linear map lands every coordinate on the texel it was painted on. A run with more started tiles than the picture has
+48 px strips keeps the capped whole repeats.
+
+**How the cause was found.** From the user's own bake, before any code was read for a fix: the Console line
+`tiled material 'mat0_Tracks': UVs span 1 x 1.8 tiles -> 1 x 2 repeat(s) baked into its cell`, the rigged file's
+coordinates per mesh (wheels inside the unit tile, the two track meshes V -0.303 to 1.546 in glTF's frame, no triangle
+of the 4,680 crossing a tile edge), and the shipped atlas decoded with the baked mesh's coordinates drawn over it: the
+picture twice in its cell, the wheels' islands lying across the two copies.
+
+**The half-track, old code against new** (a one-off outside the repository, `C:/tmp/haf-build/mechinf-wheels`: the
+Factory's `BuildAnimated` on a snapshot of the registry entry and of the rigged file, in a throwaway Unity project with
+stand-ins for the game's SDK types; old = master `89969116`). Both bakes: 38,999 vertices, 29,100 triangles, atlas
+2048 x 2048 DXT1. Positions, texture coordinates and triangles are the same to the bit: the change is in the cell's
+picture alone. Per vertex in the `Tracks` cell (26,351), the coordinate it was mapped on follows from the linear map
+and the file's own V range; for 96.7 % that coordinate is one of the rigged file's own within 0.004 (the other 3.3 %
+were not looked into). The colour the shipped atlas shows there, against the source picture at that
+coordinate (picture scaled to the cell's 864 px; largest channel difference, of 1):
+
+| vertices | old: mean | old: within 0.10 | new: mean | new: within 0.10 |
+|---|---|---|---|---|
+| wheel faces (U from 0.25), 23,926 | 0.060 | 84.9 % | 0.017 | 100.0 % |
+| track strip (U under 0.25), 2,425 | 0.041 | 87.3 % | 0.019 | 97.5 % |
+
+The share is a weak measure on this picture: the old bake, plainly wrong on screen, still scores 84.9 %. The drawings
+of the two bakes are the stronger evidence (wheel discs with tyre tread on them before; the discs, the front tyre and
+the sprocket as in the Vehicle Lab after).
+
+**The Unity row** (`BakeFeatureTest`, Bake Tests > Features): `a part reads its own place in a picture that another
+part repeats`. One material with a picture of four colour bands along V; a band-shaped part mapped V -0.30 to 1.55 and
+a second part inside one tile, on the green band; a second material so that an atlas is packed. From the shipped mesh
+and atlas it reads the texel under the second part's middle and under five places along the band. It is a static bake
+(the animated bake has no row). In the same throwaway project (four other rows fail there on every code, because the
+stand-in SDK has no mesh list: `split skeleton carries one mesh entry per chunk` and three Pack mesh rows):
+
+| code | pass | fail | the new row |
+|---|---|---|---|
+| master `89969116` (the row does not exist) | 33 | 4 | |
+| the fix | 34 | 4 | PASS |
+| the fix with `Window` answering no (the old picture) | 33 | 5 | FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off` |
+
+**What is not covered.** Nothing was seen in the Model Factory window or in game. The old-against-new bake is one
+model. A run too long for its picture, a tiled material's normal and roughness maps, and the cost in sharpness are in
+the Review Backlog ("Model Factory - a tiled cell holds the picture's own range").

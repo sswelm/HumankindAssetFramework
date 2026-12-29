@@ -2839,7 +2839,7 @@ public static partial class UniversalBaker
         if (albedoIds == null) return atlas.PackTextures(albs, 2, maxDim);
 
         int n = albs.Length;
-        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, i => (albs[i].width, albs[i].height, spans[i].RU, spans[i].RV));
+        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, i => (albs[i].width, albs[i].height, spans[i].RU, spans[i].RV), i => spans[i].WindowKey);
         var groups = Enumerable.Range(0, n).GroupBy(i => owner[i]).ToArray();
         if (groups.Length == n) return atlas.PackTextures(albs, 2, maxDim);
 
@@ -2884,6 +2884,9 @@ public static partial class UniversalBaker
     {
         public float U0 = float.PositiveInfinity, U1 = float.NegativeInfinity, V0 = float.PositiveInfinity, V1 = float.NegativeInfinity;
         public int RU = 1, RV = 1;
+        // the cell holds the WINDOW of the picture this run covers, not whole repeats (AtlasTileRules; set by PreTileAlbedos)
+        public bool WindowU, WindowV;
+        public string WindowKey => AtlasTileRules.WindowKey(WindowU, U0, SpanU, WindowV, V0, SpanV);
         // the span over EVERY triangle (no outliers left out): the point-UV test reads it, as it did before the outlier rule
         public float RawU0 = float.PositiveInfinity, RawU1 = float.NegativeInfinity, RawV0 = float.PositiveInfinity, RawV1 = float.NegativeInfinity;
         public bool Any => !float.IsInfinity(U0);
@@ -2981,8 +2984,10 @@ public static partial class UniversalBaker
         return log;
     }
 
-    // Decide the repeats for every cell and replace the tiled ones' albedo with the pre-tiled image (same pixel size:
-    // the repeats share the texture's own resolution). Swatches and untiled cells are untouched. Returns the log lines.
+    // Decide what every tiled cell holds and replace its albedo with that image (same pixel size: the repeats share the
+    // texture's own resolution). Per tiled axis: the window of the picture the run covers, so every coordinate reads the
+    // texel it was authored on, or - a run too long for the picture - capped whole repeats (AtlasTileRules).
+    // Swatches and untiled cells are untouched. Returns the log lines.
     static List<string> PreTileAlbedos(Texture2D[] albs, TileSpan[] spans, bool[] flatSwatch, string[] labels)
     {
         var log = new List<string>();
@@ -2993,22 +2998,35 @@ public static partial class UniversalBaker
             if (!ts.TiledU && !ts.TiledV) continue;
             ts.RU = BakerRules.TileRepeats(ts.SpanU, a.width, TileMinRepeatPx);
             ts.RV = BakerRules.TileRepeats(ts.SpanV, a.height, TileMinRepeatPx);
-            if (ts.RU == 1 && ts.RV == 1) continue;   // tiled but the texture is too small to hold a repeat
+            ts.WindowU = AtlasTileRules.Window(ts.TiledU, ts.SpanU, a.width, TileMinRepeatPx);
+            ts.WindowV = AtlasTileRules.Window(ts.TiledV, ts.SpanV, a.height, TileMinRepeatPx);
+            if (ts.RU == 1 && ts.RV == 1 && !ts.WindowU && !ts.WindowV) continue;   // tiled but the texture is too small to hold a repeat
             var src = a.GetPixels32(); int w = a.width, h = a.height;
             var dst = new Color32[src.Length];
+            var sx = new int[w];
+            for (int x = 0; x < w; x++) sx[x] = AtlasTileRules.SourcePixel(x, w, ts.WindowU, ts.U0, ts.SpanU, ts.RU);
             for (int y = 0; y < h; y++)
             {
-                int sy = (int)((long)y * ts.RV % h);
-                for (int x = 0; x < w; x++) dst[y * w + x] = src[sy * w + (int)((long)x * ts.RU % w)];
+                int sy = AtlasTileRules.SourcePixel(y, h, ts.WindowV, ts.V0, ts.SpanV, ts.RV);
+                for (int x = 0; x < w; x++) dst[y * w + x] = src[sy * w + sx[x]];
             }
             var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = a.name + "_tiled" };
             t.SetPixels32(dst); t.Apply();
             UnityEngine.Object.DestroyImmediate(a); albs[i] = t;
-            log.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
-                labels != null && i < labels.Length ? labels[i] : "material " + i, ts.SpanU, ts.SpanV, ts.RU, ts.RV, Mathf.Max(ts.SpanU / ts.RU, ts.SpanV / ts.RV)));
+            string label = labels != null && i < labels.Length ? labels[i] : "material " + i;
+            bool exact = (ts.WindowU || !ts.TiledU) && (ts.WindowV || !ts.TiledV);   // no axis left on capped repeats
+            log.Add(exact
+                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds that range of the picture (U {3}, V {4}): every part reads the picture where it was painted, {5:0.#}x coarser",
+                    label, ts.SpanU, ts.SpanV, TileRange(ts.TiledU, ts.U0, ts.U1), TileRange(ts.TiledV, ts.V0, ts.V1), Mathf.Max(ts.TiledU ? ts.SpanU : 1f, ts.TiledV ? ts.SpanV : 1f))
+                : string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
+                    label, ts.SpanU, ts.SpanV, ts.RU, ts.RV, Mathf.Max(ts.SpanU / ts.RU, ts.SpanV / ts.RV))
+                  + (ts.WindowU ? " - along U the cell holds the picture's own range instead" : ts.WindowV ? " - along V the cell holds the picture's own range instead" : ""));
         }
         return log;
     }
+
+    static string TileRange(bool tiled, float from, float to) =>
+        tiled ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.###} .. {1:0.###}", from, to) : "one tile";
 
     // The submesh -> atlas-cell match by material name (raw exact, simplified exact, simplified substring, index):
     // one ladder for the measuring pass and the remap pass of the animated path.

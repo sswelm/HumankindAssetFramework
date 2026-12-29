@@ -91,6 +91,12 @@ FACE into its cell (the three corners lose the same whole tiles, `AtlasFoldRules
 UV on its own into [0,1) at remap time. Diagnose via the OBJ's `vt` range or a GLB accessor scan — if UVs span e.g.
 [3.0..4.0], this was it (pre-fix bakes).
 
+**A part draws pieces of another part's picture, and the Vehicle Lab shows it right** (the Console has a `tiled
+material` line) → one picture is repeated by one part (a track band running over 1.85 tiles) and used once by others
+(the wheels). The bake put whole repeats of the picture into the cell and spread every part over the band's run.
+Fixed 2026-12-29: the cell holds exactly the range of the picture the model uses (`AtlasTileRules`). **Bake the model
+again.**
+
 **A panel drawn as stripes, a window drawn as its frame's colour (static bake)** → the face's mapping touches a
 tile edge (0 to 1 exactly, or a hair past it) and the bake folded its corners one by one onto the same line of the
 picture. Fixed 2026-12-19: the static bake folds face by face. **Bake the model again.** Details and the measured
