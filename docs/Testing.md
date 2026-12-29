@@ -101,6 +101,12 @@ turning and the game's own reset key were seen in the game on 2026-12-28 (switch
 a loaded save's heading, a cinematic on a turned map and how the game looks from behind have no in-game report yet
 ([Camera-Rotation](Camera-Rotation.md)).
 
+**The yield icons turned with the map (2026-12-29):** `CameraIconTurnTests` holds the turned frame's arithmetic (the
+place kept, the offset turned, the plain frame the game's own to the bit). Six rows of `tools/yield_shader_build.sh`
+draw it with the game's own icon shader, both passes, against particles whose directions are turned, with the camera
+values as globals as the game sets them. The hooks in the game's render loop (the matrix bound last, the icon pass)
+run only in the game: not yet seen there.
+
 **Technologies that require all prerequisites (2026-11-20):** `TechRequireAllRulesTests` (26 cases) holds the pure
 rules: the list parser (a broken file is no names plus a reason, never an empty list), the ALL rule, and the queue plan
 (both parents, a completed parent left out, a diamond, a parent already queued, an era lock, a cycle, an unknown name).
@@ -485,7 +491,7 @@ stay the game's), the seven large icons and the ten digits on the sheet (each di
 where the shader is told they are), where the number is written, the four settings, and that the DLL carries the
 bundle the stamp names.
 `bash tools/yield_shader_build.sh` is the shader's own drill: **a Unity 2021.3 editor with graphics, no game
-started**, about half a minute, 38 rows. Not in the push gate. It copies the shader source, the plugin's DLL and a
+started**, about half a minute, 44 rows (six of them the icons turned with the map, below). Not in the push gate. It copies the shader source, the plugin's DLL and a
 small fill kernel into a temporary project, and:
 - builds the source into its bundle (the source must compile without a warning);
 - gets the shader **through the plugin's own loader, from the bundle inside the plugin's DLL** (`YieldIconShader.Ready`);

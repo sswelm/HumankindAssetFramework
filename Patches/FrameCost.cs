@@ -75,7 +75,10 @@ namespace HumankindAssetFramework
                          CameraPersist = 47,   // the map view kept for the next save: a few member reads every 15th frame
                          // Free map rotation (2026-12-28, CameraFreeRotate.Tick): a bool test while it is off; while it
                          // is on, a key test per frame and a few member reads every 15th frame.
-                         CameraFreeRotate = 48;
+                         CameraFreeRotate = 48,
+                         // The yield icons turned with the map (2026-12-29, CameraIconTurn.Tick): two bool tests until the
+                         // map is first turned, then a few member reads a frame. Its render-loop hooks are not in here.
+                         CameraIconTurn = 49;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -91,6 +94,7 @@ namespace HumankindAssetFramework
             "NationFlag",
             "CameraPersist",
             "CameraFreeRotate",
+            "CameraIconTurn",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];

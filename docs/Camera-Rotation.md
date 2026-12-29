@@ -43,11 +43,29 @@ In `BepInEx/config/community.humankind.haf.cfg`:
 ```
 [Factory]
 FreeCameraRotation = true
+TurnYieldIconsWithMap = true
 CameraFaceNorthKey = None
 ```
 
+`TurnYieldIconsWithMap = false` leaves the tile yield icons facing north on a turned map, as the game draws them
+([The yield icons](#the-yield-icons)).
+
 `CameraFaceNorthKey` gives facing north a second key, beside the game's own: any Unity key name, for example `Home`.
 HAF does not check it against the game's key bindings.
+
+## The yield icons
+
+The tile yield icons (the discs with a pictogram and a number, and the district placement preview) lie on the map.
+The game draws them facing north, so on a map turned right round they are upside down. With free rotation on, HAF
+turns them with the map: every icon stays where it is and is upright on your screen at any heading. The look is the
+game's own; the icons of [the yield icon restyle](Yield-Icons.md) turn the same way.
+
+**Status:** built 2026-12-29 after the first in-game look at a turned map (user: "we also need to rotate the surface
+icons"). Drawn with the game's own icon shader in a Unity editor; **not yet seen in the game.**
+
+Nothing is touched until you first turn the map. From then on, for the rest of that session, HAF supplies the icon
+layer's camera values every frame (the game's own, to the bit, while the map faces north). If icons ever sit off
+their tiles or lag behind the map after a turn, set `TurnYieldIconsWithMap = false` and report it.
 
 ## What to expect
 
@@ -93,6 +111,17 @@ HAF does not check it against the game's key bindings.
   first of those: it sets the heading to north at once and returns `AutoResetRotation` to the game's value.
   `Tick` sees `currentPlayingSequence` drop, takes the mover again and writes the turn back to the heading the
   player had. A second cinematic straight after the first keeps the first heading.
+- **The yield icons** (`Patches/CameraIconTurn.cs`). The game's kernel `CSAddFIMSParticle` writes every icon's two
+  directions as constants, every frame, and its render shader is compiled code. That shader places a corner as
+  `clip = _CameraWorldToClipMatrix * (decode(_EncodingCamera0Position/XAxis/YAxis/ZAxis) + offset)`. HAF gives the
+  icon layers' materials the encoding camera turned back by the heading and the matrix times the turn, so
+  `clip = M * R * (R^-1 * world + offset) = M * (world + R * offset)`: each icon turns about its own centre. Values
+  on a material shadow the game's globals for that material alone; the pixel programs read none of the five. Three
+  hooks: two postfixes on `RenderPipelineUtilities.BindCameraMatrixUniforms` keep the matrix the game bound last (it
+  binds several a frame, with and without the anti-aliasing jitter), and a postfix on
+  `CameraGraphicService.GetCommandBuffers` sees the pass that holds the icon layers' own command buffers about to
+  be executed: the matrix bound last is the one its draws will see. Unity has no call that takes a value off a
+  material, which is why HAF waits for the first turn and then keeps writing.
 - **Sessions.** A new session makes a new mover with the game's own value; HAF takes it over within 15 frames, or
   at once when a load restores a heading (`CameraFreeRotate.Face`, called by `CameraPersist.Restore`): with the
   game's limit still on, the mover's first update would clamp the restored heading.
@@ -107,6 +136,14 @@ HAF does not check it against the game's key bindings.
   and cinematics play on the turned map; without `MaxRotationDegTheorical` the limit is taken as 30.
 
 ## How it is tested
+
+- `bash tools/yield_shader_build.sh` (six of its 44 rows): the plugin's own writer puts the turned frame on a
+  material and the **game's own icon shader**, read from the installed game, draws with it in a Unity editor: both
+  of its passes draw what icons with turned directions would draw, at four headings, with the camera values as
+  globals the way the game sets them (without HAF's values the same camera draws the icons facing north); the
+  plain frame is the game's own picture to the last step; the icon's shift along the map turns with it; HAF's own
+  shader, flat and standing. `Tests/CameraIconTurnTests.cs` holds the arithmetic. Not covered: the three hooks in
+  the running game's render loop, which only the game can show.
 
 - `Tests/CameraFreeRotateTests.cs`: the turn back to north is the short way round for every heading, and the limit
   test.

@@ -112,6 +112,8 @@ namespace HumankindAssetFramework
         internal static Type PresentationStartupController => Cached("Amplitude.Mercury.Presentation.PresentationStartupController");   // sends the camera to the capital when a session starts (CameraPersist)
         internal static Type PresentationCameraController  => Cached("Amplitude.Mercury.Presentation.PresentationCameraController");
         internal static Type PresentationCameraSequenceController => Cached("Amplitude.Mercury.Presentation.PresentationCameraSequenceController");
+        internal static Type RenderPipelineUtilities       => Cached("Amplitude.Mercury.Fx.Rendering.RenderPipelineUtilities");   // binds a camera's matrices for its draws: the matrix the yield icons are turned from (CameraIconTurn)
+        internal static Type CameraGraphicService          => Cached("Amplitude.Graphics.CameraGraphicService");                   // hands a render pass its command buffers: where the icon layers' pass is seen (CameraIconTurn)
         internal static Type CameraSequenceExecuter        => Cached("Amplitude.Mercury.Presentation.CameraSequenceExecuter");   // runs one cinematic; its StartSequence is where free map rotation puts the map facing north (CameraFreeRotate)
         internal static Type PresentationCameraMover       => CachedDerived("PresentationCameraMover", () => FieldOrPropType(PresentationCameraController, "mercuryCameraMover"));
         internal static Type PresentationEntityFactoryController => Cached("Amplitude.Mercury.Presentation.PresentationEntityFactoryController", "PresentationEntityFactoryController");   // the army-walk root; read as a STATIC field off Presentation by respawn/facing/class-scan/census
@@ -538,6 +540,8 @@ namespace HumankindAssetFramework
             new Dep(PresentationCameraController, nameof(PresentationCameraController), "FocusCameraAt", "mercuryCameraMover"),
             new Dep(PresentationCameraSequenceController, nameof(PresentationCameraSequenceController), "currentPlayingSequence"),
             new Dep(CameraSequenceExecuter, nameof(CameraSequenceExecuter), "StartSequence"),
+            new Dep(RenderPipelineUtilities, nameof(RenderPipelineUtilities), "BindCameraMatrixUniforms"),   // the yield icons turned with the map
+            new Dep(CameraGraphicService, nameof(CameraGraphicService), "GetCommandBuffers"),
             new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation", "MaxRotationDegTheorical", "resetRotationToDo", "theoricalCameraEulerAngles"),   // the last four: free map rotation and a loaded save's heading (CameraFreeRotate), declared on the mover's abstract base
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
             new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
@@ -594,7 +598,7 @@ namespace HumankindAssetFramework
             // the per-pass material slots: TickOne / PaintLayer / BuildAdjustedAtlas / DumpOutputLayerAtlases (RenderMatFields),
             // BindScopedSheet / BindAlbedo (all three), and the private-leaf clone's guid reset (mid/highResMaterialGuid).
             // Read through `foreach (var fld in …)` tables — invisible to the gate's literal passes until 2026-10-11.
-            new Dep(FxRenderOutput, nameof(FxRenderOutput), "currentRenderMaterial", "runTimeRenderMaterial", "highResRunTimeRenderMaterial", "midResMaterialGuid", "highResMaterialGuid", "materialKeyword"),
+            new Dep(FxRenderOutput, nameof(FxRenderOutput), "currentRenderMaterial", "runTimeRenderMaterial", "highResRunTimeRenderMaterial", "midResMaterialGuid", "highResMaterialGuid", "materialKeyword", "commandBuffer"),
             // terrain — the tile-ceiling headroom (Hk_TerrainHexagonHeadroom): buffer sizes live as plain ints on
             // the loaded technical-settings asset, read by the renderer's CreateOrResize* methods.
             new Dep(ProceduralTerrainRenderer, nameof(ProceduralTerrainRenderer),

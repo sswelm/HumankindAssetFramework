@@ -75,6 +75,8 @@ namespace HumankindAssetFramework
 
         // ---- our layer: belongs to one renderer object ----
         static UnityEngine.Object clone;
+        /// <summary>HAF's own layer for icon clusters, or null: drawn in the game's icon pass (CameraIconTurn turns it with the map).</summary>
+        internal static UnityEngine.Object Layer => clone;
         static object cloneRenderer;
         static int cloneIndex = -1;
 

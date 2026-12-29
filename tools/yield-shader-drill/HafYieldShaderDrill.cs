@@ -31,6 +31,28 @@ public static class HafYieldShaderDrill
     const string ShaderName = "HAF/YieldIcons";
     const string GameShaderName = "Amplitude/ParticleRenderFeedback Implementation";
     const int W = 512, H = 384;
+    // The turned frame against turned particles. The two reach a corner by different sums, and a particle's turned
+    // directions are stored in 16 bits a component, so along an edge one of a pixel's six samples may fall the other
+    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first run (2026-12-29: 29 to 291 pixels
+    // of 4,800 to 6,900 drawn). A picture that is NOT turned differs by whole icons: hundreds of pixels beyond that.
+    const int TurnSampleStep = 64;          // more than one sample of a pixel, less than two
+    const float TurnEdgeShare = 0.08f;      // of the pixels drawn, how many may differ at all
+
+    /// <summary>How many pixels differ by more than one sample's worth.</summary>
+    static int Beyond(Color32[] a, Color32[] b)
+    {
+        int n = 0;
+        for (int i = 0; i < a.Length; i++)
+            if (Mathf.Max(Mathf.Max(Mathf.Abs(a[i].r - b[i].r), Mathf.Abs(a[i].g - b[i].g)), Mathf.Max(Mathf.Abs(a[i].b - b[i].b), Mathf.Abs(a[i].a - b[i].a))) > TurnSampleStep) n++;
+        return n;
+    }
+
+    /// <summary>The same picture but for an edge sample here and there.</summary>
+    static bool SameButEdges(Color32[] want, Color32[] got, out string line)
+    {
+        line = Compare(want, got, out int _, out int differing) + $"; {Beyond(want, got)} beyond one sample";
+        return Covered(want) > 500 && Beyond(want, got) == 0 && differing <= Covered(want) * TurnEdgeShare;
+    }
 
     static readonly StringBuilder report = new StringBuilder();
     static int passed, failed, skipped;
@@ -186,6 +208,29 @@ public static class HafYieldShaderDrill
         return b;
     }
 
+    // As in the game: the encoding camera and the camera matrix are GLOBALS, everything else is on the block. A value
+    // on the material then has to shadow its global (Patches/CameraIconTurn.cs stands on that).
+    static void CameraGlobals(Matrix4x4 clip)
+    {
+        Shader.SetGlobalVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
+        Shader.SetGlobalVector("_EncodingCamera0Position", EncPos);
+        Shader.SetGlobalVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
+        Shader.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
+    }
+
+    static Color32[] DrawWithGlobals(Material m, Scene s)
+    {
+        var b = new MaterialPropertyBlock();
+        b.SetInt("_VisualLayerIndex", LayerIndex);
+        b.SetTexture("_VisualContent", s.Content);
+        b.SetVector("_VisualContent_TexelInfo", new Vector4(TexShift, TexWidth, TexHeight, 0f));
+        b.SetBuffer("_GlobalIndex", s.Index);
+        b.SetBuffer("_AtlasTexCoords", s.Rects);
+        return Draw(m, s, b);
+    }
+
     /// <summary>The camera the game's map camera is like: looking down at the middle from the south, tilt in degrees below the horizon.</summary>
     static Matrix4x4 Clip(float tilt, float turn, float distance, bool flipY, float offX = 0f, float offY = 0f)
     {
@@ -204,13 +249,15 @@ public static class HafYieldShaderDrill
         finally { UnityEngine.Object.DestroyImmediate(go); }
     }
 
-    static Color32[] Draw(Material m, Scene s, Matrix4x4 clip)
+    static Color32[] Draw(Material m, Scene s, Matrix4x4 clip) => Draw(m, s, Block(s, clip));
+
+    static Color32[] Draw(Material m, Scene s, MaterialPropertyBlock block)
     {
         var rt = RenderTexture.GetTemporary(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
         var cb = new CommandBuffer { name = "HafDrill" };
         cb.SetRenderTarget(rt);
         cb.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
-        cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, Block(s, clip));
+        cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, block);
         Graphics.ExecuteCommandBuffer(cb);
         cb.Release();
         var was = RenderTexture.active;
@@ -655,6 +702,111 @@ public static class HafYieldShaderDrill
                     theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
                 }
                 exact.SetFloat("_IconSize", sheet.IconWindow);
+
+                // 3b. the yield icons turned with the map (Patches/CameraIconTurn.cs). The plugin's own writer puts the
+                // turned frame on a material; the game's shader then has to draw what particles with turned directions
+                // would draw from the same camera. Both passes of the game's shader: the icon, and the disc with the number.
+                {
+                    var write = PluginType("CameraIconTurn").GetMethod("WriteFrame", Any);
+                    theirs.SetFloat("_IconSize", sheet.IconWindow);
+                    float[] headings = { 90f, 180f, -135f, 37f };
+                    Func<float, List<Particle>> turnedRing = heading =>
+                    {
+                        float sin = Mathf.Sin(heading * Mathf.Deg2Rad), cos = Mathf.Cos(heading * Mathf.Deg2Rad);
+                        var ps = Ring();
+                        foreach (var p in ps) { p.OwnAxes = true; p.Up = new Vector3(sin, 0f, cos); p.Right = new Vector3(cos, 0f, -sin); }
+                        return ps;
+                    };
+                    int plainDiffers = 0; string plainLine = "";
+                    foreach (string keyword in new[] { "ICON", "BACKGROUND" })
+                    {
+                        var untouched = new Material(theirs); untouched.DisableKeyword("ICON"); untouched.EnableKeyword(keyword); untouched.SetFloat("_IconAltitude", 0f);
+                        bool all = true; int leastControl = int.MaxValue; string lines = "";
+                        foreach (float heading in headings)
+                        {
+                            var clip = Clip(45f, heading, 30f, true);
+                            Color32[] want;
+                            using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
+                            untouched.SetTexture("_MainTex", scene.SheetTex);
+                            CameraGlobals(clip);
+                            var control = DrawWithGlobals(untouched, scene);            // north-facing icons from the turned camera: what the game draws today
+                            var written = new Material(untouched);
+                            write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
+                            var got = DrawWithGlobals(written, scene);
+                            UnityEngine.Object.DestroyImmediate(written);
+                            Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_want", want); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_got", got); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_north", control);
+                            all &= SameButEdges(want, got, out string atHeading);
+                            int controlBeyond = Beyond(want, control);
+                            leastControl = Mathf.Min(leastControl, controlBeyond);
+                            lines += $"heading {heading}: {atHeading}; without HAF's values {controlBeyond} beyond one sample | ";
+                        }
+                        // the plain frame (nothing to turn): the game's own picture to the last step
+                        {
+                            var clip = Clip(45f, 0f, 30f, true);
+                            CameraGlobals(clip);
+                            var a = DrawWithGlobals(untouched, scene);
+                            var written = new Material(untouched);
+                            write.Invoke(null, new object[] { new List<Material> { written }, 0f, clip });
+                            var b = DrawWithGlobals(written, scene);
+                            UnityEngine.Object.DestroyImmediate(written);
+                            plainLine += keyword + ": " + Compare(a, b, out int _, out int d) + "; "; plainDiffers += d + (Covered(a) > 500 ? 0 : 1);
+                        }
+                        UnityEngine.Object.DestroyImmediate(untouched);
+                        Row(all && leastControl > 200,
+                            $"the turned frame on the material: the game's shader ({(keyword == "ICON" ? "the icon pass" : "the disc and number pass")}) draws what turned icons would draw, at four headings; without HAF's values the same camera draws them facing north", lines);
+                    }
+                    Row(plainDiffers == 0, "the plain frame (heading 0) on the material is the game's own picture, to the last step of every pixel, in both passes", plainLine);
+
+                    // the icon's shift along the map (_IconAltitude) turns with the icon: it is along the icon's own up
+                    {
+                        float heading = 90f, shift = 0.6f;
+                        var clip = Clip(45f, heading, 30f, true);
+                        var moved = turnedRing(heading); foreach (var p in moved) p.At += p.Up * shift;
+                        var untouched = new Material(theirs); untouched.SetFloat("_IconAltitude", 0f);
+                        Color32[] want;
+                        using (var turned = MakeScene(moved, sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
+                        untouched.SetTexture("_MainTex", scene.SheetTex); untouched.SetFloat("_IconAltitude", shift);
+                        CameraGlobals(clip);
+                        write.Invoke(null, new object[] { new List<Material> { untouched }, heading, clip });
+                        var got = DrawWithGlobals(untouched, scene);
+                        UnityEngine.Object.DestroyImmediate(untouched);
+                        bool same = SameButEdges(want, got, out string line);
+                        // the control: the same shift along the map's z, where the game puts it for an icon facing north
+                        Color32[] alongZ;
+                        var north = turnedRing(heading); foreach (var p in north) p.At += new Vector3(0f, 0f, shift);
+                        var plainNorth = new Material(theirs); plainNorth.SetFloat("_IconAltitude", 0f);
+                        using (var turned = MakeScene(north, sheet, fill)) { plainNorth.SetTexture("_MainTex", turned.SheetTex); alongZ = Draw(plainNorth, turned, clip); }
+                        UnityEngine.Object.DestroyImmediate(plainNorth);
+                        int apart = Beyond(want, alongZ);
+                        Row(same && apart > 200, "the icon's shift along the map turns with the icon (it runs along the icon's own up, not along the map's z)", line + $"; shifted along z instead: {apart} beyond one sample");
+                    }
+
+                    // HAF's own shader on the cluster layer reads the same values: flat icons turn, standing ones stay as they were
+                    {
+                        float heading = -135f;
+                        var clip = Clip(45f, heading, 30f, true);
+                        own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0f);
+                        Color32[] want;
+                        using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { own.SetTexture("_MainTex", turned.SheetTex); want = Draw(own, turned, clip); }
+                        own.SetTexture("_MainTex", scene.SheetTex);
+                        CameraGlobals(clip);
+                        var written = new Material(own);
+                        written.SetVectorArray("_HafDigits", sheet.Digits);     // an array is not copied with a material
+                        write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
+                        var got = DrawWithGlobals(written, scene);
+                        bool flatSame = SameButEdges(want, got, out string flatLine);
+                        int flatControl = Beyond(want, DrawWithGlobals(own, scene));
+                        Row(flatSame && flatControl > 200, "HAF's own shader, flat: the turned frame draws what turned icons would draw", flatLine + $"; without HAF's values {flatControl} beyond one sample");
+                        own.SetFloat("_HafStand", 1f); written.SetFloat("_HafStand", 1f);
+                        var standing = DrawWithGlobals(own, scene);
+                        var standingWritten = DrawWithGlobals(written, scene);
+                        UnityEngine.Object.DestroyImmediate(written);
+                        own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0.08f);
+                        bool standSame = SameButEdges(standing, standingWritten, out string standLine);
+                        Row(standSame, "HAF's own shader, standing: icons that face the camera are drawn as before under the turned frame", standLine);
+                    }
+                    theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
+                }
 
                 // the plugin's own swap: HAF's shader on the game's material, and off again
                 theirs.SetFloat("_IconSize", sheet.IconWindow);

@@ -107,6 +107,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<string> SkinRoughness;      // neutral _RoughnessMap value painted on injected-model materials (0..1); live-tunable from the F8 window (angle-dependent sky-sheen fix)
         internal static ConfigEntry<bool>   PersistCameraView;  // keep the map position, zoom and (with FreeCameraRotation) heading of each save in a HAF side-file and open the save there (the game opens every load on the capital)
         internal static ConfigEntry<bool>   FreeCameraRotation; // the map camera turns all the way round with the game's rotate keys and stays there (Patches/CameraFreeRotate.cs); on by default, false = the game's own 30 degree turn that springs back
+        internal static ConfigEntry<bool>   TurnYieldIconsWithMap; // with FreeCameraRotation on: the map's tile yield icons turn with the map and stay upright on the screen (Patches/CameraIconTurn.cs); on by default
         internal static ConfigEntry<KeyCode> CameraFaceNorthKey; // with FreeCameraRotation on: an optional second key that turns the map camera back to north (None by default: the game has its own)
         internal static ConfigEntry<bool>   PersistUnitFacing;  // persist each army's on-screen facing to a HAF side-file on save and restore it on load (the standard save has no facing field)
         // --- EXPERIMENTAL: district visual repoint (the second injection axis; see docs/District-Visuals.md) ---
@@ -216,7 +217,9 @@ namespace HumankindAssetFramework
                 typeof(Hk_FormationSpawnDiag),     // FORMATION axis TEMP diagnostic: log dummies/pawns/health at InstantiatePawns for >9-dummy formations (2026-07-27)
                 typeof(Hk_FormationPawnScale),     // FORMATION axis: per-model Scale from the registry link (pawn root localScale -> GPU TRS) (2026-07-28)
                 typeof(Hk_SandboxSave), typeof(Hk_SandboxLoad),  // FACING PERSIST: capture each army's FormationAngle on save, restore on load (the standard save has no facing) (2026-08-01)
-                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),  // CAMERA PERSIST: reopen each save on its saved map position and zoom
+                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),
+                typeof(Hk_CameraMatrixBound), typeof(Hk_CameraMatrixBoundPlain), typeof(Hk_IconPassFetched),  // ICON TURN: the tile yield icons turn with a turned map (CameraIconTurn.cs, 2026-12-29)
+                 // CAMERA PERSIST: reopen each save on its saved map position and zoom
                 typeof(Hk_ArtilleryAimPrep),  // BATTLE TURN: arm the strike's aim overrides + ONE shared release clock before flip/teleport/schedules — keeps anim, sound, smoke, shell in lockstep (2026-08-05)
                 typeof(Hk_ArtilleryLaunchPose), // BATTLE TURN: re-capture + re-aim the shell's spawn pose at FIRE time (vanilla captures it pre-pivot; the transform never turns with the eased model) (2026-08-05)
                 typeof(Hk_ArtilleryHold),     // BATTLE TURN (verified): MAP BOMBARD — add the striker's remaining turn-ease time to the artillery launch/hit schedules (2026-08-05, docs/Turn-Ease.md)
@@ -294,6 +297,7 @@ namespace HumankindAssetFramework
 
             PersistCameraView = CameraPersist.BindSetting(Config);
             CameraFreeRotate.BindSettings(Config);
+            CameraIconTurn.BindSettings(Config);
 
             // --- EXPERIMENTAL district-visual repoint (docs/District-Visuals.md). Off by default; scoped to ONE district by
             //     name so the shared visual affinity other districts borrow is never touched. Two independent modes below. ---
@@ -626,6 +630,7 @@ namespace HumankindAssetFramework
             pFacingPersist = FacingPersist.Tick,
             pCameraPersist = CameraPersist.Tick,
             pCameraFreeRotate = CameraFreeRotate.Tick,
+            pCameraIconTurn = CameraIconTurn.Tick,
             pPropRegister = UniversalInject.TickPropRegister,
             pFormation = FormationOverride.Tick,
             pYieldIcons = YieldIconStyle.Tick;
@@ -675,6 +680,7 @@ namespace HumankindAssetFramework
             if (PersistUnitFacing.Value) Poll(FrameCost.FacingPersist, "FacingPersist", pFacingPersist);   // OWN gate — facing is independent of model injection, so turning UniversalInject off must NOT silence it
             if (PersistCameraView.Value) Poll(FrameCost.CameraPersist, "CameraPersist", pCameraPersist);   // the map view the next save keeps
             Poll(FrameCost.CameraFreeRotate, "CameraFreeRotate", pCameraFreeRotate);   // free map rotation. Polled with its switch off too: a switch flipped while the game runs still has to give the camera back as the game made it
+            Poll(FrameCost.CameraIconTurn, "CameraIconTurn", pCameraIconTurn);   // the yield icons turned with the map: which layers and materials. A bool test until the map is first turned
             if (PropRegisterOn.Value)    Poll(FrameCost.PropRegister,  "PropRegister",  pPropRegister);    // EXPERIMENTAL (opt-in, [Props] PropRegister=false by default)
             if (FormationOverrideOn.Value) Poll(FrameCost.Formation,   "Formation",     pFormation);       // FORMATION axis: retry inject+repoint if the databases weren't up at AnimationLoad
             // YIELD ICONS: a few bool tests per frame while the restyle is off and its dialog is closed. Polled with the
