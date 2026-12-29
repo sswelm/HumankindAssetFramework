@@ -111,10 +111,13 @@ capture generation and the lock that orders a save against the switch, unit-test
   and the camera's own rotation, with the mover's `AutoResetRotation` held off from that moment), because the game's
   focus works out the camera's place from the heading the mover has when it is asked.
   `FocusAt` only sets what the camera still has to travel, so the later call in the same frame replaces the game's.
+  When there is no saved view, a prefix faces north before the game's opening focus calculates its destination.
+  If a cinematic is already active, the saved heading is applied when the cinematic ends.
 - **Capture.** `CameraPersist.Tick` samples the view every 15 frames on the main thread; the heading is the direction
   the camera looks along the map, and is stored as north while free rotation is off (the game's camera is then on
-  its way back to north whenever it is turned). `Sandbox.Save` runs on the
-  simulation thread. Sampling starts at `OnGameStarted` and pauses while
+  its way back to north whenever it is turned). `Sandbox.Save` runs on the simulation thread. A save that starts
+  just after free rotation goes off also stores north, even when the last sample was taken with rotation on.
+  Sampling starts at `OnGameStarted` and pauses while
   `PresentationCameraSequenceController.currentPlayingSequence` says a cinematic is playing.
 - **One point is enough.** The camera's height and tilt follow from the zoom alone
   (`MercuryCameraMoverProfile.Altitude` / `CameraAngle`), and the focus puts the camera on the line from the given point

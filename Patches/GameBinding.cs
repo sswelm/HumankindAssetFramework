@@ -542,7 +542,9 @@ namespace HumankindAssetFramework
             new Dep(CameraSequenceExecuter, nameof(CameraSequenceExecuter), "StartSequence"),
             new Dep(RenderPipelineUtilities, nameof(RenderPipelineUtilities), "BindCameraMatrixUniforms"),   // the yield icons turned with the map
             new Dep(CameraGraphicService, nameof(CameraGraphicService), "GetCommandBuffers"),
-            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation", "MaxRotationDegTheorical", "resetRotationToDo", "theoricalCameraEulerAngles"),   // the last four: free map rotation and a loaded save's heading (CameraFreeRotate), declared on the mover's abstract base
+            new Dep(PresentationCameraMover, nameof(PresentationCameraMover), "Camera", "ZoomRatio", "AutoResetRotation",
+                "MaxRotationDegTheorical", "resetRotationToDo", "resetRotationToDoVelocity", "theoricalCameraEulerAngles",
+                "theoricalCameraPosition", "GetUnityWorldPositionUnderScreenPosition"),   // camera rotation and cinematic pivot, on the mover's abstract base
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
             new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
                 "SubPawns", "SubPawnCount", "IsTurning", "PlayAnimationState", "TriggerDeath", "InstantiatePawn", "rotationTransformInfos", "Dummy"),   // + battle hold-fire replay, death cue, pawn-spawn hook, turret census
