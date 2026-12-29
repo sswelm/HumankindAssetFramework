@@ -6816,6 +6816,47 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Authoring tools
 
+- **The `.fbx` door finds a colour texture the FBX does not name, and asks where the textures are (2026-12-29).**
+  Reported on a bought Sd.Kfz. 251 half-track: the Model Cutter showed it flat grey, with `Sdkfz251_Base_color.png`
+  in the folder.
+  - **The cause, read from the seller's `.blend`:** in all three materials the colour picture goes through a Mix node
+    (with `*_Mixed_AO.png`) into Base Color. Blender's FBX export writes a picture wired straight into a socket and
+    nothing else, so the FBX names the normal, roughness, metallic and opacity pictures and no colour. Blender's own
+    import of that FBX is flat grey too, and the reader is held to Blender.
+  - **The rule is the door's, not the reader's** (`editor/FbxConvert.cs`: `FindBeside`, `ColourFor`, `ColourBase`).
+    The model the reader builds is unchanged and still Blender's. The door gives a material without a colour
+    texture the picture that lies in the folder of one of its other textures, named as that texture starts plus a
+    colour word. It is applied where a pick is applied and is not kept in the sidecar.
+  - **The question at the first conversion** (`FbxConvert.WantsFolder`, `FbxDoor.AskFolder`): asked before anything
+    is written when no copy exists yet and a material's colour is still not known.
+  - **The opacity.** The half-track's `Decal` has an opacity picture and no colour: its written base-colour texture
+    held white and that alpha, with the flat grey as its factor. A pick replaced the texture (opaque) and kept the
+    grey factor (20% darker). Now the colour goes under the opacity (`UnderOpacity`) and the factor turns white.
+    None on such a material now restores what the FBX gives (it took the opacity out before).
+  - **An independent review before the push found nine things, fixed in a second commit:** a texture the FBX
+    names for another slot taken as the colour (`Hull_Specular_Color.png`); a shorter name matching another set
+    (`Wheel_Albedo` for `Wheel_Front_Normal`: the texture's name must now go on with a map word, `OfSet`); a texture
+    name with a character a path cannot hold failing the read; the lost-opacity line never reaching the report (now
+    a WARNING line); a 16-bit PNG picked over an opacity left BLEND without it; a found picture's own alpha
+    replacing the FBX's opacity; None removing the opacity; a texture in a drive's root listing the current folder;
+    and the same picture in two folders chosen silently (now not told apart).
+  - **A second review, of that fix commit, found eight more, fixed in a third:** a kept pick gone stale on a found
+    row left the copy flat while the report named the picture; a 16-bit PNG with an alpha channel replaced the
+    opacity without a word; a part's pick stayed opaque when its material's row had lost the opacity; the folder
+    search read the FBX's names through `System.IO.Path` (a `|` failed the conversion once the search ran inside
+    it); a single letter counted as a map word anywhere (`Wheel_R_Normal` took `Wheel_Albedo`); "nothing to do" was
+    said over a row whose picture lay there unused; two spellings in one folder, and a damaged twin next door,
+    were refused as a tie; the dialog said a damaged found picture twice and put its warnings last, past the cut.
+  - **A third review, on the open pull request, found two more, fixed in a fourth:** **Texture folder…** did nothing
+    for a colour the door had found itself, so a seller's `4K Texture` folder could not be chosen over `Texture` (a
+    folder the user picks now wins over a found colour, never over a pick, and never at the cost of the opacity); and
+    names that end in a size, a UDIM tile or a short code (`hull_diff_4k`, `Hull_BaseColor.1001`, `T_Tank_BC`,
+    `T_Tank_D`) were not recognised, so the question at the first conversion could not be answered (`WithoutEnding`).
+  - **Measured on the half-track** (outside Unity, the same code): three of three colour pictures found, 1.4 s,
+    the decal picture equal to `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, a Blender render of the
+    copy equal to the render of a copy with the three files picked by hand, apart from one pixel by one level.
+    Not seen in the Cutter's window; the dialog is compile-checked, not shown on screen.
+  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 87; the plants and what is not covered are in `docs/Testing.md`.
 - **Vehicle Lab, Rigid links: the wheels can set the track's pace; a roller under the belt's line is passed over
   (2026-12-07).** Reported on the T-28 right after its faces were fixed: "the tracks even at highest speed are moving
   at a snail pace", and with a crop of a return roller, "there is also something weird going on at some of the wheels".
