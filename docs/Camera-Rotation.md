@@ -166,17 +166,23 @@ again: with the setting off from the start the icons are left to the game alone.
 
 ## How it is tested
 
-- `bash tools/yield_shader_build.sh` (six of its 44 rows): the plugin's own writer puts the turned frame on a
+- `bash tools/yield_shader_build.sh` (seven of its 45 rows): the plugin's own writer puts the turned frame on a
   material and the **game's own icon shader**, read from the installed game, draws with it in a Unity editor: both
   of its passes draw what icons with turned directions would draw, at four headings, with the camera values as
   globals the way the game sets them (without HAF's values the same camera draws the icons facing north); the
   plain frame is the game's own picture to the last step; the icon's shift along the map turns with it; HAF's own
-  shader, flat and standing. For these rows the drill's encoding camera stands aside and tilted, as the game's
+  shader, flat and standing. One row keeps the game's order: the game records the draw before HAF writes the
+  material and executes it after, through a render pipeline's context, and the picture has to show the values
+  written last (with the last frame's values the icons would swim over the map while it moves). It does, to the
+  last step of every pixel, on a material that holds the last frame's values and on one never written; with the
+  write left out that row fails, and no other (2026-12-29).
+  For these rows the drill's encoding camera stands aside and tilted, as the game's
   does (there it is the map camera's own transform). From straight above the middle, a frame that left the camera's
   place or its forward axis unturned drew the same picture: a planted defect of each kind passed every row there.
-  Planted again on 2026-12-29 with the camera aside and tilted, the forward axis left unturned fails five rows (the
-  icons leave the picture), and writing only the first of two materials fails the two rows of the game's shader,
-  which draw with the second. These rows run by hand, not in the push gate.
+  Planted again on 2026-12-29 with the camera aside and tilted, when there were six rows (the one for the game's
+  order came after), the forward axis left unturned failed five of them (the icons leave the picture), and writing
+  only the first of two materials failed the two rows of the game's shader, which draw with the second. These rows
+  run by hand, not in the push gate.
 - `Tests/CameraIconTurnTests.cs` (in the push gate) holds the arithmetic through `IconFrame.For`, the function that
   makes the five values the writer sets: the place kept and the offset turned at six headings, each of the four
   camera values turned, the plain frame the game's own to the bit, and the heading as the camera's yaw with its

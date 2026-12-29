@@ -217,9 +217,8 @@ namespace HumankindAssetFramework
                 typeof(Hk_FormationSpawnDiag),     // FORMATION axis TEMP diagnostic: log dummies/pawns/health at InstantiatePawns for >9-dummy formations (2026-07-27)
                 typeof(Hk_FormationPawnScale),     // FORMATION axis: per-model Scale from the registry link (pawn root localScale -> GPU TRS) (2026-07-28)
                 typeof(Hk_SandboxSave), typeof(Hk_SandboxLoad),  // FACING PERSIST: capture each army's FormationAngle on save, restore on load (the standard save has no facing) (2026-08-01)
-                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),
+                typeof(Hk_CameraStartupFocus), typeof(Hk_CameraGameStarted), typeof(Hk_CameraSaveDescriptor), typeof(Hk_CameraSequenceStart),  // CAMERA PERSIST: reopen each save on its saved map position and zoom
                 typeof(Hk_CameraMatrixBound), typeof(Hk_CameraMatrixBoundPlain), typeof(Hk_IconPassFetched),  // ICON TURN: the tile yield icons turn with a turned map (CameraIconTurn.cs, 2026-12-29)
-                 // CAMERA PERSIST: reopen each save on its saved map position and zoom
                 typeof(Hk_ArtilleryAimPrep),  // BATTLE TURN: arm the strike's aim overrides + ONE shared release clock before flip/teleport/schedules — keeps anim, sound, smoke, shell in lockstep (2026-08-05)
                 typeof(Hk_ArtilleryLaunchPose), // BATTLE TURN: re-capture + re-aim the shell's spawn pose at FIRE time (vanilla captures it pre-pivot; the transform never turns with the eased model) (2026-08-05)
                 typeof(Hk_ArtilleryHold),     // BATTLE TURN (verified): MAP BOMBARD — add the striker's remaining turn-ease time to the artillery launch/hit schedules (2026-08-05, docs/Turn-Ease.md)
@@ -872,15 +871,15 @@ namespace HumankindAssetFramework
             bool keepCameraView = GUILayout.Toggle(cameraViewEnabled, " Open a loaded save on the map position and zoom it was saved at");
             if (keepCameraView != cameraViewEnabled)
                 cameraSettingWriteFailed = !CameraPersist.SetEnabled(keepCameraView);
+            bool freeRotation = FreeCameraRotation.Value;   // as this event began: a click that changes it must not change which controls the rest of the event draws
             using (new GUILayout.HorizontalScope())
             {
-                bool freeRotation = FreeCameraRotation.Value;
                 bool wantFreeRotation = GUILayout.Toggle(freeRotation, " Let the map camera turn all the way round and stay there");
                 if (wantFreeRotation != freeRotation)
                     cameraSettingWriteFailed = !CameraFreeRotate.SetEnabled(wantFreeRotation);
                 if (freeRotation && GUILayout.Button("Face north", GUILayout.Width(90))) CameraFreeRotate.AskNorth();
             }
-            if (FreeCameraRotation.Value)
+            if (freeRotation)
             {
                 bool turnIcons = TurnYieldIconsWithMap.Value;
                 bool wantTurnIcons = GUILayout.Toggle(turnIcons, " Turn the tile yield icons with the map (off: they face north, as the game draws them)");

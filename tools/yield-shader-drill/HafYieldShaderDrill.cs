@@ -24,6 +24,18 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
+/// <summary>A render pipeline that runs one given frame: the game draws through a ScriptableRenderContext.</summary>
+public class HafDrillPipelineAsset : RenderPipelineAsset
+{
+    protected override RenderPipeline CreatePipeline() => new HafDrillPipeline();
+}
+
+public class HafDrillPipeline : RenderPipeline
+{
+    internal static Action<ScriptableRenderContext> Frame;
+    protected override void Render(ScriptableRenderContext context, Camera[] cameras) { if (Frame != null) Frame(context); }
+}
+
 public static class HafYieldShaderDrill
 {
     const string Folder = "Assets/HafYieldShader/";
@@ -244,7 +256,9 @@ public static class HafYieldShaderDrill
         Shader.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
     }
 
-    static Color32[] DrawWithGlobals(Material m, Scene s)
+    static Color32[] DrawWithGlobals(Material m, Scene s) => Draw(m, s, ContentBlock(s));
+
+    static MaterialPropertyBlock ContentBlock(Scene s)
     {
         var b = new MaterialPropertyBlock();
         b.SetInt("_VisualLayerIndex", LayerIndex);
@@ -252,7 +266,52 @@ public static class HafYieldShaderDrill
         b.SetVector("_VisualContent_TexelInfo", new Vector4(TexShift, TexWidth, TexHeight, 0f));
         b.SetBuffer("_GlobalIndex", s.Index);
         b.SetBuffer("_AtlasTexCoords", s.Rects);
-        return Draw(m, s, b);
+        return b;
+    }
+
+    /// <summary>One frame in the game's order: the draw is RECORDED first (the game does that in the camera's pre-cull),
+    /// the matrix is bound, HAF writes the material, and only then is the recorded buffer executed, through a
+    /// ScriptableRenderContext. The other rows write first and record after.</summary>
+    static Color32[] DrawInTheGamesOrder(Material m, Scene s, Matrix4x4 clip, Action write)
+    {
+        var rt = RenderTexture.GetTemporary(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+        var recorded = new CommandBuffer { name = "HafDrillRecorded" };
+        recorded.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, ContentBlock(s));
+        var go = new GameObject("HafDrillPipelineCamera");
+        var pipelineWas = GraphicsSettings.renderPipelineAsset;
+        var asset = ScriptableObject.CreateInstance<HafDrillPipelineAsset>();
+        bool drawn = false;
+        HafDrillPipeline.Frame = context =>
+        {
+            var bind = new CommandBuffer { name = "HafDrillBind" };
+            bind.SetRenderTarget(rt);
+            bind.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
+            bind.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
+            context.ExecuteCommandBuffer(bind);
+            bind.Release();
+            write();
+            context.ExecuteCommandBuffer(recorded);
+            context.Submit();
+            drawn = true;
+        };
+        try
+        {
+            GraphicsSettings.renderPipelineAsset = asset;
+            var cam = go.AddComponent<Camera>();
+            cam.enabled = false; cam.targetTexture = rt;
+            cam.Render();
+            if (!drawn) throw new InvalidOperationException("the drill's render pipeline did not run");
+            return Read(rt);
+        }
+        finally
+        {
+            HafDrillPipeline.Frame = null;
+            GraphicsSettings.renderPipelineAsset = pipelineWas;
+            UnityEngine.Object.DestroyImmediate(go);
+            UnityEngine.Object.DestroyImmediate(asset);
+            recorded.Release();
+            RenderTexture.ReleaseTemporary(rt);
+        }
     }
 
     /// <summary>The camera the game's map camera is like: looking down at the middle from the south, tilt in degrees below the horizon.</summary>
@@ -284,13 +343,19 @@ public static class HafYieldShaderDrill
         cb.DrawProcedural(Matrix4x4.identity, m, 0, MeshTopology.Triangles, 6 * s.Count, 1, block);
         Graphics.ExecuteCommandBuffer(cb);
         cb.Release();
+        var px = Read(rt);
+        RenderTexture.ReleaseTemporary(rt);
+        return px;
+    }
+
+    static Color32[] Read(RenderTexture rt)
+    {
         var was = RenderTexture.active;
         RenderTexture.active = rt;
         var tex = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
         tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
         tex.Apply(false, false);
         RenderTexture.active = was;
-        RenderTexture.ReleaseTemporary(rt);
         var px = tex.GetPixels32();
         UnityEngine.Object.DestroyImmediate(tex);
         return px;
@@ -808,6 +873,31 @@ public static class HafYieldShaderDrill
                         UnityEngine.Object.DestroyImmediate(plainNorth);
                         int apart = Beyond(want, alongZ);
                         Row(same && apart > 200, "the icon's shift along the map turns with the icon (it runs along the icon's own up, not along the map's z)", line + $"; shifted along z instead: {apart} beyond one sample");
+                    }
+
+                    // the game's order: a draw recorded BEFORE HAF writes the material has to show what was written after.
+                    // Were a material's values taken when the draw is recorded, the icons would be drawn with the last
+                    // frame's camera and swim over the map while it moves.
+                    {
+                        const float heading = 37f, last = 90f;
+                        Matrix4x4 clip = Clip(45f, heading, 30f, true), lastClip = Clip(45f, last, 30f, true);
+                        Func<Material> fresh = () => { var n = new Material(theirs); n.SetFloat("_IconAltitude", 0f); n.SetTexture("_MainTex", aside.SheetTex); return n; };
+                        Material writtenFirst = fresh(), carrying = fresh(), never = fresh();
+                        CameraGlobals(lastClip);
+                        write.Invoke(null, new object[] { new List<Material> { carrying }, last, lastClip });
+                        var stale = DrawWithGlobals(carrying, aside);
+                        CameraGlobals(clip);
+                        write.Invoke(null, new object[] { new List<Material> { writtenFirst }, heading, clip });
+                        var want = DrawWithGlobals(writtenFirst, aside);
+                        var untouched = DrawWithGlobals(never, aside);
+                        var afterStale = DrawInTheGamesOrder(carrying, aside, clip, () => write.Invoke(null, new object[] { new List<Material> { carrying }, heading, clip }));
+                        var firstTime = DrawInTheGamesOrder(never, aside, clip, () => write.Invoke(null, new object[] { new List<Material> { never }, heading, clip }));
+                        foreach (var n in new[] { writtenFirst, carrying, never }) UnityEngine.Object.DestroyImmediate(n);
+                        string staleLine = Compare(want, afterStale, out int _, out int staleDiffers), firstLine = Compare(want, firstTime, out int _, out int firstDiffers);
+                        int staleApart = Beyond(want, stale), northApart = Beyond(want, untouched);
+                        Row(Covered(want) > 500 && staleDiffers == 0 && firstDiffers == 0 && staleApart > 200 && northApart > 200,
+                            "the game's order: a draw recorded before the material is written, executed after it through a render pipeline, shows the values written last",
+                            $"over the last frame's values: {staleLine}; on a material never written: {firstLine}; the last frame's values themselves: {staleApart} beyond one sample, none written: {northApart}");
                     }
 
                     // HAF's own shader on the cluster layer reads the same values: flat icons turn, standing ones stay as they were

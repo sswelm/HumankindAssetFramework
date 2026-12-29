@@ -106,10 +106,12 @@ a loaded save's heading, a cinematic on a turned map and how the game looks from
 **The yield icons turned with the map (2026-12-29):** `CameraIconTurnTests` holds the turned frame's arithmetic (the
 place kept, the offset turned, each of the four camera values turned, the plain frame the game's own to the bit, the
 heading as the camera's yaw with its sign), through `IconFrame.For`, the function that makes the five values the
-plugin's writer sets. Six rows of `tools/yield_shader_build.sh` draw the frame the plugin's own writer puts on a
+plugin's writer sets. Seven rows of `tools/yield_shader_build.sh` draw the frame the plugin's own writer puts on a
 material, against particles whose directions are turned, with the camera values as globals as the game sets them:
 three with the game's own icon shader (its icon pass and its disc-and-number pass at four headings, and the plain
-frame in both), one for the icon's shift along the map (the icon pass), two with HAF's shader (flat and standing).
+frame in both), one for the icon's shift along the map (the icon pass), one for the game's order (the draw recorded
+first, the material written after it, the buffer then executed through a render pipeline's context; the other rows
+write first), two with HAF's shader (flat and standing).
 Their encoding camera stands aside and tilted, as the game's does; from straight above the middle a writer that left
 the camera's place or its forward axis unturned drew the same picture. These rows run by hand, not in the push gate.
 Nothing drives the rest of `CameraIconTurn`: the three hooks in the game's render loop (the matrix bound last, the
@@ -500,7 +502,7 @@ stay the game's), the seven large icons and the ten digits on the sheet (each di
 where the shader is told they are), where the number is written, the four settings, and that the DLL carries the
 bundle the stamp names.
 `bash tools/yield_shader_build.sh` is the shader's own drill: **a Unity 2021.3 editor with graphics, no game
-started**, about half a minute, 44 rows (six of them the icons turned with the map: see **The yield icons turned with the map** near the top of this page). Not in the push gate. It copies the shader source, the plugin's DLL and a
+started**, about half a minute, 45 rows (seven of them the icons turned with the map: see **The yield icons turned with the map** near the top of this page). Not in the push gate. It copies the shader source, the plugin's DLL and a
 small fill kernel into a temporary project, and:
 - builds the source into its bundle (the source must compile without a warning);
 - gets the shader **through the plugin's own loader, from the bundle inside the plugin's DLL** (`YieldIconShader.Ready`);

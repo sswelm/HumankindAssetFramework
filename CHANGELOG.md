@@ -921,8 +921,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   the encoding camera's place and three axes, and the world-to-clip matrix. `Patches/CameraIconTurn.cs` writes, on the
   icon layers' materials alone, the encoding camera turned back by the heading and the matrix times the turn; the
   shader then turns every icon about its own centre, discs, numbers and the district preview included, and HAF's own
-  cluster layer with them. Drawn with the game's own shader in a Unity editor (six rows in
-  `tools/yield_shader_build.sh`, 44 in all): both passes draw what icons with turned directions would draw. Three
+  cluster layer with them. Drawn with the game's own shader in a Unity editor (seven rows in
+  `tools/yield_shader_build.sh`, 45 in all): both passes draw what icons with turned directions would draw. Three
   hooks in the game's render loop supply the matrix the icon pass will see; they run only in the game. A material
   once written keeps HAF's values, so nothing is written before the first turn and the game's own values are written,
   to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off, and so does
