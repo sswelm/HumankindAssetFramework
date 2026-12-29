@@ -95,7 +95,7 @@ public static class FbxDoor
         EditorUtility.ClearProgressBar();
         var want = FbxConvert.MaterialRows(rows).Where(FbxConvert.WantsFolder).ToList();
         if (want.Count == 0) return;
-        string list = string.Join("\n", want.Take(8).Select(r => "  " + r.Material + ": " + (r.NeedsPick ? r.Describe() : "no colour texture in the FBX (it names " + string.Join(", ", r.OtherTextures) + ")")))
+        string list = string.Join("\n", want.Take(8).Select(r => "  " + r.Material + ": " + (r.NeedsPick || !string.IsNullOrEmpty(r.BesideNote) ? r.Describe() : "no colour texture in the FBX (it names " + string.Join(", ", r.OtherTextures) + ")")))
             + (want.Count > 8 ? "\n  ... and " + (want.Count - 8) + " more" : "");
         string ask = Path.GetFileName(fbx) + " does not say where the colour texture of " + (want.Count == 1 ? "one material" : want.Count + " materials") + " is:\n\n" + list
             + "\n\nPick the folder that holds the textures (its subfolders are searched too)?\n\nSkip converts without them: the rows under the source field take a file per material later.";
@@ -105,10 +105,11 @@ public static class FbxDoor
             string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
             if (string.IsNullOrEmpty(folder)) return;
             List<string> lines;
+            int before = rows.Count(r => r.Picked.Length > 0);
             // the conversion is running: whatever the search runs into, it goes on without the folder's textures
             try { lines = FbxConvert.PickFromFolder(rows, folder); }
             catch (Exception e) { Debug.LogWarning("[HAF] the texture folder " + folder + " could not be searched for " + fbx + ": " + e); lines = new List<string> { "the folder could not be searched (" + e.Message + ")" }; }
-            int taken = lines.Count(l => l.Contains(" -> "));
+            int taken = rows.Count(r => r.Picked.Length > 0) - before;
             Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
             lastFolder = folder; folderNoteFbx = fbx;
             folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") : "";
@@ -140,7 +141,7 @@ public static class FbxDoor
         if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
         // a material that names other textures and no colour, with none found: something CAN be done (the question at the
         // first conversion was skipped, or gave nothing)
-        var colourless = mrows.Where(r => !r.NeedsPick && FbxConvert.WantsFolder(r)).ToList();
+        var colourless = mrows.Where(r => !r.NeedsPick && FbxConvert.WantsFolder(r) && string.IsNullOrEmpty(r.BesideNote)).ToList();
         // a colour picture that lies there and was not used (several not told apart, one that cannot keep the opacity)
         var noted = mrows.Where(r => !r.NeedsPick && !Textured(r) && !r.PickedNone && !string.IsNullOrEmpty(r.BesideNote)).ToList();
         int flat = mrows.Count(r => !r.NeedsPick && !Textured(r)) - colourless.Count - noted.Count;
@@ -218,8 +219,9 @@ public static class FbxDoor
                         string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
                         if (!string.IsNullOrEmpty(folder))
                         {
+                            int before = rows.Count(r => r.Picked.Length > 0);
                             var lines = FbxConvert.PickFromFolder(rows, folder);
-                            int taken = lines.Count(l => l.Contains(" -> "));
+                            int taken = rows.Count(r => r.Picked.Length > 0) - before;
                             if (taken > 0) changed = true;
                             lastFolder = folder; folderNoteFbx = fbx;
                             folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") + " - Re-convert to write them"

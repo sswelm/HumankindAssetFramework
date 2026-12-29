@@ -1376,8 +1376,10 @@ own, so its tests are its only gate.
   the push, found nine defects in the first commit; the second, of the fix commit, found eight more. The root
   `CHANGELOG.md` lists both. Each fixed one has a test above, except the drive-root listing (read, not run: no
   fixture writes to a drive's root) and the dialog's wording and order (`FbxDoor.ShortReport`, compile-checked).
-  One finding is documented and not fixed: a set whose own name ends in a map word (`Roof_Metal_Normal`) takes
-  the shorter set's picture when its own is absent.
+  The follow-up review added coverage for `Roof_Metal_Normal` matching its own set, unreadable candidates hiding
+  valid colour maps, preserving opacity when a discovered TGA changes size, and withholding inferred colours
+  when the selected folder exceeds the search limit. It also checks the first-conversion prompt after a stale pick
+  or an ambiguous search and allows two materials to share a texture found in the selected folder.
 - **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
   the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
   `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, equal in every decoded pixel; a second conversion

@@ -497,14 +497,15 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
     `Wheel_Albedo.png` is therefore not taken for `Wheel_Front_Normal.png`, nor `Material_Base_color.png` for
     `Material.001_Normal.png`: those are other sets. A single letter (`N`, `R`, `M`) counts as a map word only as
     the last word of the name, so `Wheel_Albedo.png` is not taken for `Wheel_R_Normal.png` either. A picture the FBX
-    already names for another slot of the material (`Hull_Specular_Color.png`) is never its colour. One case is still
-    taken wrongly: a set whose own name ends in a map word (`Roof_Metal_Normal.png`) gets `Roof_Albedo.png` when
-    `Roof_Metal_Albedo.png` is not there. The row names the file it took; **None** or a pick corrects it.
+    already names for another slot of the material (`Hull_Specular_Color.png`) is never its colour. A second map
+    word after the shared name indicates a more specific set. `Roof_Metal_Normal.png` matches `Roof_Metal_Albedo.png`.
+    `Metallic-roughness` counts as one map name.
   - *Several candidates.* The colour word decides in the order above, then `.png`, `.jpg`, `.jpeg`, `.tga`, then the
     shallowest folder, then the name. Not told apart, so none is used and the row names them: two candidates from two
     different sets (`Hull_Albedo` and `Common_Albedo`, when the material names `Hull_Normal` and `Common_Roughness`),
-    and the same picture at the same depth in two folders. **Texture folder…** with the folder to take it from
-    settles such a row.
+    and the same picture at the same depth in two folders. Unreadable pictures and pictures that cannot be combined
+    with the FBX's opacity are skipped when looking beside the FBX's other textures. **Texture folder…** with the
+    folder to take it from settles an ambiguous row.
   - *A material with an opacity picture.* When the FBX gives a material an opacity picture and no colour, the colour
     goes under it: the copy holds one picture with the colour and that opacity, and the material stays see-through
     where it was. This holds for a picture found, picked for the material or picked for one part. It needs a PNG (8
@@ -527,13 +528,14 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
     conversion that changes the copy does.
 - **Where are the textures?** The first time an `.fbx` is converted (no `name_fbx.glb` beside it yet), the door asks
   for the texture folder when a colour texture is still not known: a texture the FBX names is MISSING, UNREADABLE or
-  UNSUPPORTED, or a material names other textures, no colour, and none lies beside them. The dialog lists those
+  UNSUPPORTED, or a material names other textures and the search beside them found no usable or unambiguous colour. The dialog lists those
   materials. **Pick the folder…** searches the folder as **Texture folder…** does and writes what it finds into the
   copy at once; a folder that gives nothing asks again. **Skip** converts without them, and the rows take a file per
   material later. The question is not repeated once the copy exists. What was found is kept in
   `name_fbx.textures.json` as a pick. A folder that holds the same picture twice at one depth (a `Texture` and a
   `4K Texture` folder under the one you picked) is not decided for you: the dialog names both, and picking one of
-  the two folders settles it. After a skipped question the texture list's title says how many materials are
+  the two folders settles it. If the search reaches its file and folder limit, pick a folder closer to the textures
+  so the importer can compare all the candidates. After a skipped question the texture list's title says how many materials are
   `without a colour picture` (a row whose picture lies there unused counts too).
 - **A texture for one part only.** Click a part row in the list (as for highlighting it). Under the textures, a
   **Part '…' - its own textures** section lists the materials that part draws, with the same **…** / **None** / **FBX**
