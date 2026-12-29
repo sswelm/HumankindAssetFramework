@@ -42,7 +42,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **Vehicle Lab: the window, no change in behaviour** (2026-12-29). The code that draws the Vehicle Lab's window
   was one method of 1,254 lines; it is 16 named sections now, called in the order the window shows them. Pictures of
   the window in 50 states over 12 of the author's recipes are the same before and after, pixel for pixel, and so are
-  its settings. Buttons were not clicked in that check, and it was not yet run in a Unity editor on screen.
+  its settings (a one-off check). Buttons were not clicked in that check, and it was not yet run in a Unity editor on
+  screen.
 - **Vehicle Lab: no change in behaviour** (2026-12-28). The code that builds a vehicle's rig on Generate was one
   method of 1,051 lines; it is 19 named stages now (`BlenderVehicleRig.Stage3Run`). The 68 of 73 saved recipes
   that the C# rig carries to its end come out bit for bit as Blender makes them; the other five are left to
