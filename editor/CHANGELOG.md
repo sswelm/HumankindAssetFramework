@@ -5,6 +5,22 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
+  conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
+  editor should support opening this kind of fbx file", "when opening the first time and don't know where the
+  textures are located it should ask for the location").
+  - **Found by name.** For a material the FBX gives a normal, roughness, metallic or opacity picture and no colour,
+    the door takes the picture beside them that is named as they are and ends in `Base_color`, `Albedo`, `Diffuse`
+    or `Color` (`Hull_Normal_OpenGL.png` gives `Hull_Base_color.png`). The row reads `Hull_Base_color.png - found
+    beside the FBX's other textures`. **None** refuses it and **…** replaces it.
+  - **Asked.** When a colour texture is still not known at the first conversion of a file (a texture the FBX names
+    is missing, or nothing is named like the material's other textures), a dialog lists the materials and asks for
+    the texture folder. Skip converts without them, as before.
+  - **Texture folder…** now also fills such a material from the folder you pick.
+  - **A material with an opacity picture and no colour** keeps its opacity when it gets a colour (found or picked):
+    the two are written as one picture. Before, a pick made the material opaque and left it 20% too dark.
+  - Picking an `.fbx` again whose copy was written before this asks before the copy is replaced. The Vehicle Lab
+    and the Model Factory, reading an `.fbx` directly, are unchanged.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the

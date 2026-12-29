@@ -6777,6 +6777,27 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Authoring tools
 
+- **The `.fbx` door finds a colour texture the FBX does not name, and asks where the textures are (2026-12-29).**
+  Reported on a bought Sd.Kfz. 251 half-track: the Model Cutter showed it flat grey, with `Sdkfz251_Base_color.png`
+  in the folder.
+  - **The cause, read from the seller's `.blend`:** in all three materials the colour picture goes through a Mix node
+    (with `*_Mixed_AO.png`) into Base Color. Blender's FBX export writes a picture wired straight into a socket and
+    nothing else, so the FBX names the normal, roughness, metallic and opacity pictures and no colour. Blender's own
+    import of that FBX is flat grey too, and the reader is held to Blender.
+  - **The rule is the door's, not the reader's** (`editor/FbxConvert.cs`: `FindBeside`, `ColourFor`, `ColourBase`).
+    The model the reader builds is unchanged and still Blender's. The door gives a material without a colour
+    texture the picture that lies in the folder of one of its other textures, named as that texture starts plus a
+    colour word. It is applied where a pick is applied and is not kept in the sidecar.
+  - **The question at the first conversion** (`FbxConvert.WantsFolder`, `FbxDoor.AskFolder`): asked before anything
+    is written when no copy exists yet and a material's colour is still not known.
+  - **The opacity.** The half-track's `Decal` has an opacity picture and no colour: its written base-colour texture
+    held white and that alpha, with the flat grey as its factor. A pick replaced the texture (opaque) and kept the
+    grey factor (20% darker). Now the colour goes under the opacity (`UnderOpacity`) and the factor turns white.
+  - **Measured on the half-track** (outside Unity, the same code): three of three colour pictures found, 1.4 s,
+    the decal picture equal to `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, a Blender render of the
+    copy equal to the render of a copy with the three files picked by hand, apart from one pixel by one level.
+    Not seen in the Cutter's window; the dialog is compile-checked, not shown on screen.
+  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 69; ten plants, each caught by a named test (`docs/Testing.md`).
 - **Vehicle Lab, Rigid links: the wheels can set the track's pace; a roller under the belt's line is passed over
   (2026-12-07).** Reported on the T-28 right after its faces were fixed: "the tracks even at highest speed are moving
   at a snail pace", and with a crop of a return roller, "there is also something weird going on at some of the wheels".

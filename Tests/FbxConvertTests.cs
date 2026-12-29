@@ -584,6 +584,280 @@ public class FbxConvertTests : IDisposable
         Assert.Single(m.Textures); Assert.Equal(0, m.Materials[0].BaseColorTexture); Assert.Equal("b", m.Images[m.Textures[0].Source].Name);
     }
 
+    // ---- a colour texture the FBX does not name (2026-12-29, the Sd.Kfz. 251: Blender's FBX export leaves out a colour
+    // picture that reaches Base Color through a Mix node; the FBX names the normal, roughness, metallic and opacity only) ----
+
+    /// <summary>One material "Hull" that names a normal and a roughness picture and no colour.</summary>
+    FbxImport.Scene Colourless(string normal = "tex\\Hull_Normal_OpenGL.png", string rough = "tex\\Hull_Roughness.png")
+        => Scene(new[] { Material(100, "Hull"), Material(101, "Paint", 0.25, 0.5, 0.75) }, new[] { Texture(60, "n", normal), Texture(61, "r", rough) },
+            new[] { Link(60, 100, "NormalMap"), Link(61, 100, "ShininessExponent") });
+
+    [Fact]
+    public void A_colour_picture_beside_the_other_textures_is_used_when_the_fbx_names_none()
+    {
+        Write("Hull_Normal_OpenGL.png", Png(2, 2, 1)); Write("Hull_Roughness.png", Png(2, 2, 2));
+        byte[] colour = Png(2, 2, 9);
+        string beside = Write("Hull_Base_color.png", colour);
+        Write("Paint_Base_color.png", Png(2, 2, 3));   // a material that names NO texture has nothing to look beside: left flat
+        var m = FbxConvert.Read(Colourless(), out var rows, out string leave);
+        Assert.Null(leave);
+        Assert.Equal("beside", rows[0].FbxState); Assert.Equal(beside, rows[0].FromFbx, ignoreCase: true);
+        Assert.Equal("Hull_Base_color.png - found beside the FBX's other textures", rows[0].Describe());
+        Assert.Equal(new[] { "Hull_Normal_OpenGL.png", "Hull_Roughness.png" }, rows[0].OtherTextures);
+        Assert.False(rows[0].NeedsPick); Assert.False(FbxConvert.WantsFolder(rows[0]));
+        Assert.Equal("", rows[1].FbxState); Assert.Equal("none (a flat colour)", rows[1].Describe()); Assert.False(FbxConvert.WantsFolder(rows[1]));
+        // the reader's model is Blender's: no colour texture, the flat colour - the DOOR puts the picture on
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        var hull = m.Materials[0];
+        Assert.Equal(colour, m.Images[m.Textures[hull.BaseColorTexture].Source].Bytes);
+        Assert.Equal(new[] { 1.0, 1.0, 1.0, 1.0 }, hull.BaseColorFactor);
+        Assert.Equal("OPAQUE", hull.AlphaMode);
+        Assert.Equal(-1, m.Materials[1].BaseColorTexture);
+        Assert.Contains("found beside its other textures", Assert.Single(lines));
+        // not a pick: nothing is kept for it (it is found again), and the conversion says where it came from
+        Assert.Null(FbxConvert.PicksJson(rows));
+        Assert.True(FbxConvert.Convert(Colourless(), Glb, null, () => true, out _, out _, out _, out string report, _ => throw new Exception("every colour is known")));
+        Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+        Assert.Contains("Hull: Hull_Base_color.png - found beside the FBX's other textures", report);
+        Assert.True(GlbReader.Read(Glb).Materials[0].BaseColorTexture >= 0);
+    }
+
+    [Fact]
+    public void None_refuses_the_picture_found_beside_and_a_pick_replaces_it()
+    {
+        Write("Hull_Normal_OpenGL.png", Png(2, 2, 1)); Write("Hull_Roughness.png", Png(2, 2, 2)); Write("Hull_Base_color.png", Png(2, 2, 9));
+        var m = FbxConvert.Read(Colourless(), out var rows, out _);
+        rows[0].PickedNone = true;
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        Assert.Equal(new[] { 0.8, 0.8, 0.8, 1.0 }, m.Materials[0].BaseColorFactor.Select(v => Math.Round(v, 6)).ToArray());
+        Assert.Contains("\"Hull\": \"\"", FbxConvert.PicksJson(rows));
+        byte[] other = Png(1, 1, 77);
+        m = FbxConvert.Read(Colourless(), out rows, out _);
+        rows[0].Picked = Write("mine.png", other);
+        FbxConvert.ApplyPicks(m, rows);
+        Assert.Equal(other, m.Images[m.Textures[m.Materials[0].BaseColorTexture].Source].Bytes);
+        Assert.DoesNotContain(m.Images, i => i.Name == "Hull_Base_color");
+    }
+
+    [Theory]
+    [InlineData("Sdkfz251_Base_color", "Sdkfz251")]
+    [InlineData("hull-albedo", "hull")]
+    [InlineData("Hull.Diffuse", "Hull")]
+    [InlineData("My_Model_BaseColor", "My_Model")]
+    [InlineData("Hull Colour", "Hull")]
+    [InlineData("Hull_Normal_OpenGL", null)]   // no colour word
+    [InlineData("Hull_Mixed_AO", null)]
+    [InlineData("HullAlbedo", null)]           // no separator before the word
+    [InlineData("albedo", null)]               // nothing shared
+    [InlineData("_albedo", null)]
+    public void A_colour_picture_is_told_by_the_last_word_of_its_name(string stem, string shared)
+        => Assert.Equal(shared, FbxConvert.ColourBase(stem, out _));
+
+    [Fact]
+    public void The_colour_picture_of_a_texture_set_is_the_one_named_as_the_set()
+    {
+        string For(string[] others, params string[] candidates) => FbxConvert.ColourFor(others, candidates, out _);
+        var hull = new[] { "D:/t/Hull_Normal_OpenGL.png", "D:/t/Hull_Roughness.png" };
+        Assert.Equal("D:/t/Hull_Base_color.png", For(hull, "D:/t/Hull_Base_color.png", "D:/t/Tracks_Base_color.png", "D:/t/Hull_Mixed_AO.png", "D:/t/Hull_Roughness.png"));
+        Assert.Equal("D:/t/hull_ALBEDO.TGA", For(hull, "D:/t/hull_ALBEDO.TGA"));                  // case is ignored
+        Assert.Null(For(hull, "D:/t/Hullo_Base_color.png", "D:/t/Hul_Base_color.png", "D:/t/Hull_Base_color.bmp", "D:/t/Hull_Base_color.png.txt"));
+        Assert.Null(For(new[] { "Hull.png" }, "D:/t/Hull_Base_color.png"));                       // "Hull" alone is not "Hull" plus a word
+        // the longest shared name: the front wheel's set over the wheels'
+        Assert.Equal("D:/t/Wheel_Front_Albedo.png", For(new[] { "Wheel_Front_Normal.png" }, "D:/t/Wheel_Albedo.png", "D:/t/Wheel_Front_Albedo.png"));
+        Assert.Equal("D:/t/Wheel_Albedo.png", For(new[] { "Wheel_Normal.png" }, "D:/t/Wheel_Albedo.png", "D:/t/Wheel_Front_Albedo.png"));
+        // one name, several pictures: the colour word's order, then the extension's, then the shallowest folder
+        Assert.Equal("D:/t/Hull_Base_color.jpg", For(hull, "D:/t/Hull_Diffuse.png", "D:/t/Hull_Base_color.jpg", "D:/t/Hull_Color.png"));
+        Assert.Equal("D:/t/Hull_Albedo.png", For(hull, "D:/t/Hull_Albedo.tga", "D:/t/Hull_Albedo.jpg", "D:/t/Hull_Albedo.png"));
+        Assert.Equal("D:/t/Hull_Albedo.png", For(hull, "D:/t/4k/Hull_Albedo.png", "D:/t/Hull_Albedo.png", "D:/a/b/Hull_Albedo.png"));
+        // two sets that are not one inside the other (a normal map shared with another model's): not told apart, by name
+        Assert.Null(FbxConvert.ColourFor(new[] { "Hull_Normal.png", "Common_Roughness.png" }, new[] { "D:/t/Hull_Albedo.png", "D:/t/Common_Albedo.png" }, out string unclear));
+        Assert.Equal("Common_Albedo.png, Hull_Albedo.png", unclear);
+    }
+
+    [Fact]
+    public void Two_colour_pictures_that_are_not_told_apart_are_named_in_the_row_and_none_is_used()
+    {
+        Write("Hull_Normal.png", Png(2, 2, 1)); Write("Common_Roughness.png", Png(2, 2, 2)); Write("Hull_Albedo.png", Png(2, 2, 3)); Write("Common_Albedo.png", Png(2, 2, 4));
+        var m = FbxConvert.Read(Colourless("tex\\Hull_Normal.png", "tex\\Common_Roughness.png"), out var rows, out _);
+        Assert.Equal("", rows[0].FbxState); Assert.Equal("", rows[0].FromFbx);
+        Assert.Contains("Common_Albedo.png, Hull_Albedo.png", rows[0].Describe()); Assert.Contains("pick one", rows[0].Describe());
+        Assert.False(FbxConvert.WantsFolder(rows[0]));   // a folder would not tell them apart either
+        Assert.Empty(FbxConvert.ApplyPicks(m, rows));
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+    }
+
+    [Fact]
+    public void A_damaged_picture_found_beside_never_fails_the_conversion()
+    {
+        Write("Hull_Normal_OpenGL.png", Png(2, 2, 1)); Write("Hull_Roughness.png", Png(2, 2, 2));
+        Write("Hull_Base_color.png", Png(2, 2, 9).Take(20).ToArray());   // a PNG signature and little else
+        var m = FbxConvert.Read(Colourless(), out var rows, out _);
+        Assert.Equal("beside", rows[0].FbxState);
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        Assert.StartsWith("NOT USED - ", Assert.Single(lines));
+        Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        Assert.All(rows.Where(r => r.Material == "Hull"), r => Assert.Equal("", r.FbxState));   // its part row too
+        Assert.Contains("Hull_Base_color.png lies beside its other textures but cannot be used", rows[0].Describe());
+        Assert.True(FbxConvert.Convert(Colourless(), Glb, null, () => true, out _, out _, out _, out string report));
+        Assert.Contains("cannot be used", report);
+    }
+
+    /// <summary>A material whose only texture from the FBX is its opacity (the half-track's Decal).</summary>
+    FbxImport.Scene Decal() => Scene(new[] { Material(100, "Decal") }, new[] { Texture(60, "o", "tex\\Decal_Opacity.png") }, new[] { Link(60, 100, "TransparentColor") });
+    static byte[] Alpha(HafModel m, int material) => PngCodec.Decode(m.Images[m.Textures[m.Materials[material].BaseColorTexture].Source].Bytes, out _, out _).Where((v, i) => i % 4 == 3).ToArray();
+    static byte[] Rgb(HafModel m, int material) => PngCodec.Decode(m.Images[m.Textures[m.Materials[material].BaseColorTexture].Source].Bytes, out _, out _).Where((v, i) => i % 4 != 3).ToArray();
+
+    [Fact]
+    public void A_colour_goes_under_the_opacity_picture_the_fbx_gives_found_or_picked()
+    {
+        Write("Decal_Opacity.png", Png(2, 2, 40));
+        byte[] colour = Png(2, 2, 9);
+        string beside = Write("Decal_Base_color.png", colour);
+        var m = FbxConvert.Read(Decal(), out var rows, out _);
+        Assert.Equal("BLEND", m.Materials[0].AlphaMode);
+        byte[] opacity = Alpha(m, 0);
+        Assert.Contains(opacity, a => a != 255);   // the written texture is there for its alpha
+        Assert.Equal("beside", rows[0].FbxState);
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        Assert.Contains("under the FBX's opacity picture", Assert.Single(lines));
+        Assert.Equal("BLEND", m.Materials[0].AlphaMode);
+        Assert.Equal(opacity, Alpha(m, 0));
+        Assert.Equal(PngCodec.Decode(colour, out _, out _).Where((v, i) => i % 4 != 3).ToArray(), Rgb(m, 0));
+        Assert.Equal(new[] { 1.0, 1.0, 1.0, 1.0 }, m.Materials[0].BaseColorFactor);   // was the flat grey: it would darken the picture
+        Assert.Single(m.Images);   // the opacity-only picture is left out
+        // the same file PICKED: the same texture
+        var picked = FbxConvert.Read(Decal(), out rows, out _);
+        rows[0].Picked = beside;
+        FbxConvert.ApplyPicks(picked, rows);
+        Assert.Equal(m.Images[0].Bytes, picked.Images[0].Bytes); Assert.Equal("BLEND", picked.Materials[0].AlphaMode);
+        // a part's own colour goes under the same opacity
+        var part = FbxConvert.Read(Decal(), out rows, out _);
+        var partRow = rows.Single(r => r.Part == "Obj0");
+        partRow.Picked = Write("other.png", Png(2, 2, 70));
+        FbxConvert.ApplyPicks(part, rows);
+        var own = part.Materials.FindIndex(x => x.Name == "Decal @ Obj0");
+        Assert.Equal(opacity, Alpha(part, own)); Assert.Equal("BLEND", part.Materials[own].AlphaMode);
+        // a picture with an alpha of its own replaces both, as before
+        var rgba = new byte[16]; for (int i = 0; i < 16; i++) rgba[i] = (byte)(i % 4 == 3 ? 100 : 50);
+        var see = FbxConvert.Read(Decal(), out rows, out _);
+        rows[0].Picked = Write("rgba.png", PngCodec.Encode(2, 2, rgba, true));
+        FbxConvert.ApplyPicks(see, rows);
+        Assert.All(Alpha(see, 0), a => Assert.Equal(100, a));
+    }
+
+    [Fact]
+    public void A_colour_that_cannot_go_under_the_opacity_is_not_used_by_itself_and_a_pick_of_it_says_what_is_lost()
+    {
+        Write("Decal_Opacity.png", Png(2, 2, 40));
+        string big = Write("Decal_Base_color.png", Png(4, 4, 9));
+        var m = FbxConvert.Read(Decal(), out var rows, out _);
+        Assert.Equal("", rows[0].FbxState);
+        Assert.Contains("Decal_Base_color.png lies beside its other textures and is not used: it is 4 x 4 and the FBX's opacity picture 2 x 2", rows[0].Describe());
+        Assert.False(FbxConvert.WantsFolder(rows[0]));   // the picture is known
+        Assert.Empty(FbxConvert.ApplyPicks(m, rows));
+        Assert.Equal("BLEND", m.Materials[0].AlphaMode);   // as the FBX gives it
+        rows[0].Picked = big;
+        var lines = FbxConvert.ApplyPicks(m, rows);
+        Assert.Contains("the FBX's opacity picture is dropped", Assert.Single(lines)); Assert.Contains("4 x 4", lines[0]);
+        Assert.Equal("OPAQUE", m.Materials[0].AlphaMode);
+        Assert.Equal(new[] { 1.0, 1.0, 1.0, 1.0 }, m.Materials[0].BaseColorFactor);
+        // a JPEG has no decoder here: the same answer, from its first bytes
+        File.Delete(big);
+        Write("Decal_Base_color.jpg", new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        FbxConvert.Read(Decal(), out rows, out _);
+        Assert.Equal("", rows[0].FbxState); Assert.Contains("a JPEG cannot be combined", rows[0].Describe());
+    }
+
+    // ---- "Where are the textures?": the first conversion of a file whose colour textures are not all known ----------
+
+    [Fact]
+    public void The_first_conversion_asks_where_the_textures_are_when_a_colour_is_not_known()
+    {
+        // the FBX names a normal map that is not where it says, and no colour: the seller's folder holds both. That folder
+        // is NOT under the FBX's own: there the reader finds the normal map by its name, and the colour beside it
+        string outside = dir + "-shop", shop = Path.Combine(outside, "maps"); Directory.CreateDirectory(shop);
+        try
+        {
+        File.WriteAllBytes(Path.Combine(shop, "Hull_Normal_OpenGL.png"), Png(2, 2, 1));
+        byte[] colour = Png(2, 2, 9);
+        File.WriteAllBytes(Path.Combine(shop, "Hull_Base_color.png"), colour);
+        File.WriteAllBytes(Path.Combine(shop, "Tracks_Base_color.png"), Png(2, 2, 5));
+        FbxImport.Scene S() => Scene(new[] { Material(100, "Hull"), Material(101, "Paint") }, new[] { Texture(60, "n", "gone\\Hull_Normal_OpenGL.png") }, new[] { Link(60, 100, "NormalMap") });
+        FbxConvert.Read(S(), out var first, out _);
+        Assert.Equal("", first[0].FbxState); Assert.Equal(new[] { "Hull_Normal_OpenGL.png" }, first[0].OtherTextures);
+        Assert.True(FbxConvert.WantsFolder(first[0])); Assert.False(FbxConvert.WantsFolder(first[1]));
+        Assert.All(first.Where(r => r.Part.Length > 0), r => Assert.False(FbxConvert.WantsFolder(r)));
+        int asked = 0; List<string> lines = null;
+        Assert.True(FbxConvert.Convert(S(), Glb, null, () => true, out var rows, out _, out _, out string report,
+            unknown => { asked++; Assert.False(File.Exists(Glb)); lines = FbxConvert.PickFromFolder(unknown, outside); }));
+        Assert.Equal(1, asked);
+        Assert.Contains("Hull: a colour picture named like Hull_Normal_OpenGL.png -> ", Assert.Single(lines));
+        Assert.EndsWith("-shop/maps/Hull_Base_color.png", rows[0].Picked);
+        Assert.Contains("Hull_Base_color.png - your choice", report);
+        Assert.Contains("Hull_Base_color.png", File.ReadAllText(FbxConvert.SidecarPath(Glb)));   // kept: it is not asked again
+        var written = GlbReader.Read(Glb);
+        Assert.Equal(colour, written.Images[written.Textures[written.Materials[0].BaseColorTexture].Source].Bytes);
+        // the copy is there now: picking the .fbx again asks nothing, even with the pick taken back
+        File.Delete(FbxConvert.SidecarPath(Glb));
+        Assert.True(FbxConvert.Convert(S(), Glb, null, () => true, out rows, out _, out _, out _, _ => asked++));
+        Assert.Equal(1, asked); Assert.True(FbxConvert.WantsFolder(rows[0]));
+        }
+        finally { try { Directory.Delete(outside, true); } catch { } }
+    }
+
+    [Fact]
+    public void The_question_is_for_a_first_conversion_with_an_unknown_colour_only()
+    {
+        Write("hull.tga", Tga24(2, 2, SomeRgb(2, 2, 1)));
+        int asked = 0;
+        // every colour known (a found texture, a flat colour that names no texture): nothing to ask
+        Assert.True(FbxConvert.Convert(Boat(), Glb, null, () => true, out _, out _, out _, out _, _ => asked++));
+        Assert.Equal(0, asked);
+        File.Delete(Glb);
+        // a texture the FBX names and that is not there: asked - and a skipped question converts as before
+        FbxImport.Scene Missing() => Scene(new[] { Material(100, "Hull") }, new[] { Texture(60, "hull", "tex\\gone.png") }, new[] { Link(60, 100, "DiffuseColor") });
+        Assert.True(FbxConvert.Convert(Missing(), Glb, null, () => true, out var rows, out _, out _, out string report, _ => asked++));
+        Assert.Equal(1, asked); Assert.True(File.Exists(Glb)); Assert.Contains("MISSING", report); Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+        File.Delete(Glb);
+        // picks handed in (Re-convert) and kept picks that settle every row: the user has answered already
+        var picks = rows.Select(r => new FbxTextureRow { Material = r.Material, Part = r.Part }).ToList();
+        picks[0].PickedNone = true;
+        Assert.True(FbxConvert.Convert(Missing(), Glb, picks, () => true, out _, out _, out _, out _, _ => asked++));
+        File.Delete(Glb);
+        Assert.True(File.Exists(FbxConvert.SidecarPath(Glb)));
+        Assert.True(FbxConvert.Convert(Missing(), Glb, null, () => true, out _, out _, out _, out _, _ => asked++));
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public void A_texture_folder_gives_a_colourless_material_the_picture_named_as_its_other_textures()
+    {
+        string folder = Path.Combine(dir, "shop"); Directory.CreateDirectory(Path.Combine(folder, "4k"));
+        File.WriteAllBytes(Path.Combine(folder, "4k", "Hull_Base_color.png"), Png(2, 2, 1));
+        File.WriteAllBytes(Path.Combine(folder, "Hull_Base_color.png"), Png(2, 2, 2).Take(20).ToArray());   // damaged: it must not hide the next one
+        File.WriteAllBytes(Path.Combine(folder, "Deck_Albedo.png"), Png(2, 2, 3)); File.WriteAllBytes(Path.Combine(folder, "Common_Albedo.png"), Png(2, 2, 4));
+        var rows = new List<FbxTextureRow>
+        {
+            new FbxTextureRow { Material = "Hull", HasUv = true, OtherTextures = new[] { "Hull_Normal.png" } },
+            new FbxTextureRow { Material = "Deck", HasUv = true, OtherTextures = new[] { "Deck_Normal.png", "Common_Roughness.png" } },   // two sets: not told apart
+            new FbxTextureRow { Material = "Mast", HasUv = true, OtherTextures = new[] { "Mast_Normal.png" } },                          // nothing named like it
+            new FbxTextureRow { Material = "Flat", HasUv = true },                                                                       // names no texture: left
+            new FbxTextureRow { Material = "Bare", HasUv = false, OtherTextures = new[] { "Hull_Normal.png" } },                         // no UVs: left
+            new FbxTextureRow { Material = "Mine", HasUv = true, OtherTextures = new[] { "Hull_Normal.png" }, PickedNone = true },       // the user's: left
+            new FbxTextureRow { Material = "Known", HasUv = true, OtherTextures = new[] { "Hull_Normal.png" }, BesideNote = "known, not used" },
+            new FbxTextureRow { Part = "Obj0", Material = "Hull", HasUv = true, OtherTextures = new[] { "Hull_Normal.png" } },           // a part row follows its material
+        };
+        var lines = FbxConvert.PickFromFolder(rows, folder);
+        Assert.Equal(Path.Combine(folder, "4k", "Hull_Base_color.png").Replace('\\', '/'), rows[0].Picked);
+        Assert.All(rows.Skip(1), r => Assert.Equal("", r.Picked));
+        Assert.Equal(3, lines.Count);
+        Assert.Contains(lines, l => l.StartsWith("Deck: ") && l.Contains("is not told apart (Common_Albedo.png, Deck_Albedo.png)"));
+        Assert.Contains(lines, l => l == "Mast: a colour picture named like Mast_Normal.png not found");
+    }
+
+
     // ---- the copy and the picks beside it ------------------------------------------------------------------------------
 
     FbxImport.Scene Boat() => Scene(new[] { Material(100, "Hull"), Material(101, "Deck", 0.3, 0.3, 0.3) },

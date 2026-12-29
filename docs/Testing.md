@@ -1328,6 +1328,29 @@ second needs no such question. What holds it:
   drilled on screen. A texture that appears on disk without the `.fbx` changing is seen by the next read, not by
   the remembered answer.
 
+**A colour texture the FBX does not name, and the question at the first conversion (2026-12-29, the Sd.Kfz. 251).**
+The door (`editor/FbxConvert.cs`) gives a material without a colour texture the picture named like its other
+textures, and asks for the texture folder at the first conversion when a colour is still unknown. Neither is held to
+Blender: Blender shows such a material in its flat colour, and the reader's model still does. The rule is the door's
+own, so its tests are its only gate.
+- **`Tests/FbxConvertTests.cs`, twenty tests (49 to 69):** the picture found and used, with nothing kept in the
+  sidecar; None and a pick over it; ten names for the colour word; the choice between several candidates and two sets
+  that are not told apart; a damaged picture found (the conversion goes on); a colour under the FBX's opacity
+  picture, found, picked and picked for a part; a colour of another size and a JPEG (not used, by name; a pick of it
+  says what is lost); the question asked once, before anything is written, and not for a known colour, a second
+  conversion, handed-in picks or kept picks; the folder search for a colourless material.
+- **Ten plants, each caught by a named test:** the factor not turned white; the question asked with a copy present;
+  a name matched without its separator; a damaged found picture failing the conversion; the opacity check left out;
+  the alpha not copied; two sets not refused; a noted row asked for a folder; the extension ranked before the colour
+  word; None not refusing the found picture.
+- **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
+  the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
+  `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, byte for byte in the decoded pixels.
+- **Not covered:** the dialog itself (`FbxDoor.AskFolder`) and the rows' drawing are compile-checked
+  (`tools/editor_compile_check.sh`), not run on screen. A 16-bit or interlaced PNG as the colour over an opacity
+  picture is refused by the same branch as the JPEG and has no fixture of its own. No Workshop golden holds a
+  converted `.fbx` with a found colour.
+
 **A repeated edge under custom normals (2026-11-28, the SchnellBoat's deck).** Blender 5.1's `mesh.validate`
 (`mesh_validate.cc`) repairs a corner's edge with its index among the unique edges, then maps every corner's edge through
 the old-to-new table again, so a corner past the first removed edge is left one too low. Modelled, that matched Blender's

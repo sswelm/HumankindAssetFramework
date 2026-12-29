@@ -13,6 +13,22 @@
 // The picks are kept beside the copy (`name_fbx.textures.json`), so picking the same .fbx again gives the same bytes and
 // leaves the copy untouched.
 //
+// A colour texture the FBX does NOT name (2026-12-29, a bought half-track, user: "the editor should support opening this
+// kind of fbx file"): its Blender material mixed the colour picture with an occlusion picture before the shader, and
+// Blender's FBX export writes only a picture wired straight into Base Color - so the file names `Hull_Normal.png`,
+// `Hull_Roughness.png`, `Hull_Metallic.png` and no colour, with `Hull_Base_color.png` lying beside them. For a material
+// without a colour texture the door looks in the folders of the textures the FBX DOES give it for a picture of the same
+// name whose last word is a colour word (ColourWords), and uses it as if it were picked: the row says where it came from,
+// None refuses it, a pick replaces it, and nothing about it is kept in the sidecar (it is found again). It is the DOOR's
+// rule: the model the reader builds (FbxModel, held to Blender) is not changed, so the Vehicle Lab and the Model Factory,
+// reading the .fbx itself, still show Blender's flat colour.
+//
+// And where the door still does not know (user, the same day: "when opening the first time and don't know where the
+// textures are located it should ask for the location"): the FIRST conversion of an .fbx (no copy beside it yet) with a
+// material whose colour texture is missing, or that names other textures and no colour while none lies beside them,
+// calls `whereAreTheTextures` with the rows before anything is written - the window asks for a folder there and
+// PickFromFolder fills the rows (a missing texture by its file name, a colourless material by its other textures' name).
+//
 // Left by name: a file the FBX reader leaves to Blender (the reason is shown; the Vehicle Lab and the Model Factory take
 // such an .fbx directly through their Blender routes); a texture slot other than the base colour (normal, metallic-
 // roughness, emission keep what the FBX gave them).
@@ -33,13 +49,15 @@ public sealed class FbxTextureRow
     public string Part = "";
     public string Material = "";       // the material's name in the written GLB (a part row: the FBX material it overrides)
     public string FromFbx = "";        // the file the FBX gives it: the path found, or the path named ("" when none)
-    public string FbxState = "";       // "found", "missing", "unreadable" or "" (the FBX gives no colour texture)
+    public string FbxState = "";       // "found", "missing", "unreadable", "unsupported", "beside" (the FBX names none; FromFbx was found beside the material's other textures) or "" (none)
     public string Picked = "";         // the user's file over it ("" = the FBX's own)
     public bool PickedNone;            // the user removed the texture (the material's own colour)
     public bool HasUv;                 // the material's triangles carry UVs (a texture can show)
     public int Triangles;              // the material's triangles
     public float[] OwnColour = { 1, 1, 1 };   // the FBX's diffuse colour (Blender's base colour): what "none" shows
     public string Unsupported = "";    // FbxState "unsupported": why the reader left the FBX's texture out (an image format it cannot write as Blender would)
+    public string BesideNote = "";     // FbxState "": a colour picture lies beside the material's other textures and was NOT used - which one and why
+    public string[] OtherTextures = new string[0];   // FbxState "" or "beside": the file names of the textures the FBX DOES give the material (normal, roughness...), found or not
 
     /// <summary>The FBX names a texture the copy cannot hold (missing, unreadable, unsupported) and the user has not chosen yet.</summary>
     public bool NeedsPick => !PickedNone && Picked.Length == 0 && (FbxState == "missing" || FbxState == "unreadable" || FbxState == "unsupported");
@@ -55,7 +73,8 @@ public sealed class FbxTextureRow
             case "missing": return "MISSING: the FBX names " + FromFbx;
             case "unreadable": return "UNREADABLE: " + Path.GetFileName(FromFbx) + " (Blender cannot read it either)";
             case "unsupported": return "UNSUPPORTED: " + Path.GetFileName(FromFbx) + " - pick a .png, .jpg or .tga";
-            default: return "none (a flat colour)";
+            case "beside": return Path.GetFileName(FromFbx) + " - found beside the FBX's other textures";
+            default: return string.IsNullOrEmpty(BesideNote) ? "none (a flat colour)" : "none (a flat colour; " + BesideNote + ")";
         }
     }
 }
@@ -90,9 +109,11 @@ public static class FbxConvert
         var byName = new Dictionary<string, FbxObject>(StringComparer.Ordinal);
         foreach (var kv in scene.MaterialName) byName[kv.Value] = kv.Key;
         rows = new List<FbxTextureRow>();
+        var listed = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);   // a folder is listed once per read
         for (int i = 0; i < model.Materials.Count; i++)
         {
             var row = new FbxTextureRow { Material = model.Materials[i].Name };
+            FbxMaterials.Material colourless = null;   // the FBX gives this material no colour texture at all
             if (byName.TryGetValue(row.Material, out var obj) && scene.MaterialData != null && scene.MaterialData.Materials.TryGetValue(obj, out var mat))
             {
                 row.OwnColour = new[] { mat.BaseColor[0], mat.BaseColor[1], mat.BaseColor[2] };
@@ -108,6 +129,7 @@ public static class FbxConvert
                 }
                 foreach (var d in dropped)
                     if (d.material == row.Material && (d.socket == "Base Color" || d.socket == "Alpha")) { row.FbxState = "unsupported"; row.Unsupported = d.why; }
+                if (img == null && row.FbxState.Length == 0) colourless = mat;
             }
             foreach (var mesh in model.Meshes)
                 foreach (var p in mesh.Primitives)
@@ -116,6 +138,7 @@ public static class FbxConvert
                         row.Triangles += (int)p.TriangleCount;
                         if (p.Uv0 != null) row.HasUv = true;
                     }
+            if (colourless != null && row.HasUv) FindBeside(row, colourless, model, model.Materials[i], folder => FilesOf(folder, listed));
             rows.Add(row);
         }
         // a PART row per (part, material) it draws, after the material rows: what a pick on that part alone starts from
@@ -179,11 +202,22 @@ public static class FbxConvert
         var lines = new List<string>();
         int materialCount = m.Materials.Count;   // the file's own materials: a part's copy is never matched by name below
         var replaced = new HashSet<int>();       // the file's materials a part pick copied (left out below when nothing draws them any more)
+        // the opacity picture the FBX gives a material WITHOUT a colour texture: the written base-colour texture holds only
+        // that alpha, so a colour picked or found for the material - or for a part of it - goes under it (taken here, before
+        // any row replaces the texture)
+        var opacity = new Dictionary<string, HafImage>(StringComparer.Ordinal);
+        foreach (var row in MaterialRows(rows))
+        {
+            int mi = NoColourFromFbx(row) ? m.Materials.FindIndex(0, materialCount, x => x.Name == row.Material) : -1;
+            if (mi >= 0 && FbxOpacity(m, m.Materials[mi]) is HafImage only) opacity[row.Material] = only;
+        }
         // whole materials first, then parts: a part's copy starts from its material as the material rows left it
         foreach (bool partPass in new[] { false, true })
             foreach (var row in rows)
             {
-                if ((row.Part.Length > 0) != partPass || (!row.PickedNone && row.Picked.Length == 0)) continue;
+                // a colour picture found beside the material's other textures is applied as a pick would be, unless the user chose
+                bool found = !partPass && !row.PickedNone && row.Picked.Length == 0 && row.FbxState == "beside";
+                if ((row.Part.Length > 0) != partPass || (!found && !row.PickedNone && row.Picked.Length == 0)) continue;
                 // a part row of material "": the part's primitives that draw no material (mi -1) get a material of their own
                 int mi = partPass && row.Material.Length == 0 ? -1 : m.Materials.FindIndex(0, materialCount, x => x.Name == row.Material);
                 if (mi < 0 && !(partPass && row.Material.Length == 0)) { row.Picked = ""; row.PickedNone = false; continue; }   // a material the .fbx no longer has: its pick goes
@@ -197,12 +231,25 @@ public static class FbxConvert
                     mat = mat != null ? Copy(mat) : new HafMaterial { BaseColorFactor = new double[] { 1, 1, 1, 1 }, MetallicFactor = 0f, RoughnessFactor = 0.5f, DoubleSided = true };
                     mat.Name = (row.Material.Length > 0 ? row.Material : "(no material)") + " @ " + row.Part;
                 }
+                opacity.TryGetValue(row.Material, out var under);
+                if (found)
+                {
+                    // nobody asked for this picture: one that cannot be used after all (damaged) never fails the conversion
+                    try { ApplyFile(m, mat, row, row.FromFbx, under, true, lines); }
+                    catch (InvalidDataException e)
+                    {
+                        string note = Path.GetFileName(row.FromFbx) + " lies beside its other textures but cannot be used (" + e.Message + ")";
+                        foreach (var r in rows) if (r.Material == row.Material && r.FbxState == "beside") { r.FbxState = ""; r.FromFbx = ""; r.BesideNote = note; }
+                        lines.Add("NOT USED - " + e.Message);
+                    }
+                    continue;
+                }
                 if (tolerant)
                 {
-                    try { ApplyRow(m, mat, row, lines); }
+                    try { ApplyRow(m, mat, row, under, lines); }
                     catch (InvalidDataException e) { lines.Add("IGNORED a kept pick - " + e.Message + " (the row is back to the FBX's; pick again)"); row.Picked = ""; continue; }
                 }
-                else ApplyRow(m, mat, row, lines);
+                else ApplyRow(m, mat, row, under, lines);
                 if (partPass) { GivePart(m, users, mi, mat); if (mi >= 0) replaced.Add(mi); }
             }
         // a material every user of which got its own copy is drawn by nothing now: left out, with its textures (review of
@@ -228,7 +275,7 @@ public static class FbxConvert
     }
 
     /// <summary>A pick (a file, or None) applied to one material - the file's own, or a part's copy of it.</summary>
-    static void ApplyRow(HafModel m, HafMaterial mat, FbxTextureRow row, List<string> lines)
+    static void ApplyRow(HafModel m, HafMaterial mat, FbxTextureRow row, HafImage opacity, List<string> lines)
     {
         string who = row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material;
         if (row.PickedNone)
@@ -246,7 +293,7 @@ public static class FbxConvert
             lines.Add(who + ": no texture (your choice)");
             return;
         }
-        ApplyFile(m, mat, row, lines);
+        ApplyFile(m, mat, row, row.Picked, opacity, false, lines);
     }
 
     /// <summary>The part's own copy of a material: added to the model, and every primitive of the part's nodes that drew the
@@ -288,28 +335,205 @@ public static class FbxConvert
         return false;
     }
 
-    static void ApplyFile(HafModel m, HafMaterial mat, FbxTextureRow row, List<string> lines)
+    /// <summary>`file`: the picked picture, or (`found`) the one found beside the material's other textures. `opacity`: the
+    /// picture that holds the FBX's own opacity for this material (FbxOpacity), or null.</summary>
+    static void ApplyFile(HafModel m, HafMaterial mat, FbxTextureRow row, string file, HafImage opacity, bool found, List<string> lines)
     {
         {
-            if (!row.HasUv) throw new InvalidDataException("the material '" + row.Material + "' has no UVs: a texture cannot be placed on its triangles (" + Path.GetFileName(row.Picked) + ")");
-            string mime = ReadPick(row.Picked, out byte[] bytes, out bool reEncoded, out bool hasAlpha, out string why);
-            if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' " + why + ": " + row.Picked);
+            if (!row.HasUv) throw new InvalidDataException("the material '" + row.Material + "' has no UVs: a texture cannot be placed on its triangles (" + Path.GetFileName(file) + ")");
+            string mime = ReadPick(file, out byte[] bytes, out bool reEncoded, out bool hasAlpha, out string why);
+            if (mime == null) throw new InvalidDataException("the texture for '" + row.Material + "' " + why + ": " + file);
+            // the FBX's opacity stays: the colour goes under it. A picture with an alpha of its own replaces both, as before;
+            // one that cannot be combined here leaves the material opaque (SettleAlpha below), and the line says so
+            string kept = "";
+            if (opacity != null && mat.AlphaMode != "OPAQUE" && !hasAlpha)
+            {
+                byte[] both = UnderOpacity(bytes, mime, opacity, out string lost);
+                if (both != null) { bytes = both; mime = "image/png"; hasAlpha = true; kept = ", under the FBX's opacity picture"; }
+                else kept = "; the FBX's opacity picture is dropped - " + lost + " - and the material is opaque";
+            }
             int sampler = mat.BaseColorTexture >= 0 && mat.BaseColorTexture < m.Textures.Count ? m.Textures[mat.BaseColorTexture].Sampler : DefaultSampler(m);
             // one file picked for several parts (the SchnellBoat's planks) is ONE image and texture in the copy, not one each
             int img = m.Images.FindIndex(x => x.MimeType == mime && x.Bytes != null && x.Bytes.Length == bytes.Length && x.Bytes.SequenceEqual(bytes));
-            if (img < 0) { m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(row.Picked), MimeType = mime, Bytes = bytes }); img = m.Images.Count - 1; }
+            if (img < 0) { m.Images.Add(new HafImage { Name = Path.GetFileNameWithoutExtension(file), MimeType = mime, Bytes = bytes }); img = m.Images.Count - 1; }
             int tex = m.Textures.FindIndex(x => x.Source == img && x.Sampler == sampler);
             if (tex < 0) { m.Textures.Add(new HafTexture { Source = img, Sampler = sampler }); tex = m.Textures.Count - 1; }
-            if (mat.BaseColorTexture < 0)
+            if (mat.BaseColorTexture < 0 || NoColourFromFbx(row))
             {
-                // the texture IS the colour now: glTF multiplies the factor in, so a flat grey would darken the picture
+                // the texture IS the colour now: glTF multiplies the factor in, so a flat grey would darken the picture (also
+                // where the material already had a texture, for its opacity alone: its factor was still the flat colour)
                 var f = mat.BaseColorFactor ?? new double[] { 1, 1, 1, 1 };
                 mat.BaseColorFactor = new[] { 1.0, 1.0, 1.0, f.Length > 3 ? f[3] : 1.0 };
             }
             mat.BaseColorTexture = tex; mat.BaseColorTexCoord = 0;
             SettleAlpha(mat, hasAlpha);
-            lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(row.Picked) + " (your choice" + (reEncoded ? ", written as PNG" : "") + ")");
+            lines.Add((row.Part.Length > 0 ? (row.Material.Length > 0 ? row.Material : "(no material)") + " on " + row.Part : row.Material) + ": " + Path.GetFileName(file)
+                + " (" + (found ? "found beside its other textures" : "your choice") + (reEncoded ? ", written as PNG" : "") + kept + ")");
         }
+    }
+
+    // ------------------------------------------------------------------------- a colour texture the FBX does not name
+
+    /// <summary>The FBX gives the row's material no colour texture (one found beside its other textures is the door's).</summary>
+    static bool NoColourFromFbx(FbxTextureRow row) => row.FbxState.Length == 0 || row.FbxState == "beside";
+
+    /// <summary>The last word of a colour picture's name, separators and case set aside ("Hull_Base_color", "hull-albedo",
+    /// "Hull.Diffuse"), in the order two pictures of one name are preferred.</summary>
+    internal static readonly string[] ColourWords = { "basecolor", "basecolour", "albedo", "albedotransparency", "diffuse", "diff", "color", "colour", "col" };
+    static readonly string[] PickExtensions = { ".png", ".jpg", ".jpeg", ".tga" };
+    const string NameSeparators = "_-. ";
+    /// <summary>Files listed in one folder when looking beside a texture; a folder with more is not searched.</summary>
+    internal const int MaxBesideFiles = 20000;
+
+    /// <summary>The name a colour picture shares with its set: "Hull" of "Hull_Base_color" (`word`: the index of its colour
+    /// word); null for a name that does not end in a colour word after a separator.</summary>
+    internal static string ColourBase(string stem, out int word)
+    {
+        word = -1;
+        for (int i = 1; i < stem.Length - 1; i++)
+        {
+            if (NameSeparators.IndexOf(stem[i]) < 0) continue;
+            string rest = new string(stem.Substring(i + 1).Where(c => NameSeparators.IndexOf(c) < 0).ToArray()).ToLowerInvariant();
+            word = Array.IndexOf(ColourWords, rest);
+            if (word >= 0) return stem.Substring(0, i);
+        }
+        return null;
+    }
+
+    /// <summary>The material's colour texture is not known and a folder of textures could give it: a texture the FBX names
+    /// that the copy cannot hold (missing, unreadable, unsupported), or a material that names other textures, no colour,
+    /// and has no colour picture beside them. Not one whose picture is known and left unused (BesideNote says why).</summary>
+    public static bool WantsFolder(FbxTextureRow r)
+        => r.Part.Length == 0 && r.HasUv && !r.PickedNone && r.Picked.Length == 0
+           && ((r.NeedsPick && r.FromFbx.Length > 0) || (r.FbxState.Length == 0 && r.OtherTextures.Length > 0 && string.IsNullOrEmpty(r.BesideNote)));
+
+    /// <summary>The colour picture that belongs to a material's other textures (`others`: their file names or paths): the
+    /// one of `candidates` (paths of .png, .jpg, .jpeg or .tga files) named as one of those textures starts (up to a
+    /// separator) plus a colour word - "Hull_Base_color.png" for "Hull_Normal_OpenGL.png". Of several, the longest shared
+    /// name wins ("Wheel_Front" over "Wheel"), then the colour word's order, the extension's, the shallowest folder and the
+    /// path; two candidates whose shared names are not one inside the other are not told apart: null, with their names
+    /// in `unclear`.</summary>
+    internal static string ColourFor(IEnumerable<string> others, IEnumerable<string> candidates, out string unclear)
+    {
+        unclear = null;
+        var stems = others.Select(o => Path.GetFileNameWithoutExtension(FbxMaterials.Basename(o))).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var found = new List<(string path, string shared, int word, int ext)>();
+        foreach (string candidate in candidates)
+        {
+            string path = candidate.Replace('\\', '/'), name = FbxMaterials.Basename(path);
+            int ext = Array.FindIndex(PickExtensions, e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+            if (ext < 0 || found.Any(f => string.Equals(f.path, path, StringComparison.OrdinalIgnoreCase))) continue;
+            string shared = ColourBase(Path.GetFileNameWithoutExtension(name), out int word);
+            if (shared == null) continue;
+            if (stems.Any(stem => stem.Length > shared.Length && stem.StartsWith(shared, StringComparison.OrdinalIgnoreCase) && NameSeparators.IndexOf(stem[shared.Length]) >= 0))
+                found.Add((path, shared, word, ext));
+        }
+        if (found.Count == 0) return null;
+        string longest = found.OrderByDescending(f => f.shared.Length).First().shared;
+        bool Inside(string shorter) => string.Equals(shorter, longest, StringComparison.OrdinalIgnoreCase)
+            || (shorter.Length < longest.Length && longest.StartsWith(shorter, StringComparison.OrdinalIgnoreCase) && NameSeparators.IndexOf(longest[shorter.Length]) >= 0);
+        if (!found.All(f => Inside(f.shared)))
+        {
+            unclear = string.Join(", ", found.Select(f => FbxMaterials.Basename(f.path)).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal));
+            return null;
+        }
+        return found.Where(f => f.shared.Length == longest.Length).OrderBy(f => f.word).ThenBy(f => f.ext).ThenBy(f => f.path.Count(c => c == '/')).ThenBy(f => f.path, StringComparer.Ordinal).First().path;
+    }
+
+    /// <summary>The names of the files in `folder`, in ordinal order; none for a folder that cannot be listed or holds more
+    /// than MaxBesideFiles.</summary>
+    static string[] FilesOf(string folder, Dictionary<string, string[]> listed)
+    {
+        if (listed.TryGetValue(folder, out var names)) return names;
+        try
+        {
+            names = Directory.EnumerateFiles(folder).Take(MaxBesideFiles + 1).Select(Path.GetFileName).ToArray();
+            if (names.Length > MaxBesideFiles) names = new string[0];
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) { names = new string[0]; }
+        Array.Sort(names, StringComparer.Ordinal);
+        return listed[folder] = names;
+    }
+
+    /// <summary>A material the FBX gives no colour texture: the picture found beside its other textures becomes the row's
+    /// ("beside"), or the row notes why one that lies there is not used.</summary>
+    static void FindBeside(FbxTextureRow row, FbxMaterials.Material from, HafModel model, HafMaterial written, Func<string, IEnumerable<string>> list)
+    {
+        var names = new List<string>(); var beside = new List<string>(); var folders = new List<string>();
+        foreach (var slot in new[] { from.NormalTex, from.RoughnessTex, from.MetallicTex, from.AlphaTex, from.SpecularTex, from.EmissionColorTex, from.EmissionStrengthTex })
+        {
+            string p = slot.Image?.FilePath ?? "";
+            string name = FbxMaterials.Basename(p);
+            if (name.Length == 0) continue;
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+            // the folder of a file that is THERE (a placeholder's path is only what the FBX names)
+            try
+            {
+                if (!Path.IsPathRooted(p) || !File.Exists(p)) continue;
+                string folder = Path.GetDirectoryName(Path.GetFullPath(p)).Replace('\\', '/').TrimEnd('/');
+                if (folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) continue;
+                folders.Add(folder);
+                foreach (string file in list(folder)) beside.Add(folder + "/" + file);
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is IOException || e is UnauthorizedAccessException) { }
+        }
+        row.OtherTextures = names.ToArray();
+        if (beside.Count == 0) return;
+        string found = ColourFor(names, beside, out string unclear);
+        if (unclear != null) { row.BesideNote = "more than one colour picture lies beside its other textures - " + unclear + " - pick one"; return; }
+        if (found == null) return;
+        // used by itself only where nothing is lost by it: with an opacity picture from the FBX, the colour must be able to go under it
+        string lost = FbxOpacity(model, written) is HafImage opacity ? CannotGoUnder(found, opacity) : null;
+        if (lost != null) { row.BesideNote = Path.GetFileName(found) + " lies beside its other textures and is not used: " + lost + " - a pick of it drops the FBX's opacity picture"; return; }
+        row.FbxState = "beside"; row.FromFbx = found;
+    }
+
+    /// <summary>The image that holds the FBX's own opacity for a material WITHOUT a colour texture from the FBX: its written
+    /// base-colour texture is there for the alpha alone. Null when the material has none.</summary>
+    static HafImage FbxOpacity(HafModel m, HafMaterial mat)
+    {
+        if (mat.AlphaMode == "OPAQUE" || mat.BaseColorTexture < 0 || mat.BaseColorTexture >= m.Textures.Count) return null;
+        int source = m.Textures[mat.BaseColorTexture].Source;
+        return source >= 0 && source < m.Images.Count ? m.Images[source] : null;
+    }
+
+    /// <summary>Why the picture in `file` cannot be combined with `opacity` here (read from the headers alone), or null.</summary>
+    static string CannotGoUnder(string file, HafImage opacity)
+    {
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(file); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) { return "it cannot be read (" + e.Message + ")"; }
+        int w, h;
+        if (PngCodec.IsPng(bytes))
+        {
+            var info = PngCodec.ReadInfo(bytes);
+            if (info == null) return "it is a damaged PNG";
+            if (info.BitDepth == 16 || info.Interlaced) return "a 16-bit or interlaced PNG cannot be combined with the FBX's opacity picture here";
+            w = info.Width; h = info.Height;
+        }
+        else if (bytes.Length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return "a JPEG cannot be combined with the FBX's opacity picture here";
+        else if (FbxMaterials.TgaHeader(bytes)) { w = bytes[12] | bytes[13] << 8; h = bytes[14] | bytes[15] << 8; }
+        else return "it is not a PNG, JPEG or TGA file";
+        var o = opacity.MimeType == "image/png" && opacity.Bytes != null ? PngCodec.ReadInfo(opacity.Bytes) : null;
+        if (o == null || o.BitDepth == 16 || o.Interlaced) return "the FBX's opacity picture cannot be read here";
+        return o.Width == w && o.Height == h ? null : "it is " + w + " x " + h + " and the FBX's opacity picture " + o.Width + " x " + o.Height;
+    }
+
+    /// <summary>The colour of `bytes` (a picture as the copy would hold it) with the alpha of `opacity`, as a new PNG; null
+    /// with `lost` when the two cannot be combined here (a JPEG, a 16-bit or interlaced PNG, two sizes).</summary>
+    static byte[] UnderOpacity(byte[] bytes, string mime, HafImage opacity, out string lost)
+    {
+        lost = null;
+        if (mime != "image/png") { lost = "a JPEG cannot be combined with it here"; return null; }
+        byte[] colour = PngCodec.Decode(bytes, out var ci, out string why);
+        if (colour == null) { lost = "the picture cannot be combined with it here (" + why + ")"; return null; }
+        PngCodec.Info oi = null;
+        byte[] alpha = opacity.MimeType == "image/png" && opacity.Bytes != null ? PngCodec.Decode(opacity.Bytes, out oi, out why) : null;
+        if (alpha == null) { lost = "it cannot be read here"; return null; }
+        if (ci.Width != oi.Width || ci.Height != oi.Height) { lost = "the picture is " + ci.Width + " x " + ci.Height + " and it is " + oi.Width + " x " + oi.Height; return null; }
+        var both = (byte[])colour.Clone();
+        for (int i = 3; i < both.Length; i += 4) both[i] = alpha[i];
+        return PngCodec.Encode(ci.Width, ci.Height, both, true);
     }
 
     /// <summary>"Texture folder…": every row whose FBX texture is missing or unreadable (and that the user has not picked for)
@@ -320,7 +544,10 @@ public static class FbxConvert
     {
         var lines = new List<string>();
         var wanted = MaterialRows(rows).Where(r => r.NeedsPick && r.HasUv && r.FromFbx.Length > 0).ToList();   // a part row follows its material
-        if (wanted.Count == 0) { lines.Add("no texture is missing"); return lines; }
+        // a material that names other textures and no colour: the picture named as they are, with a colour word (ColourFor)
+        var colourless = MaterialRows(rows).Where(r => !r.NeedsPick && WantsFolder(r)).ToList();
+        var colours = new List<string>();   // every picture under the folder whose name ends in a colour word, as the walk meets them
+        if (wanted.Count == 0 && colourless.Count == 0) { lines.Add("no texture is missing"); return lines; }
         string[] extensions = { ".png", ".jpg", ".jpeg", ".tga" };
         var lookup = wanted.Select(row =>
         {
@@ -337,7 +564,7 @@ public static class FbxConvert
         queue.Enqueue(new DirectoryInfo(folder));
         int seen = maxFiles > 0 ? 1 : 0;
         bool capped = false;
-        while (queue.Count > 0 && seen < maxFiles && needed.Count > 0)
+        while (queue.Count > 0 && seen < maxFiles && (needed.Count > 0 || colourless.Count > 0))
         {
             DirectoryInfo dir = queue.Dequeue();
             int remaining = maxFiles - seen;
@@ -357,6 +584,8 @@ public static class FbxConvert
                     byName[entry.Name] = entry.FullName.Replace('\\', '/');
                     needed.Remove(entry.Name);
                 }
+                else if (colourless.Count > 0 && PickExtensions.Any(e => entry.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) && ColourBase(Path.GetFileNameWithoutExtension(entry.Name), out _) != null)
+                    colours.Add(entry.FullName.Replace('\\', '/'));
             }
         }
         foreach (var entry in lookup)
@@ -367,7 +596,17 @@ public static class FbxConvert
             if (found != null) { entry.row.Picked = found; lines.Add(entry.row.Material + ": " + entry.name + " -> " + found); }
             else lines.Add(entry.row.Material + ": " + entry.name + " not found");
         }
-        if (capped || (needed.Count > 0 && queue.Count > 0)) lines.Add("(the search stopped after " + seen + " files and folders: pick a folder closer to the textures)");
+        foreach (var row in colourless)
+        {
+            string like = "a colour picture named like " + string.Join(", ", row.OtherTextures);
+            var left = colours.ToList();
+            string found = null, unclear = null;
+            // An unreadable match must not hide the next candidate.
+            while (left.Count > 0 && (found = ColourFor(row.OtherTextures, left, out unclear)) != null && ReadPick(found, out _, out _, out _, out _) == null) { left.Remove(found); found = null; }
+            if (found != null) { row.Picked = found; lines.Add(row.Material + ": " + like + " -> " + found); }
+            else lines.Add(row.Material + ": " + like + (unclear != null ? " is not told apart (" + unclear + ")" : " not found"));
+        }
+        if (capped || ((needed.Count > 0 || colourless.Any(r => r.Picked.Length == 0)) && queue.Count > 0)) lines.Add("(the search stopped after " + seen + " files and folders: pick a folder closer to the textures)");
         return lines;
     }
 
@@ -503,11 +742,14 @@ public static class FbxConvert
     /// Returns false when the user kept an existing copy (`confirmOverwrite` said no) or the reader left the file to
     /// Blender (`leave` set); `rows` are the model's, with the picks that were applied.</summary>
     public static bool Convert(string fbxPath, string glbPath, IList<FbxTextureRow> picks, Func<bool> confirmOverwrite,
-        out List<FbxTextureRow> rows, out bool unchanged, out string leave, out string report)
-        => Convert(FbxImport.Read(fbxPath.Trim()), glbPath, picks, confirmOverwrite, out rows, out unchanged, out leave, out report);
+        out List<FbxTextureRow> rows, out bool unchanged, out string leave, out string report, Action<List<FbxTextureRow>> whereAreTheTextures = null)
+        => Convert(FbxImport.Read(fbxPath.Trim()), glbPath, picks, confirmOverwrite, out rows, out unchanged, out leave, out report, whereAreTheTextures);
 
+    /// <summary>`whereAreTheTextures`: called with the rows at the FIRST conversion (no picks given, no copy at `glbPath`
+    /// yet) when a material's colour texture is not known (WantsFolder), before anything is written; the picks it puts in
+    /// the rows are applied and kept like any other.</summary>
     internal static bool Convert(FbxImport.Scene scene, string glbPath, IList<FbxTextureRow> picks, Func<bool> confirmOverwrite,
-        out List<FbxTextureRow> rows, out bool unchanged, out string leave, out string report)
+        out List<FbxTextureRow> rows, out bool unchanged, out string leave, out string report, Action<List<FbxTextureRow>> whereAreTheTextures = null)
     {
         unchanged = false; report = null;
         var model = Read(scene, out rows, out leave, out var dropped);
@@ -519,7 +761,11 @@ public static class FbxConvert
                 var p = picks.FirstOrDefault(x => x.Material == row.Material && (x.Part ?? "") == row.Part);
                 if (p != null) { row.Picked = p.Picked ?? ""; row.PickedNone = p.PickedNone; }
             }
-        else LoadPicks(sidecar, rows);
+        else
+        {
+            LoadPicks(sidecar, rows);
+            if (whereAreTheTextures != null && !File.Exists(glbPath) && MaterialRows(rows).Any(WantsFolder)) whereAreTheTextures(rows);
+        }
         // the picks the user just made are applied or refused whole (the rows stay to correct them); the ones kept beside
         // the copy can have gone stale since, and are dropped one by one, with a line each
         var applied = ApplyPicks(model, rows, picks == null);

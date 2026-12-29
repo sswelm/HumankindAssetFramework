@@ -46,7 +46,10 @@ public static class FbxDoor
                 return EditorUtility.DisplayDialog("Overwrite existing GLB?",
                     "The conversion would replace the existing file at\n" + target + "\n\nReplacing it will discard any edits to that file.",
                     "Overwrite", "Cancel");
-            }, out rows, out unchanged, out leave, out report);
+            }, out rows, out unchanged, out leave, out report,
+            // the first conversion of a file whose colour textures are not all known: ask where they are (never in batch
+            // mode, where every dialog answers no)
+            Application.isBatchMode ? null : (Action<List<FbxTextureRow>>)(unknown => AskFolder(fbx, unknown)));
         }
         // every failure ends in a dialog: this is the user's door (MaxImport's rule); the type names a gap nobody foresaw
         catch (Exception e)
@@ -83,12 +86,42 @@ public static class FbxDoor
         return target;
     }
 
+    /// <summary>"Where are the textures?" - asked once, at the first conversion of an .fbx with a material whose colour
+    /// texture is not known (FbxConvert.WantsFolder): a folder, searched as Texture folder… searches it; the picks land in
+    /// `rows` and the conversion that is running writes them. Skip (or a cancelled folder panel) leaves the rows as they are.
+    /// A folder that gives nothing asks again.</summary>
+    static void AskFolder(string fbx, List<FbxTextureRow> rows)
+    {
+        EditorUtility.ClearProgressBar();
+        var want = FbxConvert.MaterialRows(rows).Where(FbxConvert.WantsFolder).ToList();
+        if (want.Count == 0) return;
+        string list = string.Join("\n", want.Take(8).Select(r => "  " + r.Material + ": " + (r.NeedsPick ? r.Describe() : "no colour texture in the FBX (it names " + string.Join(", ", r.OtherTextures) + ")")))
+            + (want.Count > 8 ? "\n  ... and " + (want.Count - 8) + " more" : "");
+        string ask = Path.GetFileName(fbx) + " does not say where the colour texture of " + (want.Count == 1 ? "one material" : want.Count + " materials") + " is:\n\n" + list
+            + "\n\nPick the folder that holds the textures (its subfolders are searched too)?\n\nSkip converts without them: the rows under the source field take a file per material later.";
+        string start = Path.GetDirectoryName(fbx);
+        while (EditorUtility.DisplayDialog("Where are the textures?", ask, "Pick the folder…", "Skip"))
+        {
+            string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
+            if (string.IsNullOrEmpty(folder)) return;
+            var lines = FbxConvert.PickFromFolder(rows, folder);
+            int taken = lines.Count(l => l.Contains(" -> "));
+            Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
+            lastFolder = folder; folderNoteFbx = fbx;
+            folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") : "";
+            if (taken > 0) return;   // what is still unknown is in the rows
+            ask = "Nothing was found in\n" + folder + "\n\n" + string.Join("\n", lines.Take(8)) + "\n\nPick another folder?";
+            start = folder;
+        }
+    }
+
     // the Lab, the Factory and every other reader of an .fbx: what the loader has to say goes to the Console
     [InitializeOnLoadMethod]
     static void HookLoaderNotices() => HafModelLoader.Notice = m => Debug.LogWarning("[HAF] " + m);
 
-    /// <summary>The copy holds a texture for this row: the FBX's (found, not replaced) or the user's pick.</summary>
-    static bool Textured(FbxTextureRow r) => !r.PickedNone && (r.Picked.Length > 0 || r.FbxState == "found");
+    /// <summary>The copy holds a texture for this row: the FBX's (found, not replaced), the one found beside the material's
+    /// other textures, or the user's pick.</summary>
+    static bool Textured(FbxTextureRow r) => !r.PickedNone && (r.Picked.Length > 0 || r.FbxState == "found" || r.FbxState == "beside");
 
     /// <summary>The dialog's few lines (the whole report goes to the Console): what was written, the textures the copy holds,
     /// what needs a pick, and every warning - not a line per flat-colour material.</summary>
@@ -102,6 +135,7 @@ public static class FbxDoor
         if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
         int flat = mrows.Count(r => !r.NeedsPick && !Textured(r));
         if (flat > 0) sb.AppendLine((tex.Count > 0 ? "" : "\n") + flat + (flat == 1 ? " material is a flat colour" : " materials are flat colours") + " (no texture in the FBX - nothing to do).");
+        foreach (var r in mrows.Where(r => !r.NeedsPick && !Textured(r) && !r.PickedNone && !string.IsNullOrEmpty(r.BesideNote))) sb.AppendLine("  " + r.Material + ": " + r.BesideNote);
         var need = mrows.Where(r => r.NeedsPick).ToList();
         if (need.Count > 0)
         {
@@ -164,7 +198,7 @@ public static class FbxDoor
                 foreach (var r in mrows) RowGui(fbx, r, r.Material, r.Describe(), "this material's colour", "Back to what the FBX gives this material", ref changed);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts)"), GUILayout.Width(110)))
+                    if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts). A material that names other textures and no colour gets the picture named like them (…_Base_color, …_Albedo, …_Diffuse)"), GUILayout.Width(110)))
                     {
                         string start = folderNoteFbx == fbx && lastFolder.Length > 0 ? lastFolder : Path.GetDirectoryName(fbx);
                         string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
