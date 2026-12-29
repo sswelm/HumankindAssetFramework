@@ -94,6 +94,7 @@ Follow the linked page rather than assuming every axis is a `models[]` field.
 - [**Facing-Persistence.md**](Facing-Persistence.md) — how unit facing survives save/load, given the save has no facing field.
 - [**Camera-Persistence.md**](Camera-Persistence.md) — a loaded game opens on the map position and zoom it was saved at, not on the capital; how to switch it off.
 - [**Camera-Rotation.md**](Camera-Rotation.md) — the map camera turns all the way round and stays there (on by default, how to switch it off; the turning seen in the game 2026-12-28), and the tile yield icons turn with it (`TurnYieldIconsWithMap`; not yet seen in the game).
+- [**Naval-Stealth-Detection.md**](Naval-Stealth-Detection.md) — a second detection value that finds hidden ships: the settings file (per class and per unit), what the Intelligence screen shows, how to switch it off, what it does not cover (drilled on the game's own code, not yet seen in the game).
 - [**Vertex-Budget.md**](Vertex-Budget.md) — the shared GPU mesh-buffer ceiling, and how to budget by model *type*.
 - [**Capabilities.md**](Capabilities.md) — the full capability list + known limitations, in reference form.
 - [**Headless-CLI.md**](Headless-CLI.md) — run re-bake and the full mod build + deploy from the command line, so a script, CI, or an agent can drive HAF without the GUI.

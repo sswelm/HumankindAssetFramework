@@ -1,0 +1,261 @@
+// NavalStealthRules.cs — the PURE rules of the second detection value, "naval stealth detection" (2026-12-29).
+//
+// No game type, no Unity type, no reflection: the tests drive every rule here directly, and the patch
+// (NavalStealthPatch.cs) is only the glue that reads the game's state into these calls and carries the answer out.
+//
+// The game's own rule (StealthAncillary, decompiled 2026-12-29): every territory has ONE detection value per empire,
+// (best army + best squadron + best district) x the empire's bonus factor, and a hidden army or squadron loses that
+// many stealth points a turn to the highest HOSTILE value in its territory, whatever kind of unit it is. A destroyer
+// and a spy catcher wear a submarine down alike.
+//
+// With haf_naval_stealth.json in BepInEx/config there are two values. The file says, at two levels each:
+//   * who GIVES naval detection - per class (land / sea / air units, districts) a share of the regular detection the
+//     thing already has, and per unit or district NAME a fixed value that replaces the share;
+//   * which value WEARS a hidden unit DOWN - per class "regular", "naval" or "both" (the higher of the two), and per
+//     unit name the same choice.
+// Without the file every rule here is unused and the game is vanilla.
+//
+// Every number is the game's fixed point: an int holding thousandths (2000 = 2). The arithmetic is the game's own
+// (FixedPoint.operator*: a long product divided by 1000, truncated), so two players with the same file compute the
+// same value to the bit.
+
+using System;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+
+namespace HumankindAssetFramework
+{
+    internal static class NavalStealthRules
+    {
+        internal const string FileName = "haf_naval_stealth.json";
+        internal const int One = 1000;
+
+        /// <summary>The three classes of the file. The game's UnitSpawnType has four: a missile counts as air.</summary>
+        internal enum UnitClass { Land = 0, Sea = 1, Air = 2 }
+
+        /// <summary>Which detection wears a hidden unit down. Both = whichever is higher in that territory.</summary>
+        internal enum Kind { Regular = 0, Naval = 1, Both = 2 }
+
+        /// <summary>The default look of the Intelligence screen's pin and tooltip when a territory has naval detection.
+        /// {0} = the game's own text, {1} = the naval value. Colour and symbol are the game's own text markup.</summary>
+        internal const string DefaultPinFormat = "{0}  <c=6EC6FF>{1}[DetectionRange]</c>";
+
+        internal sealed class Config
+        {
+            // ---- which value wears a hidden unit down ----
+            public readonly Kind[] RevealedBy = { Kind.Regular, Kind.Naval, Kind.Regular };   // by UnitClass
+            public readonly Dictionary<string, Kind> UnitRevealedBy = new Dictionary<string, Kind>(StringComparer.Ordinal);
+            // ---- who gives naval detection ----
+            public readonly int[] Share = { 0, One, 0 };   // by UnitClass: thousandths of the unit's regular detection
+            public int DistrictShare;                      // the same for a district
+            public readonly Dictionary<string, int> UnitFixed = new Dictionary<string, int>(StringComparer.Ordinal);
+            public readonly Dictionary<string, int> DistrictFixed = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            /// <summary>False when no unit can ever be worn down by the naval value: every read is then the game's own.</summary>
+            public bool AnyNavalTarget
+            {
+                get
+                {
+                    foreach (var k in RevealedBy) if (k != Kind.Regular) return true;
+                    foreach (var k in UnitRevealedBy.Values) if (k != Kind.Regular) return true;
+                    return false;
+                }
+            }
+        }
+
+        [ProcessLived("the file's three class keys, in UnitClass order; never written")]
+        static readonly string[] ClassKeys = { "land", "sea", "air" };
+
+        /// <summary>
+        /// The file's settings. A file that cannot be used is NULL plus a <paramref name="problem"/> that says why,
+        /// never an exception and never a half-read file: one wrong value switches the whole feature off, because a
+        /// rule that silently ignored the line someone just wrote would be the worse failure.
+        /// <paramref name="notes"/> gets what was read but looks like a mistake (an unknown key).
+        /// </summary>
+        internal static Config Parse(string json, out string problem, List<string> notes = null)
+        {
+            problem = "";
+            JObject root;
+            try { root = JObject.Parse(json ?? ""); }
+            catch (Exception ex) { problem = "not valid JSON: " + ex.Message; return null; }
+            var cfg = new Config();
+            foreach (var p in root.Properties())
+            {
+                switch (p.Name)
+                {
+                    case "version": case "comment": break;
+                    case "revealedBy":
+                        if (!(p.Value is JObject by)) { problem = "\"revealedBy\" is not an object"; return null; }
+                        foreach (var q in by.Properties())
+                        {
+                            int c = Array.IndexOf(ClassKeys, q.Name);
+                            if (c >= 0)
+                            {
+                                if (!TryKind(q.Value, out cfg.RevealedBy[c])) { problem = $"revealedBy.{q.Name}: {Shown(q.Value)} is not \"regular\", \"naval\" or \"both\""; return null; }
+                            }
+                            else if (q.Name == "units")
+                            {
+                                if (!(q.Value is JObject units)) { problem = "revealedBy.units is not an object"; return null; }
+                                foreach (var u in units.Properties())
+                                {
+                                    string name = u.Name.Trim();
+                                    if (name.Length == 0) continue;
+                                    if (!TryKind(u.Value, out Kind k)) { problem = $"revealedBy.units.{name}: {Shown(u.Value)} is not \"regular\", \"naval\" or \"both\""; return null; }
+                                    cfg.UnitRevealedBy[name] = k;
+                                }
+                            }
+                            else if (q.Name != "comment") notes?.Add($"revealedBy.{q.Name} is not a setting (known: land, sea, air, units)");
+                        }
+                        break;
+                    case "navalDetection":
+                        if (!(p.Value is JObject give)) { problem = "\"navalDetection\" is not an object"; return null; }
+                        foreach (var q in give.Properties())
+                        {
+                            if (q.Name == "shareOfRegular")
+                            {
+                                if (!(q.Value is JObject share)) { problem = "navalDetection.shareOfRegular is not an object"; return null; }
+                                foreach (var s in share.Properties())
+                                {
+                                    if (s.Name == "comment") continue;
+                                    int c = Array.IndexOf(ClassKeys, s.Name);
+                                    if (c < 0 && s.Name != "districts") { notes?.Add($"navalDetection.shareOfRegular.{s.Name} is not a setting (known: land, sea, air, districts)"); continue; }
+                                    if (!TryThousandths(s.Value, MaxShare, out int v)) { problem = $"navalDetection.shareOfRegular.{s.Name}: {Shown(s.Value)} is not a number from 0 to {MaxShare / One}"; return null; }
+                                    if (c >= 0) cfg.Share[c] = v; else cfg.DistrictShare = v;
+                                }
+                            }
+                            else if (q.Name == "units" || q.Name == "districts")
+                            {
+                                if (!(q.Value is JObject fixedValues)) { problem = $"navalDetection.{q.Name} is not an object"; return null; }
+                                var into = q.Name == "units" ? cfg.UnitFixed : cfg.DistrictFixed;
+                                foreach (var u in fixedValues.Properties())
+                                {
+                                    string name = u.Name.Trim();
+                                    if (name.Length == 0) continue;
+                                    if (!TryThousandths(u.Value, MaxFixed, out int v)) { problem = $"navalDetection.{q.Name}.{name}: {Shown(u.Value)} is not a number from 0 to {MaxFixed / One}"; return null; }
+                                    into[name] = v;
+                                }
+                            }
+                            else if (q.Name != "comment") notes?.Add($"navalDetection.{q.Name} is not a setting (known: shareOfRegular, units, districts)");
+                        }
+                        break;
+                    default:
+                        notes?.Add($"\"{p.Name}\" is not a setting (known: revealedBy, navalDetection)");
+                        break;
+                }
+            }
+            return cfg;
+        }
+
+        internal const int MaxShare = 100 * One;       // a share of 100 = a hundred times the regular value
+        internal const int MaxFixed = 10000 * One;     // far above any stealth pool in the game; keeps every sum inside an int
+
+        static string Shown(JToken t) => t == null ? "nothing" : t.Type == JTokenType.String ? "\"" + (string)t + "\"" : t.ToString(Newtonsoft.Json.Formatting.None);
+
+        static bool TryKind(JToken t, out Kind kind)
+        {
+            kind = Kind.Regular;
+            if (t == null || t.Type != JTokenType.String) return false;
+            switch (((string)t ?? "").Trim().ToLowerInvariant())
+            {
+                case "regular": kind = Kind.Regular; return true;
+                case "naval": kind = Kind.Naval; return true;
+                case "both": kind = Kind.Both; return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>A JSON number as thousandths, exactly (decimal arithmetic: 0.1 is 100, never 99).</summary>
+        static bool TryThousandths(JToken t, int max, out int value)
+        {
+            value = 0;
+            if (t == null || (t.Type != JTokenType.Integer && t.Type != JTokenType.Float)) return false;
+            decimal d;
+            try { d = t.Value<decimal>(); } catch { return false; }
+            if (d < 0m || d > max / (decimal)One) return false;
+            value = (int)Math.Round(d * One, MidpointRounding.AwayFromZero);
+            return true;
+        }
+
+        /// <summary>The game's UnitSpawnType as an int: Land 0, Maritime 1, Air 2, Missile 3. Anything else is land.</summary>
+        internal static UnitClass ClassOf(int spawnType) =>
+            spawnType == 1 ? UnitClass.Sea : spawnType == 2 || spawnType == 3 ? UnitClass.Air : UnitClass.Land;
+
+        /// <summary>The game's fixed point product: (a x b) / 1000 in a long, truncated.</summary>
+        internal static int Times(int raw, int thousandths) => (int)((long)raw * thousandths / One);
+
+        /// <summary>Which value wears this unit down: its own line in the file, else its class's.</summary>
+        internal static Kind RevealedBy(Config cfg, string unitName, UnitClass cls) =>
+            unitName != null && cfg.UnitRevealedBy.TryGetValue(unitName, out var k) ? k : cfg.RevealedBy[(int)cls];
+
+        /// <summary>
+        /// The naval detection one unit gives: its own fixed value from the file, else its class's share of the
+        /// regular detection it has right now (so a veterancy or technology bonus on the regular value carries over;
+        /// a fixed value does not move with those).
+        /// </summary>
+        internal static int UnitGives(Config cfg, string unitName, UnitClass cls, int regularRaw) =>
+            unitName != null && cfg.UnitFixed.TryGetValue(unitName, out int f) ? f : Math.Max(0, Times(regularRaw, cfg.Share[(int)cls]));
+
+        internal static int DistrictGives(Config cfg, string districtName, int regularRaw) =>
+            districtName != null && cfg.DistrictFixed.TryGetValue(districtName, out int f) ? f : Math.Max(0, Times(regularRaw, cfg.DistrictShare));
+
+        /// <summary>One empire's naval detection in one territory: the game's own formula for the regular value,
+        /// (best army + best squadron + best district) x the empire's detection factor.</summary>
+        internal static int Territory(int bestArmy, int bestSquadron, int bestDistrict, int factorRaw) =>
+            Math.Max(0, Times(bestArmy + bestSquadron + bestDistrict, factorRaw));
+
+        /// <summary>
+        /// The kind of a whole army or squadron from its units: the one kind they share, or Both when they differ
+        /// (a submarine sailing with a surface ship is found by whichever detection is stronger: the group's stealth
+        /// is its weakest member's). No unit at all is Regular: the game's own value.
+        /// </summary>
+        internal static Kind Merge(Kind? soFar, Kind next) => soFar == null || soFar.Value == next ? next : Kind.Both;
+
+        /// <summary>The detection that applies to a hidden army of this kind.</summary>
+        internal static int Against(Kind kind, int regularRaw, int navalRaw) =>
+            kind == Kind.Regular ? regularRaw : kind == Kind.Naval ? navalRaw : Math.Max(regularRaw, navalRaw);
+
+        /// <summary>A detection value as the game shows one: rounded UP to a whole number (its Rounding.Ceil).</summary>
+        internal static string Shown(int raw) =>
+            (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// The pin's or tooltip's text: the game's own when there is no naval detection, else the format with
+        /// {0} = the game's text and {1} = the naval value. One pass by hand, not string.Format: the format is a
+        /// person's config text, a stray brace must not throw on the UI thread, and a game text that itself holds
+        /// "{1}" must not be filled in a second time. A format without {0} still gets the game's text in front, so
+        /// the regular value can never be configured away.
+        /// </summary>
+        internal static string PinText(string format, string gameText, int navalRaw)
+        {
+            gameText = gameText ?? "";
+            if (navalRaw <= 0) return gameText;
+            format = (format ?? "").Trim();
+            if (format.Length == 0) return gameText;
+            string naval = Shown(navalRaw);
+            bool namesGame = format.IndexOf("{0}", StringComparison.Ordinal) >= 0;
+            var sb = new System.Text.StringBuilder(format.Length + gameText.Length + naval.Length + 1);
+            if (!namesGame) sb.Append(gameText).Append(' ');
+            for (int i = 0; i < format.Length; i++)
+            {
+                char which = i + 2 < format.Length && format[i] == '{' && format[i + 2] == '}' ? format[i + 1] : '\0';
+                if (which != '0' && which != '1') { sb.Append(format[i]); continue; }
+                sb.Append(which == '0' ? gameText : naval);
+                i += 2;
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The highest hostile naval detection against one empire in one territory, from the per-empire values.
+        /// <paramref name="canDetect"/>(i) is the game's own test for "empire i's detection counts against the
+        /// observer" (not the observer itself, no protecting agreement).
+        /// </summary>
+        internal static int BestAgainst(int empires, Func<int, bool> canDetect, Func<int, int> navalOf)
+        {
+            int best = 0;
+            for (int i = 0; i < empires; i++)
+                if (canDetect(i)) best = Math.Max(best, navalOf(i));
+            return best;
+        }
+    }
+}

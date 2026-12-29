@@ -118,6 +118,8 @@ pack, texture, animation, district, sound, binding, and performance failures to 
 - **Other injection axes** — [districts](District-Visuals.md) · [pawn props](Pawn-Props.md) ·
   [projectiles](Projectiles.md) · [formations](Formations.md) · [unit size](Unit-Size.md) ·
   [the map's yield icons](Yield-Icons.md)
+- **Give ships a stealth detection of their own** — [Naval-Stealth-Detection.md](Naval-Stealth-Detection.md): one
+  settings file, no bake
 - **Ship it for others as a pack** — [**Multi-Mod.md**](Multi-Mod.md): the `haf_packs/` drop folder, how packs merge, and
   the load order (which follows your Humankind mod order).
 

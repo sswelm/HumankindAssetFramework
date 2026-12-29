@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "comment": "Copy to <Humankind>/BepInEx/config/haf_naval_stealth.json. See docs/Naval-Stealth-Detection.md. This is a starting point for the ENC mod that keeps today's numbers: every ship gives as much naval detection as it gives regular detection, the Sonar Buoy keeps its 2, and hidden ships are found by the naval value only.",
+
+  "revealedBy": {
+    "comment": "Which detection wears a hidden unit down: \"regular\", \"naval\" or \"both\" (the higher of the two). Per class, then per unit name in \"units\", for example \"NavalUnit_Era6_Common_StealthCorvettes\": \"regular\".",
+    "land": "regular",
+    "sea": "naval",
+    "air": "regular",
+    "units": {
+    }
+  },
+
+  "navalDetection": {
+    "comment": "Who gives naval detection. shareOfRegular: how much of the regular stealth detection a thing already has also counts as naval (1 = all of it, 0 = none). units / districts: a fixed naval value for one name, in place of the share, for example \"NavalUnit_Era6_Common_Destroyer\": 5.",
+    "shareOfRegular": {
+      "land": 0,
+      "sea": 1,
+      "air": 0,
+      "districts": 0
+    },
+    "units": {
+    },
+    "districts": {
+      "Extension_Base_SonarBuoy": 2
+    }
+  }
+}

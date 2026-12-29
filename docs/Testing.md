@@ -898,7 +898,7 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · naval stealth game drill (the second detection value on the game's own stealth rule, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
 | **Unity drills** (`HAF_GATE=unity`, 2026-12-21: `HAF_GATE=unity bash tools/check.sh`, the Bake Tests row *Do the Unity drills still pass?*) | the 17 `tools/*_unity_drill.sh` (the parity row's as `--self-test`), `riganim_unity_import_drill.sh`, `vehiclerig_unity_generate_drill.sh`, `camera_view_game_drill.sh` and `max_drill.sh`: 21 steps, one after another, each on a throwaway Unity project | never; the push's `drill wiring` step (and CI) fails a `tools/*drill*.sh` that no mode and no CI job names - named, not run: nothing starts this mode but a person (the row is in the Bake Tests' Everything preset), and it has no stamp | about 37 minutes, NOT in the push |
@@ -9091,3 +9091,57 @@ the lost sharing and the cost in sharpness are in the Review Backlog ("Model Fac
 picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRules.cs`) still describes whole repeats
 for every tiled run: that file is held by the Blender parity stamp, and two comment lines were not worth a parity
 run.
+
+### The naval stealth hooks against the game's own code
+
+`bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
+own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
+suite (`Tests/NavalStealthRulesTests.cs`) holds what the file means and the arithmetic; this holds what only the game
+can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile on the
+game's runtime, and that the game's own turn pass then does what the feature promises.
+
+How it is built: the game's property engine is started for real (`SimulationController.Initialize`), and a small
+world is put in it through the game's own allocator: three empires with their diplomatic relations, three
+territories, and for one empire a scout sailing with a destroyer, a sonar buoy and a patrol plane; for another a
+hunter; and four hidden armies of the first empire on the one tile: a submarine, a spy, a corvette, and a submarine
+with a spy. The game's own methods are then called: `GetUnitCollectionStealthRegenFromSpecificTerritory`,
+`GetNumberOfTurnBeforeStealthDepleted` and `...Replenished`, `GetStealthRegenFailureFlag`,
+`GetTurnBeforeExhaustingStealth` and the turn pass `NewTurnBegin_UpdateStealth`, each reaching the game's
+`GetBestStealthDetection` and its diplomacy test.
+
+**On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
+the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
+game or without a Unity editor the step is a SKIP. Two runs, 28 and 9 checks:
+
+- **the control, unhooked:** every hidden army loses the same 6 a turn (the scout's 5 and the buoy's 1), whatever
+  it is: 21 stealth is 15 after a turn, four turns left;
+- **hooked, with `haf_naval_stealth.json`** (sea found by naval, one corvette by its own line found by regular; sea
+  units give their regular value, the hunter 9, the patrol plane 2 and the buoy 2 by name): the submarine loses 7
+  (destroyer 3 + patrol 2 + buoy 2; the scout, the army's first unit, gives nothing), the spy and the corvette still 6,
+  the mixed army 7; three turns left against four; the turn pass takes 21 to 14, 15, 15 and 14 for both units of
+  the mixed army, and never below 0. In a territory where the empire has a 1.5 detection factor, a scout and a
+  destroyer, the spy would lose 7.5, the submarine 4.5 and the mixed army 7.5 (there the regular value is the
+  higher); in one with only a scout the spy would lose 5 and the submarine nothing, ever. When the agreement that shields the first empire from the third ends, the
+  third empire's hunter leads the naval value (9) while the second empire still leads the regular one. An inactive
+  buoy gives nothing. The table for the screen holds the same numbers per empire and an index outside it is 0;
+- **a game that changed is refused:** the turn pass's two reads are found for an army, then a squadron; the same
+  method with the reads expected the other way round, with one more, or with one fewer, throws by name;
+- **hooked, without a file** (a process of its own): the feature is not live, the rewritten methods give the
+  control's numbers, and nothing is published.
+
+Planted faults, 2026-12-30: thirteen in the patch (the rule returning the regular value, an inactive district
+counted, a protecting agreement ignored, a mixed army taking its first or its last unit's kind, units on air patrol
+left out, a unit's own line not read, the wrong argument passed as the army, the table ignoring diplomacy, live
+without a file, only an army's first unit giving, the detection factor left out, the first hostile empire taken for
+the best) each failed a named check here, and eight in the rules each failed a named unit test. Two of the thirteen
+passed the drill's first form: the ship that gave the naval value was always its army's first unit, and no naval
+value above 0 stood under a detection factor. The scout now sails first and the second territory has a destroyer.
+
+What is not the game's code, said: the descriptors (the drill's own: a unit's detection and stealth pool, and a
+copy of the game's formula for a territory's detection, since the game's data bundles are not loaded), the unit and
+district definitions (bare objects with a name), the one-tile world, and three stubs (an entity registering itself
+with the sandbox, the refresh callback, the invisible status a stealth change sets). What it cannot show: the two
+warning passes and the infiltration experience are rewritten and compiled but not run (they need the diplomacy and
+notification services); the Intelligence screen's hooks are applied to the real widgets' methods, but no widget is
+drawn, so the look of the second number is unseen; the check of the file's names against the game's database does
+not run (the database is not loaded).

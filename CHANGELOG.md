@@ -10,6 +10,21 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Ships can have a detection value of their own (2026-12-29; not yet seen in the game).** The game wears every
+  hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer
+  does. With `haf_naval_stealth.json` in `BepInEx/config` there is a second value, naval stealth detection. The file
+  has two halves, each at two levels: which value finds a hidden unit (`regular`, `naval` or `both`, per class -
+  land, sea, air - and per unit name), and who gives naval detection (per class a share of the regular detection a
+  unit or district already has, per name a fixed value). The Intelligence screen shows the naval value behind the
+  regular one, on a territory's pin, in its tooltip and in the selected territory's line; the look is the config
+  line `[Stealth] NavalStealthPinFormat`. Nothing is added to the game's data or to a save: the value is computed
+  when it is asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
+  detection here" for a hidden army; without the file the branch falls through to the game's own instructions, and
+  a game that changed one of the nine methods switches the whole feature off with one warning. It changes the
+  simulation: in multiplayer every player needs the same file. Not covered: the AI's planning for its hidden ships,
+  the move hint under the cursor, the breakdown lines of the stealth tooltip, and a bonus to naval detection alone.
+  The push gate runs it on the game's own stealth code (`tools/naval_stealth_game_drill.sh`). See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md).
 - **Vehicle Lab checks the 90° yaw before offering it** (2026-12-29, PR #424). The shortcut requires axis-aligned
   bounds in both poses and clears the along-Y rule without newly standing a track on end. Where a wide belt needs
   wheel spacing to pass, the shortcut uses that spacing only with individual wheel parts and no extra rotor

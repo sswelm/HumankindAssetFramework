@@ -1,0 +1,782 @@
+// NavalStealthPatch.cs — a second detection value, "naval stealth detection", that wears hidden ships down (2026-12-29).
+//
+// The game has ONE detection value per empire and territory, and every hidden army or squadron in a territory loses
+// that many stealth points a turn to the highest hostile one (StealthAncillary, decompiled 2026-12-29). A submarine is
+// found by a spy catcher exactly as fast as by a destroyer. haf_naval_stealth.json in BepInEx/config adds a second
+// value; the rules and the file's format are in NavalStealthRules.cs, this file is the glue. Without the file every
+// hook here is inert and the game's own code runs.
+//
+// NOTHING is added to the game's data or to a save: the naval value is not a simulation property. It is computed when
+// it is asked for, from what the simulation holds at that moment (who stands in the territory, the regular detection
+// each has, the file). Adding a property was tried first and works (the engine finds properties by name in tables a
+// plugin can extend), but a data asset that NAMES a property the engine does not know stops the game's descriptor
+// compile with an exception, so the mod's data could never have used it without this plugin installed.
+//
+//   1. THE RULE (simulation thread). Eleven places in the game read "the best hostile detection in this territory" for
+//      one hidden army or squadron: the turn's stealth loss, the under-detection test, the turns-left counts, the
+//      two warnings, infiltration experience. Each read is `best.DetectionForTerritory.Value`; the transpiler puts a
+//      branch in front of it. While the feature is not live the branch falls through to the game's own two
+//      instructions. When it is live the value comes from RawAgainst(best, the army): the regular value, the naval
+//      value, or the higher of the two, by the army's units.
+//   2. THE TABLE (simulation thread, at most twice a second and at every turn start). Every empire's naval detection
+//      in every territory, and the best hostile one against every empire, in one int array that is replaced whole.
+//   3. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
+//      naval value from that table behind the game's own text. Display only.
+//
+// All-or-none: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
+// expected reads switches the whole feature off with one warning. A game that renames a member never gets half a rule.
+//
+// Not covered, said: the AI still plans its ships' retreats by the regular value; the hint under the cursor when a
+// hidden army is given a move ("will be discovered in N turns") and the breakdown lines inside the stealth tooltip
+// still quote the regular value (the totals beside them are right); a battle's own tile detection (DetectionRange)
+// is another mechanic and is untouched.
+
+using System;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using BepInEx;
+using HarmonyLib;
+using R = HumankindAssetFramework.NavalStealthRules;
+
+namespace HumankindAssetFramework
+{
+    internal static class NavalStealth
+    {
+        /// <summary>
+        /// Read by the rewritten game methods themselves, at every detection read: false = the game's own two
+        /// instructions run and nothing of this file is called. True only after the file was read, at least one
+        /// unit can be worn down by the naval value, and EVERY target method was rewritten.
+        /// </summary>
+        public static volatile bool Live;
+        /// <summary>What the rewritten methods call in front of each read (a call, so no member of this class is looked up by name).</summary>
+        public static bool IsLive() => Live;
+
+        static volatile R.Config config;      // read once per process, replaced whole, never mutated
+        static volatile Bind bind;            // resolved on the main thread before anything is patched; read-only afterwards
+        static volatile bool wanted;          // the file asks for the feature; Live follows once every method is rewritten
+        static int rewritten, targets, reads;
+
+        sealed class Facts { public string Name = ""; public R.UnitClass Class; public R.Kind RevealedBy; }
+        sealed class ByReference : IEqualityComparer<object>
+        {
+            public static readonly ByReference Instance = new ByReference();
+            bool IEqualityComparer<object>.Equals(object a, object b) => ReferenceEquals(a, b);
+            int IEqualityComparer<object>.GetHashCode(object o) => RuntimeHelpers.GetHashCode(o);
+        }
+        // Keyed by the definition OBJECT, by reference: a definition is a Unity object, and its Equals and name are
+        // main-thread calls this simulation-thread code must never make.
+        [ProcessLived("unit definition -> its name, class and line of the file; a data reload leaves the old definitions' entries behind, a few hundred small records")]
+        static readonly ConcurrentDictionary<object, Facts> unitFacts = new ConcurrentDictionary<object, Facts>(ByReference.Instance);
+        [ProcessLived("district definition -> its name; as unitFacts")]
+        static readonly ConcurrentDictionary<object, string> districtNames = new ConcurrentDictionary<object, string>(ByReference.Instance);
+
+        // [0] = empires, [1] = territories, then own[t * E + e], then against[t * E + e]. Replaced whole by the
+        // simulation thread, read by the main thread; a new session zeroes the old one (no empires = no values).
+        [SessionScoped]
+        static volatile int[] table;
+        static readonly Stopwatch clock = Stopwatch.StartNew();
+        static long publishedAt = -1;         // simulation thread only
+        static volatile bool censusDone;
+        internal const int PublishEveryMs = 500;
+
+        // ---- the game's members, resolved once on the main thread; a missing one throws with its name ----
+        internal sealed class Bind
+        {
+            public readonly Type UnitCollection, MajorEmpire;
+            public readonly FieldInfo Detection;            // MajorEmpireTerritory.DetectionForTerritory: what the rewritten reads load
+            public readonly MethodInfo PropertyValue;       // Property.get_Value
+            public readonly MethodInfo FromRaw;             // FixedPoint.FixedPointFromRawValue(int)
+            public readonly MethodBase[] Targets;
+            public readonly Func<object, int> Regular, Factor, UnitDetection, DistrictDetection, EmpireIndex;
+            public readonly Func<object, object> Units, EmpireReference, EmpireEntity, UnitDefinition, UnitSpawnType, UnitName,
+                                                 Armies, Squadrons, Districts, TerritoryReference, TerritoryEntity, PerEmpire,
+                                                 DistrictDefinition, DistrictStatus, DistrictName, Relations, Abilities;
+            public readonly List UnitList, ArmyList, DistrictList, PerEmpireList;
+            public readonly Func<object, int, object> Embassy;
+            public readonly ulong Protect;
+            public readonly FieldInfo Ancillary, AllTerritories, MajorEmpires;
+            public readonly MethodInfo GetDatabase;
+            public readonly Type Constructible, UnitDefinitionType, DistrictDefinitionType;
+
+            /// <summary>Count and item of one closed ReferenceCollection type.</summary>
+            public sealed class List
+            {
+                public readonly Func<object, int> Count;
+                public readonly Func<object, int, object> Item;
+                public List(Type t)
+                {
+                    Count = ReadNumber(t, "Count");
+                    Item = IntCall(t.GetMethod("get_Item", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(int) }, null)
+                                   ?? throw new InvalidOperationException($"{t.Name} has no indexer"));
+                }
+            }
+
+            public Bind()
+            {
+                Type met = Need(GameBinding.MajorEmpireTerritory, "MajorEmpireTerritory"), property = Need(GameBinding.SimulationProperty, "Property"),
+                     fixedPoint = Need(GameBinding.FixedPoint, "FixedPoint"), unit = Need(GameBinding.SimUnit, "Unit"),
+                     district = Need(GameBinding.SimDistrict, "District"), territory = Need(GameBinding.SimTerritory, "Territory"),
+                     empire = Need(GameBinding.SimEmpire, "Empire"), relation = Need(GameBinding.DiplomaticRelation, "DiplomaticRelation"),
+                     ambassy = Need(GameBinding.DiplomaticAmbassy, "DiplomaticAmbassy"), ability = Need(GameBinding.DiplomaticAbility, "DiplomaticAbility"),
+                     sandbox = Need(GameBinding.Sandbox, "Sandbox"), ancillary = Need(GameBinding.StealthAncillary, "StealthAncillary"),
+                     agents = Need(GameBinding.AgentAncillary, "AgentAncillary");
+                UnitCollection = Need(GameBinding.SimUnitCollection, "UnitCollection");
+                MajorEmpire = Need(GameBinding.MajorEmpire, "MajorEmpire");
+                UnitDefinitionType = Need(GameBinding.SimulationUnitDefinition, "UnitDefinition");
+                DistrictDefinitionType = Need(GameBinding.SimulationDistrictDefinition, "DistrictDefinition");
+                Constructible = Need(GameBinding.ConstructibleDefinition, "ConstructibleDefinition");
+
+                Detection = NavalField(met, "DetectionForTerritory");
+                if (Detection.FieldType != property) throw new InvalidOperationException("MajorEmpireTerritory.DetectionForTerritory is no longer a simulation Property");
+                PropertyValue = AccessTools.PropertyGetter(property, "Value") ?? throw new InvalidOperationException("Property.Value not found");
+                FromRaw = AccessTools.Method(fixedPoint, "FixedPointFromRawValue", new[] { typeof(int) }) ?? throw new InvalidOperationException("FixedPoint.FixedPointFromRawValue(int) not found");
+                if (PropertyValue.ReturnType != fixedPoint || FromRaw.ReturnType != fixedPoint || !FromRaw.IsStatic)
+                    throw new InvalidOperationException("Property.Value or FixedPoint.FixedPointFromRawValue no longer gives a FixedPoint");
+
+                Regular = ReadNumber(met, "DetectionForTerritory.FixedPointRawValue");
+                Factor = ReadNumber(met, "DetectionFactorBonus.FixedPointRawValue");
+                Armies = ReadValue(met, "ArmiesOnTerritory");
+                Squadrons = ReadValue(met, "SquadronsOnTerritory");
+                Districts = ReadValue(met, "DistrictsOnTerritory");
+                TerritoryReference = ReadValue(met, "Territory");
+                TerritoryEntity = ReadValue(Need(GameBinding.SimTerritoryReference, "Reference<Territory>"), "Entity");
+                PerEmpire = ReadValue(territory, "MajorEmpireTerritoryPerEmpireIndex");
+                Units = ReadValue(UnitCollection, "Units");
+                EmpireReference = ReadValue(UnitCollection, "Empire");
+                EmpireEntity = ReadValue(Need(GameBinding.SimEmpireReference, "Reference<Empire>"), "Entity");
+                EmpireIndex = ReadNumber(empire, "Index");
+                UnitDefinition = ReadValue(unit, "UnitDefinition");
+                UnitDetection = ReadNumber(unit, "StealthDetection.FixedPointRawValue");
+                UnitSpawnType = ReadValue(UnitDefinitionType, "SpawnType");
+                UnitName = ReadValue(UnitDefinitionType, "Name");
+                DistrictDefinition = ReadValue(district, "DistrictDefinition");
+                DistrictStatus = ReadValue(district, "DistrictStatus");
+                DistrictDetection = ReadNumber(district, "StealthDetection.FixedPointRawValue");
+                DistrictName = ReadValue(DistrictDefinitionType, "Name");
+                Relations = ReadValue(MajorEmpire, "DiplomaticRelationByOtherEmpireIndex");
+                Abilities = ReadValue(ambassy, "CurrentAbilities");
+                Embassy = IntCall(AccessTools.Method(relation, "GetEmpireEmbassy", new[] { typeof(int) }) ?? throw new InvalidOperationException("DiplomaticRelation.GetEmpireEmbassy(int) not found"));
+                Protect = Convert.ToUInt64(NavalField(ability, "ProtectAgainstDetection").GetValue(null));
+                if (Protect == 0) throw new InvalidOperationException("DiplomaticAbility.ProtectAgainstDetection is no longer a flag");
+
+                UnitList = new List(Need(GameBinding.SimUnitList, "ReferenceCollection<Unit>"));
+                ArmyList = new List(Need(GameBinding.SimArmyList, "ReferenceCollection<Army>"));
+                DistrictList = new List(Need(GameBinding.SimDistrictList, "ReferenceCollection<District>"));
+                PerEmpireList = new List(Need(GameBinding.SimEmpireTerritoryList, "ReferenceCollection<MajorEmpireTerritory>"));
+                if (NavalField(met, "SquadronsOnTerritory").FieldType != GameBinding.SimUnitList)
+                    throw new InvalidOperationException("MajorEmpireTerritory.SquadronsOnTerritory no longer lists units");
+
+                Ancillary = NavalField(sandbox, "StealthAncillary");
+                MajorEmpires = NavalField(sandbox, "MajorEmpires");
+                AllTerritories = NavalField(ancillary, "majorEmpireTerritories");
+                GetDatabase = GameBinding.Databases == null ? null : AccessTools.Method(GameBinding.Databases, "GetDatabase", new[] { typeof(Type) });
+
+                Type army = Need(GameBinding.SimArmy, "Army"), squadron = Need(GameBinding.SimSquadron, "Squadron");
+                Targets = new MethodBase[]
+                {
+                    NavalMethod(ancillary, "GetUnitCollectionStealthRegenFromSpecificTerritory"),
+                    NavalMethod(ancillary, "GetNumberOfTurnBeforeStealthDepleted"),
+                    NavalMethod(ancillary, "GetNumberOfTurnBeforeStealthReplenished"),
+                    NavalMethod(ancillary, "GetStealthRegenFailureFlag"),
+                    NavalMethod(ancillary, "GetTurnBeforeExhaustingStealth"),
+                    NavalMethod(ancillary, "NewTurnBegin_UpdateStealth"),
+                    NavalMethod(ancillary, "NewTurnBegin_SendNotificationForStealthActivity"),
+                    NavalMethod(ancillary, "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon"),
+                    NavalMethod(agents, "GiveInfiltrationExperienceGainFor"),
+                };
+                // The hidden army each read belongs to, by declared type and in the method's own order. A method
+                // that takes the army as a parameter has one read; the three turn passes walk armies, then squadrons.
+                Subjects = new[]
+                {
+                    new[] { UnitCollection }, new[] { UnitCollection }, new[] { UnitCollection }, new[] { UnitCollection }, new[] { UnitCollection },
+                    new[] { army, squadron }, new[] { army }, new[] { army, squadron }, new[] { army },
+                };
+            }
+            public readonly Type[][] Subjects;
+
+            static Type Need(Type t, string name) => t ?? throw new InvalidOperationException("the game type " + name + " was not found");
+            // names of their own: the binding gate follows a helper by NAME
+            static FieldInfo NavalField(Type t, string name) =>
+                AccessTools.Field(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name} not found");
+            static MethodInfo NavalMethod(Type t, string name) =>
+                AccessTools.Method(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name}() not found");
+
+            /// <summary>
+            /// A compiled reader for a member path ("Field" or "StructField.Leaf"). A member that is missing, or a
+            /// reader that cannot be built, throws by name now, on the main thread: the feature then stays off and
+            /// the game's own rule runs, and nothing is ever read as null on the simulation thread.
+            /// </summary>
+            static Func<object, int> ReadNumber(Type t, string path) =>
+                FastMember.Getter<int>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read as a number");
+            static Func<object, object> ReadValue(Type t, string path) =>
+                FastMember.Getter<object>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read");
+
+            /// <summary>instance.Method(int) as a delegate: emitted, or MethodInfo.Invoke where emitting is not possible.</summary>
+            static Func<object, int, object> IntCall(MethodInfo m)
+            {
+                try
+                {
+                    var dm = new DynamicMethod("haf_call_" + m.Name, typeof(object), new[] { typeof(object), typeof(int) }, typeof(NavalStealth).Module, true);
+                    var il = dm.GetILGenerator();
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Castclass, m.DeclaringType);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Callvirt, m);
+                    if (m.ReturnType.IsValueType) il.Emit(OpCodes.Box, m.ReturnType);
+                    il.Emit(OpCodes.Ret);
+                    return (Func<object, int, object>)dm.CreateDelegate(typeof(Func<object, int, object>));
+                }
+                catch { return (o, i) => m.Invoke(o, new object[] { i }); }
+            }
+        }
+
+        // ---- start-up, main thread ----
+
+        /// <summary>
+        /// Binds the game, checks every target method and reads the file. False = nothing may be patched (said in
+        /// the log). Called once, before the first hook of this file is applied.
+        /// </summary>
+        internal static bool Prepare()
+        {
+            if (bind != null) return true;
+            Bind b;
+            try
+            {
+                b = new Bind();
+                for (int i = 0; i < b.Targets.Length; i++)
+                    FindSites(PatchProcessor.GetOriginalInstructions(b.Targets[i]), b.Targets[i], b, b.Subjects[i]);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning($"[NavalStealth] NOT hooked, naval stealth detection is off and the game's own stealth rule runs: {ex.Message}");
+                return false;
+            }
+            targets = b.Targets.Length;
+            bind = b;
+            LoadConfig();
+            return true;
+        }
+
+        static void LoadConfig()
+        {
+            try
+            {
+                if (Plugin.NavalStealthOn != null && !Plugin.NavalStealthOn.Value) return;
+                var path = Path.Combine(Paths.ConfigPath, R.FileName);
+                if (!File.Exists(path)) return;
+                var notes = new List<string>();
+                var cfg = R.Parse(File.ReadAllText(path), out string problem, notes);
+                if (cfg == null) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} is not used: {problem}"); return; }
+                foreach (var n in notes) Plugin.Log.LogWarning($"[NavalStealth] {R.FileName}: {n}");
+                if (!cfg.AnyNavalTarget)
+                {
+                    Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: every unit is revealed by the regular detection, so the game's own rule runs.");
+                    return;
+                }
+                config = cfg;
+                wanted = true;
+                Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: revealed by - land {Word(cfg.RevealedBy[0])}, sea {Word(cfg.RevealedBy[1])}, air {Word(cfg.RevealedBy[2])}" +
+                                   $", {cfg.UnitRevealedBy.Count} unit line(s); naval detection given - {cfg.UnitFixed.Count} unit and {cfg.DistrictFixed.Count} district value(s), " +
+                                   $"the rest a share of the regular detection. Changes the simulation: in multiplayer every player needs the same file.");
+            }
+            catch (Exception ex) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} could not be read: " + ex); }
+        }
+        static string Word(R.Kind k) => k == R.Kind.Regular ? "regular" : k == R.Kind.Naval ? "naval" : "both";
+
+        internal static MethodBase[] Targets => bind?.Targets ?? new MethodBase[0];
+        internal static bool Bound => bind != null;
+        internal static Bind BoundForTests => bind;
+
+        // ---- the transpiler ----
+
+        internal struct Site { public int Index; public CodeInstruction Subject; }
+
+        /// <summary>
+        /// The detection reads of one method and, for each, the instruction that loads the hidden army it is read
+        /// for. Throws when the method does not have exactly the reads expected: a changed game is refused whole.
+        /// </summary>
+        internal static List<Site> FindSites(List<CodeInstruction> code, MethodBase original, Bind b, Type[] expected)
+        {
+            var sites = new List<Site>();
+            var parameters = original.GetParameters();
+            int subjectArg = -1, subjectArgs = 0;
+            for (int p = 0; p < parameters.Length; p++)
+                if (b.UnitCollection.IsAssignableFrom(parameters[p].ParameterType)) { subjectArg = p + (original.IsStatic ? 0 : 1); subjectArgs++; }
+            var locals = original.GetMethodBody()?.LocalVariables;
+            for (int i = 0; i + 2 < code.Count; i++)
+            {
+                if (code[i].opcode != OpCodes.Ldflda || !Equals(code[i].operand, b.Detection) || !code[i + 1].Calls(b.PropertyValue)) continue;
+                if (code[i].blocks.Count != 0 || code[i + 1].blocks.Count != 0 || code[i + 1].labels.Count != 0)
+                    throw new InvalidOperationException($"{original.Name}: a detection read sits on an exception block or is jumped into");
+                Type want = sites.Count < expected.Length ? expected[sites.Count] : null;
+                CodeInstruction subject = null;
+                Type found = null;
+                if (subjectArgs == 1)
+                {
+                    if (subjectArg > 3) throw new InvalidOperationException($"{original.Name}: the army is argument {subjectArg}");
+                    subject = new CodeInstruction(subjectArg == 0 ? OpCodes.Ldarg_0 : subjectArg == 1 ? OpCodes.Ldarg_1 : subjectArg == 2 ? OpCodes.Ldarg_2 : OpCodes.Ldarg_3);
+                    found = b.UnitCollection;
+                }
+                else
+                {
+                    // a turn pass: the army this read is for is the last army or squadron local the method loaded
+                    for (int k = i - 1; k >= 0 && subject == null; k--)
+                    {
+                        Type t = LocalTypeOf(code[k], locals);
+                        if (t == null || !b.UnitCollection.IsAssignableFrom(t)) continue;
+                        subject = new CodeInstruction(code[k].opcode, code[k].operand);
+                        found = t;
+                    }
+                }
+                if (subject == null || want == null || found != want)
+                    throw new InvalidOperationException($"{original.Name}: detection read {sites.Count + 1} is for {(found == null ? "no army" : "the type " + found.Name)}, expected {(want == null ? "no further read" : "the type " + want.Name)}");
+                sites.Add(new Site { Index = i, Subject = subject });
+            }
+            if (sites.Count != expected.Length)
+                throw new InvalidOperationException($"{original.Name}: {sites.Count} detection read(s), expected {expected.Length}");
+            return sites;
+        }
+
+        static Type LocalTypeOf(CodeInstruction c, IList<LocalVariableInfo> locals)
+        {
+            int index;
+            if (c.opcode == OpCodes.Ldloc_0) index = 0;
+            else if (c.opcode == OpCodes.Ldloc_1) index = 1;
+            else if (c.opcode == OpCodes.Ldloc_2) index = 2;
+            else if (c.opcode == OpCodes.Ldloc_3) index = 3;
+            else if (c.opcode == OpCodes.Ldloc_S || c.opcode == OpCodes.Ldloc)
+            {
+                if (c.operand is LocalVariableInfo info)   // a LocalBuilder is one
+                {
+                    if (info.LocalType != null) return info.LocalType;
+                    index = info.LocalIndex;
+                }
+                else try { index = Convert.ToInt32(c.operand); } catch { return null; }
+            }
+            else return null;
+            return locals != null && index >= 0 && index < locals.Count ? locals[index].LocalType : null;
+        }
+
+        /// <summary>
+        /// Each read `best.DetectionForTerritory.Value` becomes
+        ///     if (!IsLive()) [the game's own two instructions] else FixedPointFromRawValue(RawAgainst(best, army))
+        /// with `best` left on the stack for whichever side runs.
+        /// </summary>
+        internal static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
+        {
+            var b = bind ?? throw new InvalidOperationException("naval stealth detection is not bound");
+            int which = Array.IndexOf(b.Targets, original);
+            if (which < 0) throw new InvalidOperationException(original.Name + " is not a naval stealth target");
+            var code = instructions.ToList();
+            var sites = FindSites(code, original, b, b.Subjects[which]);
+            var live = ((Func<bool>)IsLive).Method;
+            var against = ((Func<object, object, int>)RawAgainst).Method;
+            for (int s = sites.Count - 1; s >= 0; s--)
+            {
+                int i = sites[s].Index;
+                Label vanilla = generator.DefineLabel(), done = generator.DefineLabel();
+                var first = new CodeInstruction(OpCodes.Call, live);
+                first.labels.AddRange(code[i].labels);
+                code[i].labels.Clear();
+                code[i].labels.Add(vanilla);
+                code[i + 2].labels.Add(done);
+                code.InsertRange(i, new[]
+                {
+                    first,
+                    new CodeInstruction(OpCodes.Brfalse, vanilla),
+                    sites[s].Subject,
+                    new CodeInstruction(OpCodes.Call, against),
+                    new CodeInstruction(OpCodes.Call, b.FromRaw),
+                    new CodeInstruction(OpCodes.Br, done),
+                });
+            }
+            System.Threading.Interlocked.Add(ref reads, sites.Count);
+            if (System.Threading.Interlocked.Increment(ref rewritten) == targets)
+            {
+                Plugin.Log.LogInfo($"[NavalStealth] hooked {reads} detection reads in {targets} methods of the stealth rule (inert without {R.FileName})");
+                if (wanted) Live = true;
+            }
+            return code;
+        }
+
+        // ---- the rule, simulation thread ----
+
+        /// <summary>
+        /// The detection that wears this hidden army or squadron down in the territory of <paramref name="best"/>,
+        /// as the game's raw fixed point. Called from the rewritten game methods, only while Live.
+        /// <paramref name="best"/> is the hostile empire's record the game picked by the REGULAR value; the naval
+        /// value is found over the same hostile empires, which may be led by another one.
+        /// </summary>
+        public static int RawAgainst(object best, object collection)
+        {
+            var b = bind;
+            int regular = b.Regular(best);
+            try
+            {
+                var cfg = config;
+                if (cfg == null || collection == null) return regular;
+                var kind = KindOf(b, cfg, collection);
+                if (kind == R.Kind.Regular) return regular;
+                object observer = b.EmpireEntity(b.EmpireReference(collection));
+                if (observer == null || !b.MajorEmpire.IsInstanceOfType(observer)) return regular;
+                object territory = b.TerritoryEntity(b.TerritoryReference(best));
+                if (territory == null) return regular;
+                return R.Against(kind, regular, BestAgainst(b, cfg, observer, territory));
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogOnceWarning("navalstealth:rule:" + ex.GetType().Name, "[NavalStealth] the naval rule failed - the regular detection is used for this read (first occurrence): " + ex);
+                return regular;
+            }
+        }
+
+        static Facts FactsOf(Bind b, R.Config cfg, object definition)
+        {
+            if (definition == null) return null;
+            if (unitFacts.TryGetValue(definition, out var known)) return known;
+            var f = new Facts { Name = b.UnitName(definition)?.ToString() ?? "" };
+            f.Class = R.ClassOf(Convert.ToInt32(b.UnitSpawnType(definition)));
+            f.RevealedBy = R.RevealedBy(cfg, f.Name, f.Class);
+            return unitFacts.GetOrAdd(definition, f);
+        }
+
+        /// <summary>The kind of a whole army or squadron: the one its units share, or Both when they differ.</summary>
+        static R.Kind KindOf(Bind b, R.Config cfg, object collection)
+        {
+            object units = b.Units(collection);
+            int n = units == null ? 0 : b.UnitList.Count(units);
+            R.Kind? kind = null;
+            for (int i = 0; i < n; i++)
+            {
+                object unit = b.UnitList.Item(units, i);
+                var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
+                if (f == null) continue;
+                kind = R.Merge(kind, f.RevealedBy);
+                if (kind == R.Kind.Both) break;
+            }
+            return kind ?? R.Kind.Regular;
+        }
+
+        static int UnitGives(Bind b, R.Config cfg, object unit)
+        {
+            var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
+            return f == null ? 0 : R.UnitGives(cfg, f.Name, f.Class, b.UnitDetection(unit));
+        }
+
+        /// <summary>One empire's naval detection in one territory, from who stands there right now.</summary>
+        static int NavalOf(Bind b, R.Config cfg, object empireTerritory)
+        {
+            if (empireTerritory == null) return 0;
+            int army = 0, squadron = 0, district = 0;
+            object armies = b.Armies(empireTerritory);
+            for (int i = 0, n = armies == null ? 0 : b.ArmyList.Count(armies); i < n; i++)
+            {
+                object a = b.ArmyList.Item(armies, i);
+                object units = a == null ? null : b.Units(a);
+                for (int u = 0, m = units == null ? 0 : b.UnitList.Count(units); u < m; u++)
+                    army = Math.Max(army, UnitGives(b, cfg, b.UnitList.Item(units, u)));
+            }
+            object squadrons = b.Squadrons(empireTerritory);   // the units on patrol over the territory
+            for (int i = 0, n = squadrons == null ? 0 : b.UnitList.Count(squadrons); i < n; i++)
+                squadron = Math.Max(squadron, UnitGives(b, cfg, b.UnitList.Item(squadrons, i)));
+            object districts = b.Districts(empireTerritory);
+            for (int i = 0, n = districts == null ? 0 : b.DistrictList.Count(districts); i < n; i++)
+            {
+                object d = b.DistrictList.Item(districts, i);
+                // the game counts a district's detection only while its status is None (not inactive, not damaged)
+                if (d == null || Convert.ToInt32(b.DistrictStatus(d)) != 0) continue;
+                object definition = b.DistrictDefinition(d);
+                string name = definition == null ? null : districtNames.GetOrAdd(definition, x => b.DistrictName(x)?.ToString() ?? "");
+                district = Math.Max(district, R.DistrictGives(cfg, name, b.DistrictDetection(d)));
+            }
+            return army + squadron + district == 0 ? 0 : R.Territory(army, squadron, district, b.Factor(empireTerritory));
+        }
+
+        /// <summary>The game's own test in GetBestStealthDetection: empire i's detection counts against the observer.</summary>
+        static bool CanDetect(Bind b, object observer, int observerIndex, int i)
+        {
+            if (i == observerIndex) return false;
+            var relations = b.Relations(observer) as object[];
+            if (relations == null || i >= relations.Length || relations[i] == null) return false;
+            object embassy = b.Embassy(relations[i], observerIndex);
+            return embassy != null && (Convert.ToUInt64(b.Abilities(embassy)) & b.Protect) == 0;
+        }
+
+        static int BestAgainst(Bind b, R.Config cfg, object observer, object territory)
+        {
+            object perEmpire = b.PerEmpire(territory);
+            int empires = perEmpire == null ? 0 : b.PerEmpireList.Count(perEmpire);
+            int observerIndex = b.EmpireIndex(observer);
+            return R.BestAgainst(empires, i => CanDetect(b, observer, observerIndex, i), i => NavalOf(b, cfg, b.PerEmpireList.Item(perEmpire, i)));
+        }
+
+        // ---- the table, simulation thread ----
+
+        /// <summary>
+        /// Every empire's naval detection in every territory and the best hostile one against every empire, for the
+        /// main thread. At most every PublishEveryMs unless <paramref name="force"/> (a turn start).
+        /// </summary>
+        internal static void Publish(bool force)
+        {
+            if (!Live) return;
+            long now = clock.ElapsedMilliseconds;
+            if (!force && publishedAt >= 0 && now - publishedAt < PublishEveryMs) return;
+            publishedAt = now;
+            try
+            {
+                var b = bind; var cfg = config;
+                object ancillary = b.Ancillary.GetValue(null);
+                var majors = b.MajorEmpires.GetValue(null) as object[];
+                var all = ancillary == null ? null : b.AllTerritories.GetValue(ancillary) as object[];
+                int e = majors?.Length ?? 0;
+                if (all == null || e == 0 || all.Length % e != 0) return;
+                int t = all.Length / e;
+                var data = new int[2 + 2 * t * e];
+                data[0] = e; data[1] = t;
+                var can = new bool[e * e];   // [observer * e + detector], once: the diplomacy does not change inside one publish
+                for (int o = 0; o < e; o++)
+                    for (int i = 0; i < e; i++)
+                        can[o * e + i] = majors[o] != null && CanDetect(b, majors[o], o, i);
+                for (int ti = 0; ti < t; ti++)
+                {
+                    int own = 2 + ti * e, against = own + t * e;
+                    bool any = false;
+                    for (int i = 0; i < e; i++) any |= (data[own + i] = NavalOf(b, cfg, all[ti * e + i])) != 0;
+                    if (!any) continue;
+                    for (int o = 0; o < e; o++)
+                    {
+                        int best = 0;
+                        for (int i = 0; i < e; i++)
+                            if (can[o * e + i] && data[own + i] > best) best = data[own + i];
+                        data[against + o] = best;
+                    }
+                }
+                table = data;
+                if (!censusDone) { censusDone = true; Census(b, cfg); }
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogOnceWarning("navalstealth:table:" + ex.GetType().Name, "[NavalStealth] the naval values for the Intelligence screen could not be computed (first occurrence): " + ex);
+            }
+        }
+
+        /// <summary>Names in the file that are no unit or district of this game: said once, they have no effect.</summary>
+        static void Census(Bind b, R.Config cfg)
+        {
+            try
+            {
+                if (!(b.GetDatabase?.Invoke(null, new object[] { b.Constructible }) is IEnumerable database)) return;
+                var units = new HashSet<string>(StringComparer.Ordinal);
+                var districts = new HashSet<string>(StringComparer.Ordinal);
+                foreach (object definition in database)
+                {
+                    if (definition == null) continue;
+                    if (b.UnitDefinitionType.IsInstanceOfType(definition)) units.Add(b.UnitName(definition)?.ToString() ?? "");
+                    else if (b.DistrictDefinitionType.IsInstanceOfType(definition)) districts.Add(b.DistrictName(definition)?.ToString() ?? "");
+                }
+                if (units.Count == 0) return;   // the database is not the one expected: say nothing rather than call every name wrong
+                var unknownUnits = cfg.UnitRevealedBy.Keys.Concat(cfg.UnitFixed.Keys).Where(n => !units.Contains(n)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                var unknownDistricts = cfg.DistrictFixed.Keys.Where(n => !districts.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+                if (unknownUnits.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownUnits.Length} unit name(s) in {R.FileName} are not units of this game (no effect): {string.Join(", ", unknownUnits)}");
+                if (unknownDistricts.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownDistricts.Length} district name(s) in {R.FileName} are not districts of this game (no effect): {string.Join(", ", unknownDistricts)}");
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning("[NavalStealth] the names in " + R.FileName + " could not be checked against the game: " + ex.Message); }
+        }
+
+        // ---- the table's readers, any thread ----
+
+        static int Cell(int territory, int empire, bool against)
+        {
+            var d = table;
+            if (d == null || d.Length < 2) return 0;
+            int e = d[0], t = d[1];
+            if (e <= 0 || t <= 0 || empire < 0 || empire >= e || territory < 0 || territory >= t || d.Length < 2 + 2 * t * e) return 0;
+            return d[2 + (against ? t * e : 0) + territory * e + empire];
+        }
+        /// <summary>This empire's own naval detection in the territory, raw. 0 = none, or not known yet.</summary>
+        internal static int Own(int territory, int empire) => Cell(territory, empire, false);
+        /// <summary>The best hostile naval detection against this empire in the territory, raw.</summary>
+        internal static int Against(int territory, int empire) => Cell(territory, empire, true);
+
+        // ---- test seams ----
+        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); districtNames.Clear(); table = null; publishedAt = -1; }
+    }
+
+    [HarmonyPatch] internal static class Hk_NavalStealthRule
+    {
+        static bool Prepare() => NavalStealth.Prepare();
+        static IEnumerable<MethodBase> TargetMethods() => NavalStealth.Targets;
+
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
+        {
+            return NavalStealth.Rewrite(instructions, original, generator);
+        }
+    }
+
+    [HarmonyPatch] internal static class Hk_NavalStealthTable
+    {
+        static MethodBase turn, sync;
+        // false = this class patches nothing (Harmony asks before it looks for targets, and again per target)
+        static bool Prepare()
+        {
+            if (!NavalStealth.Bound) return false;
+            if (turn != null && sync != null) return true;
+            turn = AccessTools.Method(GameBinding.StealthAncillary, "NewTurnBegin_UpdateStealth");
+            // the snapshot's own (data, frame) overload: its base class has others of the name
+            sync = GameBinding.StealthCursorSnapshot != null && GameBinding.StealthCursorData != null
+                 ? AccessTools.Method(GameBinding.StealthCursorSnapshot, "Synchronize", new[] { GameBinding.StealthCursorData, typeof(int) }) : null;
+            if (turn != null && sync != null) return true;
+            Plugin.Log.LogWarning("[NavalStealth] NOT found: StealthCursorSnapshot.Synchronize - the Intelligence screen shows no naval values (the rule itself is not affected)");
+            return false;
+        }
+        static IEnumerable<MethodBase> TargetMethods() => new[] { turn, sync };
+        // both run on the simulation thread; a turn start always publishes, the screen's own refresh at most twice a second
+        static void Postfix(MethodBase __originalMethod) => NavalStealth.Publish(force: ReferenceEquals(__originalMethod, turn));
+    }
+
+    // The Intelligence screen: three widgets show a territory's detection, and each gets the naval value behind the
+    // game's own text. Presentation only, MAIN thread. The game writes each label afresh on every refresh, so the
+    // value is appended once per refresh and never piles up.
+    internal static class NavalStealthScreen
+    {
+        sealed class UiBind
+        {
+            public readonly FieldInfo Snapshot, PinLabel, PinTerritory, HostileLabel, MyLabel, RequestTerritory, RequestEmpire, SelectedLabel, Local, AgainstPlayer, Selected;
+            public readonly PropertyInfo Data, Text;
+            public UiBind()
+            {
+                Snapshot = ScreenField(GameBinding.InteropSnapshots, "StealthCursorSnapshot");
+                Data = ScreenProperty(GameBinding.StealthCursorSnapshot, "PresentationData");
+                Local = ScreenField(GameBinding.StealthCursorData, "LocalEmpireIndex");
+                AgainstPlayer = ScreenField(GameBinding.StealthCursorData, "ShowDetectionAgainstPlayer");
+                Selected = ScreenField(GameBinding.StealthCursorData, "SelectedTerritoryIndex");
+                PinLabel = ScreenField(GameBinding.StealthPinCore, "toggleLabel");
+                PinTerritory = ScreenField(GameBinding.StealthPinCore, "territoryIndex");
+                Text = ScreenProperty(GameBinding.StealthPinLabel, "Text");
+                HostileLabel = ScreenField(GameBinding.StealthDetailsBrick, "hostileDetectionValueLabel");
+                MyLabel = ScreenField(GameBinding.StealthDetailsBrick, "myDetectionValueValueLabel");
+                RequestTerritory = ScreenField(GameBinding.StealthDetailsRequest, "TerritoryIndex");
+                RequestEmpire = ScreenField(GameBinding.StealthDetailsRequest, "MajorEmpireIndex");
+                SelectedLabel = ScreenField(GameBinding.StealthSelectedTerritory, "territoryStealthDetectionLabel");
+                if (Text.PropertyType != typeof(string) || !Text.DeclaringType.IsAssignableFrom(HostileLabel.FieldType)
+                    || !Text.DeclaringType.IsAssignableFrom(MyLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(SelectedLabel.FieldType))
+                    throw new InvalidOperationException("a detection label of the Intelligence screen is no longer a text label");
+            }
+            static FieldInfo ScreenField(Type t, string name) =>
+                (t == null ? null : AccessTools.Field(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
+            static PropertyInfo ScreenProperty(Type t, string name) =>
+                (t == null ? null : AccessTools.Property(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
+        }
+
+        [MainThread("the Intelligence screen's refresh")] [ProcessLived("the screen's members, resolved once")]
+        static UiBind ui;
+
+        /// <summary>Main thread, at hook time. False = the screen shows no naval values (said once).</summary>
+        internal static bool Prepare()
+        {
+            if (ui != null) return true;
+            if (!NavalStealth.Bound) return false;
+            try { ui = new UiBind(); return true; }
+            catch (Exception ex)
+            {
+                if (Plugin.Once("navalstealth:screen"))
+                    Plugin.Log.LogWarning("[NavalStealth] the Intelligence screen shows no naval values - the rule itself is not affected: " + ex.Message);
+                return false;
+            }
+        }
+
+        static string Format => Plugin.NavalStealthPinFormat != null ? Plugin.NavalStealthPinFormat.Value : R.DefaultPinFormat;
+
+        static void Append(object label, int navalRaw)
+        {
+            if (label == null || navalRaw <= 0) return;
+            string text = ui.Text.GetValue(label, null) as string;
+            string with = R.PinText(Format, text, navalRaw);
+            if (!string.Equals(text, with, StringComparison.Ordinal)) ui.Text.SetValue(label, with, null);
+        }
+
+        /// <summary>The round pin of one territory: hostile detection or your own, whichever the screen's switch shows.</summary>
+        internal static void AfterPin(object pin)
+        {
+            object data = ui.Data.GetValue(ui.Snapshot.GetValue(null), null);
+            if (data == null) return;
+            int territory = (int)ui.PinTerritory.GetValue(pin), local = (int)ui.Local.GetValue(data);
+            bool against = (bool)ui.AgainstPlayer.GetValue(data);
+            Append(ui.PinLabel.GetValue(pin), against ? NavalStealth.Against(territory, local) : NavalStealth.Own(territory, local));
+        }
+
+        /// <summary>The pin's tooltip: both values, for the territory and the empire the game asked about.</summary>
+        internal static void AfterDetails(object brick, object request)
+        {
+            if (request == null) return;
+            int territory = (int)ui.RequestTerritory.GetValue(request), local = (int)ui.RequestEmpire.GetValue(request);
+            Append(ui.HostileLabel.GetValue(brick), NavalStealth.Against(territory, local));
+            Append(ui.MyLabel.GetValue(brick), NavalStealth.Own(territory, local));
+        }
+
+        /// <summary>The selected territory's line in the forces list: your own detection there.</summary>
+        internal static void AfterSelected(object panel, object data)
+        {
+            if (data == null) return;
+            Append(ui.SelectedLabel.GetValue(panel), NavalStealth.Own((int)ui.Selected.GetValue(data), (int)ui.Local.GetValue(data)));
+        }
+    }
+
+    [HarmonyPatch] internal static class Hk_NavalStealthPin
+    {
+        static MethodBase pin;
+        static bool Prepare()
+        {
+            if (!NavalStealthScreen.Prepare()) return false;
+            if (pin != null) return true;
+            pin = AccessTools.Method(GameBinding.StealthPinCore, "RefreshToggle");
+            if (pin == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: TerritoryStealthDetectionPin_Core.RefreshToggle - the Intelligence screen's pins show no naval values (the rule itself is not affected)");
+            return pin != null;
+        }
+        static MethodBase TargetMethod() => pin;
+
+        // Runs for every visible pin on every refresh of the Intelligence screen: while the feature is not live it returns at once.
+        static void Postfix(object __instance)
+        {
+            if (!NavalStealth.Live) return;
+            try { NavalStealthScreen.AfterPin(__instance); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:pin:" + ex.GetType().Name, "[NavalStealth] showing the naval value on a pin failed - the game's own text stands (first occurrence): " + ex); }
+        }
+    }
+
+    [HarmonyPatch] internal static class Hk_NavalStealthLabels
+    {
+        static MethodBase details, selected;
+        static bool Prepare()
+        {
+            if (!NavalStealthScreen.Prepare()) return false;
+            if (details != null && selected != null) return true;
+            // the widgets' OWN methods: the tooltip's base class declares the same name for its other request types
+            details = AccessTools.DeclaredMethod(GameBinding.StealthDetailsBrick, "BindRequestedData", new[] { GameBinding.StealthDetailsRequest });
+            selected = AccessTools.DeclaredMethod(GameBinding.StealthSelectedTerritory, "RefreshSelectedTerritory");
+            if (details != null && selected != null) return true;
+            Plugin.Log.LogWarning("[NavalStealth] NOT found: the refresh of the detection tooltip or of the selected territory's line - they show no naval values (the rule itself is not affected)");
+            return false;
+        }
+        static IEnumerable<MethodBase> TargetMethods() => new[] { details, selected };
+
+        // __0 is the tooltip's request, or the screen's data: a class instance either way
+        static void Postfix(MethodBase __originalMethod, object __instance, object __0)
+        {
+            if (!NavalStealth.Live) return;
+            try
+            {
+                if (ReferenceEquals(__originalMethod, details)) NavalStealthScreen.AfterDetails(__instance, __0);
+                else NavalStealthScreen.AfterSelected(__instance, __0);
+            }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval value failed - the game's own text stands (first occurrence): " + ex); }
+        }
+    }
+}

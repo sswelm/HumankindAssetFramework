@@ -159,6 +159,8 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool>   TechRequireAllOn;     // TECHNOLOGIES: haf_tech_requires_all.json (Tech Requires All window) — listed technologies unlock only when ALL their prerequisites are completed
         internal static ConfigEntry<string> TechRequireAllMark;    // TECHNOLOGIES: the tech screen's mark in front of a listed technology's title (display only)
         internal static ConfigEntry<string> TechRequireAllTooltip; // TECHNOLOGIES: the line added to a listed technology's tooltip when it has two prerequisites, {0} and {1} (display only)
+        internal static ConfigEntry<bool>   NavalStealthOn;       // STEALTH: haf_naval_stealth.json - a second detection value that wears hidden ships down (Patches/NavalStealthPatch.cs)
+        internal static ConfigEntry<string> NavalStealthPinFormat; // STEALTH: how the Intelligence screen shows the naval value behind the game's own, {0} and {1} (display only)
         internal static ConfigEntry<bool>   YieldIconsOn;         // YIELD ICONS: haf_yield_icons.json (the F8 window's Yield icons dialog) - restyle the map's tile yield icons
         internal static ConfigEntry<string> TechRequireAllTooltipMany; // TECHNOLOGIES: the same line for three or more prerequisites, {0} = all but the last, {1} = the last (display only)
         internal static ConfigEntry<bool>   TechLinkElbows;       // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow (vanilla: a straight line from centre to centre); display only
@@ -239,6 +241,10 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechLinkUnbind),       // TECHNOLOGIES: an unbound link's kept extent goes with its path (2026-12-12)
                 typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
+                typeof(Hk_NavalStealthRule),     // STEALTH: a hidden army loses stealth to the regular detection, the naval one or the higher of both, by its units (haf_naval_stealth.json); inert without the file (2026-12-29)
+                typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval detection per territory, computed on the simulation thread for the Intelligence screen (2026-12-29)
+                typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval value behind the regular one; display only, main thread (2026-12-29)
+                typeof(Hk_NavalStealthLabels),   // STEALTH: the same in the pin's tooltip and in the selected territory's line; display only, main thread (2026-12-29)
         };
 
         private void Awake()
@@ -538,6 +544,20 @@ namespace HumankindAssetFramework
                                   "both of the card's images then turn over in their own place. Display " +
                                   "only: nothing is saved, and multiplayer is not affected. Inert when the file is absent or empty. false = the " +
                                   "file is not read and every image is where the game has it.");
+
+            // --- A second detection value for ships (Patches/NavalStealthPatch.cs). File-driven and inert without
+            //     haf_naval_stealth.json, so it defaults ON like TechRequireAll. ---
+            NavalStealthOn = Config.Bind("Stealth", "NavalStealthDetection", true,
+                "File-driven second detection value: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
+                "down by the regular stealth detection, by the naval one or by the higher of both (per class: land, sea, air; and per unit), " +
+                "and who gives naval detection (a share of the regular detection per class, a fixed value per unit or district). The " +
+                "Intelligence screen shows the naval value behind the regular one. Changes the simulation: in multiplayer every player " +
+                "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
+                "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
+            NavalStealthPinFormat = Config.Bind("Stealth", "NavalStealthPinFormat", NavalStealthRules.DefaultPinFormat,
+                "How the Intelligence screen shows a territory's naval detection: {0} is the game's own text (the regular value), {1} the " +
+                "naval value. Plain text or the game's own text markup: an inline symbol such as [DetectionRange] or [StealthDetection], a " +
+                "colour as <c=6EC6FF>..</c>. Shown only where the naval value is above 0. Empty = the naval value is not shown. Display only.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +

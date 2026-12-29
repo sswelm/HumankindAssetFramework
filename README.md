@@ -212,6 +212,13 @@ history and shipped examples.
   The turning was seen in the game 2026-12-28 (then switched on by hand). The tile yield icons turn with the map,
   so they stay upright on the screen (built 2026-12-29, not yet seen in the game; `TurnYieldIconsWithMap = false`
   leaves them facing north). See [Camera-Rotation.md](docs/Camera-Rotation.md).
+- **Ships get a detection value of their own** — the game finds every hidden army with one stealth detection value,
+  so a spy catcher finds a submarine as fast as a destroyer does. With `haf_naval_stealth.json` there is a second
+  value, naval stealth detection: the file says which units each value finds (per class: land, sea, air; and per
+  unit) and who gives the naval one (a share of the regular detection per class, a fixed value per unit or district),
+  and the Intelligence screen shows it behind the regular value. Changes the simulation, so every player in a
+  multiplayer game needs the same file; inert without the file; nothing is saved. Run on the game's own stealth code
+  by the push gate, not yet seen in the game. See [Naval-Stealth-Detection.md](docs/Naval-Stealth-Detection.md).
 
 > **Polishing:** moving **caterpillar tracks** (treadize) run in-game, with a remaining idle micro-twitch to smooth out;
 > the **death / battle-start war-cry** creature voices are built and awaiting in-game verification. See [CHANGELOG.md](CHANGELOG.md).
