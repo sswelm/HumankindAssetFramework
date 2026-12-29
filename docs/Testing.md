@@ -8789,7 +8789,12 @@ repeats, no window). On `80711fea` the drill passes (`4 materials in 3 cell(s) (
 with the repeats left out of the call it fails by name: `FAIL static cells: ...` with `4 materials in 2 cell(s)
 (mat0_Wall = mat1_Wall2 = mat2_Tower)`.
 
-**What is not covered.** Nothing was seen in the Model Factory window or in game. The old-against-new bake is one
+**Seen in the editor.** On 2026-12-29 the user re-baked `MechanizedInfantry` in their own project with the fix (the
+branch at `0485489c`) and looked at the Model Factory's preview: "the wheels look right now". The Console printed
+`tiled material 'mat0_Tracks': UVs span 1 x 1.8 tiles -> its cell holds that range of the picture (U one tile,
+V -0.545 .. 1.303): every part reads the picture where it was painted`.
+
+**What is not covered.** Nothing was seen in game. The old-against-new bake is one
 model, with 1.85 tiles on one axis; it and the Unity rows ran in a throwaway project with stand-ins for the game's SDK
 types, not in the editor project's own Bake Tests, and the old-against-new bake was made at `a3fcf2e3`, before the
 two reviews' commits, and not repeated after them. No capped material, no material with one axis on its range and the other

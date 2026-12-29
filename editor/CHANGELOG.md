@@ -25,8 +25,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   the picture's own range"): the mesh is the same to the bit; of the 23,926 vertices on the wheels' part of the
   picture 100.0 % show the source picture's colour within 0.10 (before: 84.9 %), and of the 2,425 on the track strip
   97.5 % (before: 87.3 %; the 60 that miss lie on the cell's border, at the end of the band's run). The share is a
-  weak measure (the old bake, wrong on screen, scores 84.9 %): the drawings of the two bakes show the difference. Not
-  seen in the Model Factory window or in game yet.
+  weak measure (the old bake, wrong on screen, scores 84.9 %): the drawings of the two bakes show the difference. Seen
+  by the user in the Model Factory's preview after a re-bake on 2026-12-29 ("the wheels look right now"); not seen in
+  game yet.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the
