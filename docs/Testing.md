@@ -8693,8 +8693,12 @@ picture twice and every coordinate was spread over the band's run, so a wheel ma
 2 x (0.5 + 0.546) / 1.849 = 1.13, that is 0.13: every wheel drew pieces of other wheels' pictures ("the dark circles ...
 get clustered, while in the Vehicle Lab it looks fine"). Now the cell holds the window of the wrapped picture that the
 run covers (`editor/AtlasTileRules.cs`: `Window` decides, `SourcePixel` is the pixel a cell pixel shows), and the same
-linear map lands every coordinate on the texel it was painted on. A run with more started tiles than the picture has
-48 px strips keeps the capped whole repeats.
+linear map lands every coordinate on the texel it was painted on. A run of more tiles than the picture has 48 px
+strips keeps the capped whole repeats (where the run starts has no say: a tile of the run must keep 48 of the
+picture's pixels). Every tiled cell changes with this, also one whose run started on a tile edge and was a whole
+number of tiles: a cell pixel shows the source pixel under its centre (row 2y + 1 of a two-tile run, where it showed
+row 2y). No golden was found that holds a Factory atlas's pixels: the Bake Tests' goldens are the Workshop's, the
+Lab's and the rig routes' files (looked for by name in `editor/`, not by reading every golden).
 
 **How the cause was found.** From the user's own bake, before any code was read for a fix: the Console line
 `tiled material 'mat0_Tracks': UVs span 1 x 1.8 tiles -> 1 x 2 repeat(s) baked into its cell`, the rigged file's
@@ -8706,7 +8710,8 @@ picture twice in its cell, the wheels' islands lying across the two copies.
 Factory's `BuildAnimated` on a snapshot of the registry entry and of the rigged file, in a throwaway Unity project with
 stand-ins for the game's SDK types; old = master `89969116`). Both bakes: 38,999 vertices, 29,100 triangles, atlas
 2048 x 2048 DXT1. Positions, texture coordinates and triangles are the same to the bit: the change is in the cell's
-picture alone. Per vertex in the `Tracks` cell (26,351), the coordinate it was mapped on follows from the linear map
+picture alone. (The bake's own line prints the run as `V -0.545 .. 1.303`; read from the rigged file it is -0.5456 to
+1.3033. The 0.001 was not looked into; the figures below use the file's.) Per vertex in the `Tracks` cell (26,351), the coordinate it was mapped on follows from the linear map
 and the file's own V range; for 96.7 % that coordinate is one of the rigged file's own within 0.004 (the other 3.3 %
 were not looked into). The colour the shipped atlas shows there, against the source picture at that
 coordinate (picture scaled to the cell's 864 px; largest channel difference, of 1):

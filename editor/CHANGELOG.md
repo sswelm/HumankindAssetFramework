@@ -15,9 +15,12 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   holds that range of the picture (U one tile, V -0.545 .. 1.303)`. A run too long for its picture (more tiles than
   the picture has 48-pixel strips: long deck grain on a small texture) keeps whole repeats, as before. Static and
   animated bakes, districts and props. **Bake the model again** to get it; a model without a tiled material bakes as
-  before. Measured on that half-track, old code against new in a throwaway Unity project: the mesh is the same to
-  the bit, and of the 23,926 vertices on the wheels' part of the picture all show the source picture's colour within
-  0.10 (before: 84.9 %). Not seen in the Model Factory window or in game yet.
+  before, and every model with one gets a new picture in that cell on its next bake, also where the old one sat
+  right (a cell pixel now shows the source pixel under its centre). Measured on that half-track, old code against
+  new in a throwaway Unity project (a one-off drill outside the repository; Testing.md, "A tiled cell holds the
+  picture's own range"): the mesh is the same to the bit, and of the 23,926 vertices on the wheels' part of the
+  picture 100.0 % show the source picture's colour within 0.10 (before: 84.9 %). Not seen in the Model Factory window
+  or in game yet.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the

@@ -13,9 +13,11 @@
 //
 // THE RULE. While the picture has the pixels for it, the cell holds the WINDOW of the wrapped picture that the run
 // covers: cell row y shows the picture at start + (y + 0.5) / pixels x run. The linear map then lands every
-// coordinate on the texel it was authored on, whatever shares the picture. A run too long for the picture (each
-// repeat would get fewer than `minRepeatPx` of its pixels: 105 tiles of deck grain on a 769 px picture) keeps the
-// capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can do.
+// coordinate on the texel it was authored on, whatever shares the picture. A run too long for the picture (a tile
+// of it would get fewer than `minRepeatPx` of the picture's pixels: 105 tiles of deck grain on a 769 px picture) keeps
+// the capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can
+// do. (The half-track's figures are from its rigged file and a one-off bake drill: Testing.md, "A tiled cell holds the
+// picture's own range".)
 //
 // No Unity in this file: the tests run it.
 
@@ -24,13 +26,14 @@ using System.Globalization;
 
 public static class AtlasTileRules
 {
-    /// <summary>Does a tiled axis keep its picture exactly (its cell holds the window the run covers)? When every
-    /// started tile of the run still gets `minRepeatPx` of the picture's own pixels.</summary>
+    /// <summary>Does a tiled axis keep its picture exactly (its cell holds the window the run covers)? When the run is
+    /// no longer than the picture has strips of `minRepeatPx` pixels (BakerRules.TileRepeats' cap): a tile of the run
+    /// then keeps at least that many of the picture's pixels. Where the run starts has no say.</summary>
     public static bool Window(bool tiled, double span, int texPixels, int minRepeatPx)
     {
         if (!tiled || double.IsNaN(span) || double.IsInfinity(span) || span <= 0) return false;
         int cap = Math.Max(1, texPixels / Math.Max(1, minRepeatPx));
-        return Math.Ceiling(span) <= cap;
+        return span <= cap;
     }
 
     /// <summary>The picture's pixel that a cell pixel shows along one axis. With a window: the pixel under the cell
@@ -43,7 +46,7 @@ public static class AtlasTileRules
         double at = start + (cellPixel + 0.5) / pixels * span;
         double inTile = at - Math.Floor(at);
         int pixel = (int)(inTile * pixels);
-        return pixel < 0 ? 0 : pixel >= pixels ? pixels - 1 : pixel;
+        return pixel < 0 ? 0 : pixel >= pixels ? pixels - 1 : pixel;   // a guard: no input of the tests reaches either side
     }
 
     /// <summary>What two materials of one picture must have in common to share a cell that holds a window: the same
@@ -54,5 +57,5 @@ public static class AtlasTileRules
         return (windowU ? Bits(startU) + "+" + Bits(spanU) : "-") + "/" + (windowV ? Bits(startV) + "+" + Bits(spanV) : "-");
     }
 
-    static string Bits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0).ToString("x8", CultureInfo.InvariantCulture);
+    static string Bits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value == 0f ? 0f : value), 0).ToString("x8", CultureInfo.InvariantCulture);   // -0 is 0
 }

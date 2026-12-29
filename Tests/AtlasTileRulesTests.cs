@@ -6,12 +6,15 @@ public class AtlasTileRulesTests
     const int MinRepeatPx = 48;
 
     [Fact]
-    public void A_tiled_axis_keeps_its_picture_while_every_started_tile_has_the_pixels()
+    public void A_tiled_axis_keeps_its_picture_while_a_tile_of_the_run_has_the_pixels()
     {
         Assert.True(AtlasTileRules.Window(true, 1.849, 2048, MinRepeatPx));    // the half-track's Tracks picture
-        Assert.True(AtlasTileRules.Window(true, 13.2, 769, MinRepeatPx));      // 14 started tiles, 16 fit
-        Assert.True(AtlasTileRules.Window(true, 15.2, 769, MinRepeatPx));      // 16 started tiles, 16 fit
-        Assert.False(AtlasTileRules.Window(true, 16.1, 769, MinRepeatPx));     // 17 started tiles
+        Assert.True(AtlasTileRules.Window(true, 13.2, 769, MinRepeatPx));      // 769 px hold 16 strips of 48
+        Assert.True(AtlasTileRules.Window(true, 15.2, 769, MinRepeatPx));
+        Assert.True(AtlasTileRules.Window(true, 16.0, 769, MinRepeatPx));      // 16 tiles on 16 strips: the last that fits
+        Assert.False(AtlasTileRules.Window(true, 16.1, 769, MinRepeatPx));
+        Assert.True(AtlasTileRules.Window(true, 1.849, 100, MinRepeatPx));     // 2 strips: a tile keeps 54 px
+        Assert.False(AtlasTileRules.Window(true, 2.1, 100, MinRepeatPx));
         Assert.False(AtlasTileRules.Window(true, 104.7, 769, MinRepeatPx));    // deck grain: capped repeats, as before
         Assert.False(AtlasTileRules.Window(true, 1036.0, 8, MinRepeatPx));     // a swatch never holds two tiles
         Assert.False(AtlasTileRules.Window(false, 1.849, 4096, MinRepeatPx));  // not tiled: the fold stays
@@ -30,7 +33,8 @@ public class AtlasTileRulesTests
         Assert.Equal(0, AtlasTileRules.SourcePixel(7, 0, true, 0, 1, 1));
     }
 
-    // The linear map of UniversalBaker.TileSpan.Cell: where a coordinate lands in its cell, as a pixel.
+    // The linear map of UniversalBaker.TileSpan.Cell, restated in doubles (the baker's own is float and needs Unity):
+    // where a coordinate lands in its cell, as a pixel. Only the Bake Tests' row runs the two real halves together.
     static int CellPixel(double v, double start, double span, int pixels) =>
         Math.Min(pixels - 1, (int)((v - start) / span * pixels));
 
@@ -46,14 +50,28 @@ public class AtlasTileRulesTests
     [InlineData(0.4, 1.51, 96)]
     public void With_a_window_every_coordinate_of_the_run_reads_the_texel_it_was_painted_on(double start, double span, int pixels)
     {
-        // one cell pixel covers `span` picture pixels and shows the one under its centre
-        int tolerance = (int)Math.Ceiling(span / 2) + 1;
+        // one cell pixel covers `span` picture pixels and shows the one under its centre: at most half of them off
+        int tolerance = (int)Math.Ceiling(span / 2);
         for (int k = 0; k <= 2000; k++)
         {
             double v = start + span * k / 2000.0;
             int shown = AtlasTileRules.SourcePixel(CellPixel(v, start, span, pixels), pixels, true, start, span, 99);
             Assert.InRange(shown, 0, pixels - 1);
             Assert.True(Apart(shown, Wrapped(v, pixels), pixels) <= tolerance, $"v {v}: the cell shows picture pixel {shown}, painted at {Wrapped(v, pixels)}");
+        }
+    }
+
+    [Fact]
+    public void A_cell_pixel_shows_the_picture_under_its_centre()
+    {
+        // runs whose arithmetic is exact in binary, so the pixel is known to the unit
+        for (int y = 0; y < 64; y++)
+        {
+            Assert.Equal((4 * y + 2) % 64, AtlasTileRules.SourcePixel(y, 64, true, 0.0, 4.0, 1));     // four tiles: every fourth row, the one under the centre
+            Assert.Equal((4 * y + 2) % 64, AtlasTileRules.SourcePixel(y, 64, true, -3.0, 4.0, 1));    // a whole-tile start changes nothing
+            Assert.Equal(y, AtlasTileRules.SourcePixel(y, 64, true, 0.0, 1.0, 1));                    // one tile from the origin: the picture as it is
+            Assert.Equal((y + 48) % 64, AtlasTileRules.SourcePixel(y, 64, true, -0.25, 1.0, 1));      // a quarter tile before the picture
+            Assert.Equal((2 * y + 17) % 64, AtlasTileRules.SourcePixel(y, 64, true, 0.25, 2.0, 1));   // two tiles from a quarter in
         }
     }
 
@@ -78,6 +96,11 @@ public class AtlasTileRulesTests
         Assert.NotEqual(key, AtlasTileRules.WindowKey(false, 0f, 1f, true, -0.3030001f, 1.849f));
         Assert.NotEqual(key, AtlasTileRules.WindowKey(false, 0f, 1f, true, -0.303f, 1.8490001f));
         Assert.NotEqual(key, AtlasTileRules.WindowKey(true, -0.303f, 1.849f, false, 0f, 1f));   // the other axis
+        string keyU = AtlasTileRules.WindowKey(true, -0.303f, 1.849f, false, 0f, 1f);
+        Assert.Equal(keyU, AtlasTileRules.WindowKey(true, -0.303f, 1.849f, false, 9f, 9f));
+        Assert.NotEqual(keyU, AtlasTileRules.WindowKey(true, -0.3030001f, 1.849f, false, 0f, 1f));
+        Assert.NotEqual(keyU, AtlasTileRules.WindowKey(true, -0.303f, 1.8490001f, false, 0f, 1f));
+        Assert.Equal(AtlasTileRules.WindowKey(true, 0f, 2f, true, 0f, 2f), AtlasTileRules.WindowKey(true, -0f, 2f, true, -0f, 2f));   // -0 is 0
         Assert.NotEqual(AtlasTileRules.WindowKey(true, 0f, 2f, false, 0f, 0f), AtlasTileRules.WindowKey(true, 0f, 2f, true, 0f, 2f));
     }
 

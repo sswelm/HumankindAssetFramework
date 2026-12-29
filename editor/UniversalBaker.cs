@@ -3014,19 +3014,29 @@ public static partial class UniversalBaker
             t.SetPixels32(dst); t.Apply();
             UnityEngine.Object.DestroyImmediate(a); albs[i] = t;
             string label = labels != null && i < labels.Length ? labels[i] : "material " + i;
-            bool exact = (ts.WindowU || !ts.TiledU) && (ts.WindowV || !ts.TiledV);   // no axis left on capped repeats
-            log.Add(exact
-                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds that range of the picture (U {3}, V {4}): every part reads the picture where it was painted, {5:0.#}x coarser",
-                    label, ts.SpanU, ts.SpanV, TileRange(ts.TiledU, ts.U0, ts.U1), TileRange(ts.TiledV, ts.V0, ts.V1), Mathf.Max(ts.TiledU ? ts.SpanU : 1f, ts.TiledV ? ts.SpanV : 1f))
-                : string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
-                    label, ts.SpanU, ts.SpanV, ts.RU, ts.RV, Mathf.Max(ts.SpanU / ts.RU, ts.SpanV / ts.RV))
-                  + (ts.WindowU ? " - along U the cell holds the picture's own range instead" : ts.WindowV ? " - along V the cell holds the picture's own range instead" : ""));
+            // three lines, one meaning per figure: every tiled axis keeps its picture; none does (the line as it always
+            // was: "coarser" there is the grain's scale, run / repeats); or one of each, said axis by axis
+            bool cappedU = ts.TiledU && !ts.WindowU, cappedV = ts.TiledV && !ts.WindowV;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (!cappedU && !cappedV)
+                log.Add(string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds that range of the picture (U {3}, V {4}): every part reads the picture where it was painted",
+                    label, ts.SpanU, ts.SpanV, TileRange(ts.TiledU, ts.U0, ts.U1), TileRange(ts.TiledV, ts.V0, ts.V1)));
+            else if (!ts.WindowU && !ts.WindowV)
+                log.Add(string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
+                    label, ts.SpanU, ts.SpanV, ts.RU, ts.RV, Mathf.Max(ts.SpanU / ts.RU, ts.SpanV / ts.RV)));
+            else
+                log.Add(string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds along U {3}, along V {4}",
+                    label, ts.SpanU, ts.SpanV, TileAxis(ts.TiledU, ts.WindowU, ts.U0, ts.U1, ts.RU), TileAxis(ts.TiledV, ts.WindowV, ts.V0, ts.V1, ts.RV)));
         }
         return log;
     }
 
     static string TileRange(bool tiled, float from, float to) =>
         tiled ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.###} .. {1:0.###}", from, to) : "one tile";
+    static string TileAxis(bool tiled, bool window, float from, float to, int repeats) =>
+        !tiled ? "one tile"
+        : window ? "the picture's own range " + TileRange(true, from, to)
+        : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} repeat(s) for a run of {1:0.#} tiles (grain continuous, {2:0.#}x coarser; a part that uses the picture once is drawn shifted)", repeats, to - from, (to - from) / repeats);
 
     // The submesh -> atlas-cell match by material name (raw exact, simplified exact, simplified substring, index):
     // one ladder for the measuring pass and the remap pass of the animated path.

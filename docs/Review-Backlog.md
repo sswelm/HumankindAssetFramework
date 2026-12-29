@@ -2458,10 +2458,12 @@ Found while fixing a battering ram whose two axle parts shared one wheel bone (t
 A tiled material's atlas cell holds the range of the picture that its run covers since 2026-12-29 (`AtlasTileRules`,
 the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own range"). Left as it was:
 
-- **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more started tiles
-  than the picture has 48 px strips). Every coordinate is still spread over the run there, so a part that uses the same
-  picture once is drawn shifted and squeezed, as the half-track's wheels were. Not counted: how many registry models
-  have a capped tiled material that also carries parts inside one tile.
+- **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more tiles than
+  the picture has 48 px strips). Every coordinate is still spread over the run there, so a part that uses the same
+  picture once is drawn shifted and squeezed, as the half-track's wheels were. A picture under 96 px cannot hold two
+  tiles: it is left as it is, spread over the run the same way, and the Console prints no `tiled material` line for it
+  (`PreTileAlbedos` leaves before the line). Not counted: how many registry models have a capped tiled material that
+  also carries parts inside one tile.
 - **Normal and roughness maps of a tiled material do not follow the colour picture** (static bake,
   `BuildSurfaceAtlases` puts each map into the cell once, whole, while the colour picture in that cell is a range or
   repeats). It was so before this change. No registry model was checked for it.
@@ -2472,9 +2474,12 @@ the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own rang
 - **The cell's picture is point-sampled** from the source, one source pixel per cell pixel, as the whole repeats were:
   a 1.85-tile range drops almost every second row before the packer scales the cell. A box filter along the tiled axis
   would keep more. Not measured against the old picture.
-- **The Unity row** (`a part reads its own place in a picture that another part repeats`, Bake Tests, Features) is a
-  static bake. The animated bake shares `PreTileAlbedos` and `TileSpan.Cell` and has no row of its own; the
-  half-track's animated bake was compared by hand, old code against new (a one-off outside the repository).
+- **The Unity rows** (`a part reads its own place in a picture that another part repeats`, along V and along U; Bake
+  Tests, Features) are static bakes, and every place they read is the middle of a colour band: they tell a shift of
+  more than an eighth of the picture, not a texel. The unit tests hold the texel, on a restatement of the bake's
+  linear map in doubles (`TileSpan.Cell` itself is float and needs Unity). The animated bake shares `PreTileAlbedos`
+  and `TileSpan.Cell` and has no row of its own; the half-track's animated bake was compared by hand, old code against
+  new (a one-off outside the repository).
 
 ## Model Factory — the atlas fold, face by face: left open (2026-12-19)
 
