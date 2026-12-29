@@ -59,12 +59,14 @@ namespace HumankindAssetFramework
         // ---------------- SAVE (simulation thread) ----------------
         /// <summary>The view this save keeps, or null: the setting is off, the game has no session, or its last
         /// sampled view is from before a change of the setting.</summary>
-        internal Capture CaptureFor(object key)
+        internal Capture CaptureFor(object key, bool keepHeading = true)
         {
             lock (viewLock)
             {
                 if (!enabled() || !sessions.TryGetValue(key, out var session)) return null;
-                return session.Live != null && session.LiveGeneration == generation ? new Capture(session.Live, generation) : null;
+                if (session.Live == null || session.LiveGeneration != generation) return null;
+                // A rotation toggle can arrive between samples. Keep the point and zoom from the last sample.
+                return new Capture(keepHeading ? session.Live : session.Live.Straight(), generation);
             }
         }
 

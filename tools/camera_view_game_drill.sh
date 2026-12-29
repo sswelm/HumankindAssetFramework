@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Map view persistence (Patches/CameraPersistPatch.cs) on the installed game's own startup, camera and save descriptor code,
 # with a real Camera, in a temporary Unity editor project: without the hooks the game opens on the capital; with them
-# save, quit and load brings the camera back. What is not the game's is listed at the top of
+# save, quit and load brings the camera back. Also free map rotation (Patches/CameraFreeRotate.cs) on the game's own
+# mover: the control, a full circle, face north, switching off while turned, and a save's heading brought back by a load. What is not the game's is listed at the top of
 # tools/camera-view-drill/CameraViewGameDrill.cs. The game is not started and its folders are only read. Not in the push
 # gate (a Unity boot, about half a minute).
 #
@@ -11,9 +12,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-/c/Program Files/Unity 2021.3.1f1/Editor/Data}"
 EDITOR="${UNITY_EDITOR:-$UNITY/../Unity.exe}"
-EXPECT=48   # the drill's checks: a run that stops early, or a check that goes missing, is not a PASS
-[ -f "$MANAGED/Assembly-CSharp.dll" ] || { echo "SKIP — no game assemblies in $MANAGED; map view persistence was NOT drilled"; exit 3; }
-[ -f "$EDITOR" ] || { echo 'SKIP — Unity missing; map view persistence was NOT drilled'; exit 3; }
+EXPECT=81   # the drill's checks: a run that stops early, or a check that goes missing, is not a PASS
+[ -f "$MANAGED/Assembly-CSharp.dll" ] || { echo "SKIP — no game assemblies in $MANAGED; map view persistence and free map rotation were NOT drilled"; exit 3; }
+[ -f "$EDITOR" ] || { echo 'SKIP — Unity missing; map view persistence and free map rotation were NOT drilled'; exit 3; }
 TASK_TEMP_ROOT="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || exit 2
 TMPD="$(mktemp -d "$TASK_TEMP_ROOT/haf-camera-view.XXXXXXXXXX")" || exit 2
 cleanup() {
