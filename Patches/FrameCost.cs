@@ -76,9 +76,15 @@ namespace HumankindAssetFramework
                          // Free map rotation (2026-12-28, CameraFreeRotate.Tick): a bool test while it is off; while it
                          // is on, a key test per frame and a few member reads every 15th frame.
                          CameraFreeRotate = 48,
-                         // The yield icons turned with the map (2026-12-29, CameraIconTurn.Tick): two bool tests until the
-                         // map is first turned, then a few member reads a frame. Its render-loop hooks are not in here.
-                         CameraIconTurn = 49;
+                         // The yield icons turned with the map (2026-12-29, CameraIconTurn.Tick): until the map is first
+                         // turned in a session, one read of the map camera's heading a frame and a member read every
+                         // 15th; from then on the layers' render outputs and command buffers every frame.
+                         CameraIconTurn = 49,
+                         // Its render-loop hooks, from a session's first turn on (before it they return on one bool
+                         // test and are not counted): the search of every fetched pass for the icon layers' command
+                         // buffers, the materials read and the five values written when it is found, and the matrix
+                         // worked out again for the game's plain bind. Several calls a frame, not inside Update(total).
+                         CameraIconPass = 50;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -95,6 +101,7 @@ namespace HumankindAssetFramework
             "CameraPersist",
             "CameraFreeRotate",
             "CameraIconTurn",
+            "CameraIconPass",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];
@@ -139,7 +146,10 @@ namespace HumankindAssetFramework
             double updateUs = tk[UpdateTotal] * usPerTick / frameCount;
             double poseVanUs = tk[PoseHook] * usPerTick / frameCount;
             double poseOurUs = tk[PoseOurs] * usPerTick / frameCount;
-            double totalUs = updateUs + poseVanUs + poseOurUs;
+            // The icon turn's render-loop hooks run outside Update, like the pose hooks: counted into the total, and
+            // stated below when they ran (a session whose map was turned).
+            double iconPassUs = tk[CameraIconPass] * usPerTick / frameCount;
+            double totalUs = updateUs + poseVanUs + poseOurUs + iconPassUs;
             double vanAdds = cl[PoseHook] / (double)frameCount, ourAdds = cl[PoseOurs] / (double)frameCount;
             double vanNs = cl[PoseHook] > 0 ? tk[PoseHook] * usPerTick * 1000.0 / cl[PoseHook] : 0;
             // The per-add mean for OUR pawns excludes the stray sweep (2026-09-14): PoseSweep is nested inside PoseOurs
@@ -148,6 +158,8 @@ namespace HumankindAssetFramework
             double sweepTicks = Math.Min(tk[PoseSweep], tk[PoseOurs]);
             double ourNs = cl[PoseOurs] > 0 ? (tk[PoseOurs] - sweepTicks) * usPerTick * 1000.0 / cl[PoseOurs] : 0;
             var summary = Inv($"HAF {totalUs:0} µs/frame ({100.0 * totalUs / frameUs:0.0}% @ {fps:0} fps) | Update {updateUs:0} µs | pose vanilla {poseVanUs:0} µs = {vanAdds:0} adds × {vanNs:0} ns | pose ours {poseOurUs:0} µs = {ourAdds:0} adds × {ourNs:0} ns");
+            if (cl[CameraIconPass] > 0)
+                summary += Inv($" | icon turn hooks {iconPassUs:0.#} µs = {cl[CameraIconPass] / (double)frameCount:0} calls × {tk[CameraIconPass] * usPerTick * 1000.0 / cl[CameraIconPass]:0} ns");
             if (cl[PoseSweep] > 0)
             {
                 double swUs = tk[PoseSweep] * usPerTick / frameCount;

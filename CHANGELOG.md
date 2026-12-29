@@ -925,8 +925,16 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   `tools/yield_shader_build.sh`, 44 in all): both passes draw what icons with turned directions would draw. Three
   hooks in the game's render loop supply the matrix the icon pass will see; they run only in the game. A material
   once written keeps HAF's values, so nothing is written before the first turn and the game's own values are written,
-  to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off
-  ([Camera-Rotation](docs/Camera-Rotation.md#the-yield-icons)).
+  to the bit, whenever the map faces north. `[Factory] TurnYieldIconsWithMap = false` switches it off, and so does
+  a box in the F8 window ([Camera-Rotation](docs/Camera-Rotation.md#the-yield-icons)).
+  After the review of its pull request (two reviewers, the plugin code against the game's own and the evidence): the
+  materials are read when the icon pass is fetched, not in the update before it (the game makes the full-size
+  material in between, which would have shown one frame of north-facing icons each time it loaded); the hooks do
+  nothing until a session's first turn and are counted in the F8 cost report from then on; HAF checks once a second
+  that its layer is still one the renderer lists (a second load in one run); the icons follow the map while free
+  rotation, switched off, turns it back; all three hooks or none; one log line when the icons first turn. The drill's
+  encoding camera is tilted and aside for these rows, as the game's is, and the unit tests hold the whole frame the
+  writer makes and the sign of the heading.
 
 - **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
   will not return to default view"; seen in the game the same day: "It seems to work realy well", "R seems to

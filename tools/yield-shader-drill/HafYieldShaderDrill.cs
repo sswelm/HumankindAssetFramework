@@ -33,11 +33,12 @@ public static class HafYieldShaderDrill
     const int W = 512, H = 384;
     // The turned frame against turned particles. The two reach a corner by different sums, and a particle's turned
     // directions are stored in 16 bits a component, so along an edge one of a pixel's six samples may fall the other
-    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first runs (2026-12-29: 29 to 497 pixels
-    // of 4,800 to 6,900 drawn, most in the rows whose icons carry digits or whose reference particles are moved, a
-    // particle's place being stored in 16 bits across and 24 in depth). What decides is the first limit: a picture
-    // that is NOT turned differs by whole icons, hundreds to thousands of pixels beyond one sample, and every row
-    // draws that control. The second only stops a picture that is a little off everywhere.
+    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first runs (2026-12-29: 24 to 822 pixels
+    // of 4,800 to 6,900 drawn; most, 822 of 4,767 with a largest step of 13, in the row whose reference particles
+    // are moved, a particle's place being stored in 16 bits across and 24 in depth of a tilted encoding camera).
+    // What decides is the first limit: a picture that is NOT turned differs by whole icons, hundreds to thousands of
+    // pixels beyond one sample, and every row draws that control. The second only stops a picture that is a little
+    // off everywhere.
     const int TurnSampleStep = 64;          // more than one sample of a pixel, less than two: no pixel may differ by more
     const float TurnEdgeShare = 0.2f;       // of the pixels drawn, how many may differ at all
 
@@ -123,10 +124,25 @@ public static class HafYieldShaderDrill
     const int TexShift = 8, TexWidth = 1 << TexShift, TexHeight = 32, DataStart = 1024, LayerIndex = 3;
     static readonly Vector4 EncNearFar = new Vector4(1f, 101f, 0.5f, 1f);
     static readonly Vector3 EncPos = new Vector3(0f, 50f, 0f);
-    // The encoding camera's place in use. The rows of the turned frame move it OFF the axis the icons turn about: over
-    // the middle (the default) turning it back changes nothing, and a turned frame that left the place alone would pass.
-    static Vector3 encPos = EncPos;
-    static readonly Vector3 EncPosAside = new Vector3(9f, 50f, -6f);
+    // The encoding camera in use: its place and its three axes (right, up, forward). The default looks straight down
+    // from over the middle. The rows of the turned frame stand it ASIDE and TILTED, as the game's is (there it is the
+    // map camera's own transform): from over the middle turning the place back changes nothing, and straight down
+    // turning the forward axis back changes nothing, so a turned frame that left either alone would pass.
+    static Vector3 encPos = EncPos, encX = new Vector3(1f, 0f, 0f), encY = new Vector3(0f, 0f, 1f), encZ = new Vector3(0f, -1f, 0f);
+    static readonly Vector3 EncAsideBy = new Vector3(9f, 0f, -6f);
+    const float EncAsideTilt = 52f, EncAsideTurn = 23f, EncAsideDistance = 50f;
+
+    static void EncodingCameraAside()
+    {
+        var r = Quaternion.Euler(EncAsideTilt, EncAsideTurn, 0f);
+        encX = r * Vector3.right; encY = r * Vector3.up; encZ = r * Vector3.forward;
+        encPos = EncAsideBy - encZ * EncAsideDistance;
+    }
+
+    static void EncodingCameraDefault()
+    {
+        encPos = EncPos; encX = new Vector3(1f, 0f, 0f); encY = new Vector3(0f, 0f, 1f); encZ = new Vector3(0f, -1f, 0f);
+    }
 
     static uint[] Words(IList<Particle> ps)
     {
@@ -139,10 +155,11 @@ public static class HafYieldShaderDrill
             int at = DataStart + i * 12;
             w[i * 2] = (uint)at;
             float push = 2.5f + 5f * p.Step * p.Step;
-            float far = (encPos.y - p.At.y) + push;
+            Vector3 from = p.At - encPos;
+            float far = Vector3.Dot(from, encZ) + push;
             float range = (EncNearFar.y - EncNearFar.x) + push;
             uint depth = (uint)Mathf.RoundToInt((far - EncNearFar.x) / range / inv24);
-            float nx = (p.At.x - encPos.x) / (far * EncNearFar.z * EncNearFar.w), ny = (p.At.z - encPos.z) / (far * EncNearFar.z);
+            float nx = Vector3.Dot(from, encX) / (far * EncNearFar.z * EncNearFar.w), ny = Vector3.Dot(from, encY) / (far * EncNearFar.z);
             uint ex = (uint)Mathf.Clamp(Mathf.RoundToInt((nx + 1f) / inv16), 0, 65535), ey = (uint)Mathf.Clamp(Mathf.RoundToInt((ny + 1f) / inv16), 0, 65535);
             w[at + 0] = (depth & 0x00ffffffu) | ((uint)p.Step << 27);
             w[at + 1] = ex | (ey << 16);
@@ -208,9 +225,9 @@ public static class HafYieldShaderDrill
         b.SetBuffer("_AtlasTexCoords", s.Rects);
         b.SetVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
         b.SetVector("_EncodingCamera0Position", encPos);
-        b.SetVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
-        b.SetVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
-        b.SetVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
+        b.SetVector("_EncodingCamera0XAxis", new Vector4(encX.x, encX.y, encX.z, 0f));
+        b.SetVector("_EncodingCamera0YAxis", new Vector4(encY.x, encY.y, encY.z, 0f));
+        b.SetVector("_EncodingCamera0ZAxis", new Vector4(encZ.x, encZ.y, encZ.z, 0f));
         b.SetMatrix("_CameraWorldToClipMatrix", clip);
         return b;
     }
@@ -221,9 +238,9 @@ public static class HafYieldShaderDrill
     {
         Shader.SetGlobalVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
         Shader.SetGlobalVector("_EncodingCamera0Position", encPos);
-        Shader.SetGlobalVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
-        Shader.SetGlobalVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
-        Shader.SetGlobalVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0XAxis", new Vector4(encX.x, encX.y, encX.z, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0YAxis", new Vector4(encY.x, encY.y, encY.z, 0f));
+        Shader.SetGlobalVector("_EncodingCamera0ZAxis", new Vector4(encZ.x, encZ.y, encZ.z, 0f));
         Shader.SetGlobalMatrix("_CameraWorldToClipMatrix", clip);
     }
 
@@ -713,7 +730,7 @@ public static class HafYieldShaderDrill
                 // 3b. the yield icons turned with the map (Patches/CameraIconTurn.cs). The plugin's own writer puts the
                 // turned frame on a material; the game's shader then has to draw what particles with turned directions
                 // would draw from the same camera. Both passes of the game's shader: the icon, and the disc with the number.
-                encPos = EncPosAside;
+                EncodingCameraAside();
                 try
                 {
                 using (var aside = MakeScene(ring, sheet, fill))
@@ -741,10 +758,11 @@ public static class HafYieldShaderDrill
                             untouched.SetTexture("_MainTex", aside.SheetTex);
                             CameraGlobals(clip);
                             var control = DrawWithGlobals(untouched, aside);            // north-facing icons from the turned camera: what the game draws today
-                            var written = new Material(untouched);
-                            write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
+                            // two materials, as a layer has (its run-time one and its full-size one): the SECOND is drawn with
+                            var first = new Material(untouched); var written = new Material(untouched);
+                            write.Invoke(null, new object[] { new List<Material> { first, written }, heading, clip });
                             var got = DrawWithGlobals(written, aside);
-                            UnityEngine.Object.DestroyImmediate(written);
+                            UnityEngine.Object.DestroyImmediate(first); UnityEngine.Object.DestroyImmediate(written);
                             Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_want", want); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_got", got); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_north", control);
                             all &= SameButEdges(want, got, out string atHeading);
                             int controlBeyond = Beyond(want, control);
@@ -820,7 +838,7 @@ public static class HafYieldShaderDrill
                     theirs.SetTexture("_MainTex", scene.SheetTex); own.SetTexture("_MainTex", scene.SheetTex);
                 }
                 }
-                finally { encPos = EncPos; }
+                finally { EncodingCameraDefault(); }
 
                 // the plugin's own swap: HAF's shader on the game's material, and off again
                 theirs.SetFloat("_IconSize", sheet.IconWindow);

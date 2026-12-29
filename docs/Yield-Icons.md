@@ -20,6 +20,7 @@ settings can be made [in the Unity editor](#in-the-unity-editor) without the gam
 | Number beside the icon | dark on a white disc | your size, position and colours |
 | A small amount | one icon and the number | that many icons and no number, if you tick it: [small amounts as icons](#small-amounts-as-icons) |
 | How the icons stand | flat on the ground | standing, facing the camera, if you tick it: [HAF's own shader](#hafs-own-shader) |
+| On a map turned round | facing north: upside down from behind | upright on the screen at any heading, with [free map rotation](Camera-Rotation.md#the-yield-icons) (on by default; not yet seen in the game) |
 | Knowing where vanilla is | nothing to compare with | editor percentages where comparable ("118 % of vanilla"), reset controls, and help on every editor setting: [tweak Humankind's own display](#tweak-humankinds-own-display-and-get-back) |
 
 ## Use it
@@ -253,9 +254,10 @@ Tick **Draw them with HAF's own shader** under the cluster settings and the icon
 shader of HAF's own in place of the game's. Three things change:
 
 - **The icons can stand up.** **Stand up** at 0 leaves them flat on the ground, as the game draws them. At 1 they
-  stand and face the camera, and turn with it when you turn the map. In between they lean back. At exactly 0 the
-  icons are fixed to the map; anywhere above 0 they are turned to the camera, so with the map turned, the first
-  step off 0 swings them round.
+  stand and face the camera, and turn with it when you turn the map. In between they lean back. Flat icons turn
+  with a turned map as well, through [free map rotation](Camera-Rotation.md#the-yield-icons). With that switched
+  off (`TurnYieldIconsWithMap = false`) the icons at exactly 0 are fixed to the map, facing north, and anywhere
+  above 0 they are turned to the camera, so on a turned map the first step off 0 swings them round.
 - **A larger amount is drawn in the same style.** An amount above **Up to** becomes one large icon with the number
   written over its lower edge, on HAF's layer, so it stands with the clusters. Without this shader such an amount
   stays the game's own icon, disc and number, flat on the ground.

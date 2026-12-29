@@ -680,7 +680,6 @@ namespace HumankindAssetFramework
             if (PersistUnitFacing.Value) Poll(FrameCost.FacingPersist, "FacingPersist", pFacingPersist);   // OWN gate — facing is independent of model injection, so turning UniversalInject off must NOT silence it
             if (PersistCameraView.Value) Poll(FrameCost.CameraPersist, "CameraPersist", pCameraPersist);   // the map view the next save keeps
             Poll(FrameCost.CameraFreeRotate, "CameraFreeRotate", pCameraFreeRotate);   // free map rotation. Polled with its switch off too: a switch flipped while the game runs still has to give the camera back as the game made it
-            Poll(FrameCost.CameraIconTurn, "CameraIconTurn", pCameraIconTurn);   // the yield icons turned with the map: which layers and materials. A bool test until the map is first turned
             if (PropRegisterOn.Value)    Poll(FrameCost.PropRegister,  "PropRegister",  pPropRegister);    // EXPERIMENTAL (opt-in, [Props] PropRegister=false by default)
             if (FormationOverrideOn.Value) Poll(FrameCost.Formation,   "Formation",     pFormation);       // FORMATION axis: retry inject+repoint if the databases weren't up at AnimationLoad
             // YIELD ICONS: a few bool tests per frame while the restyle is off and its dialog is closed. Polled with the
@@ -688,6 +687,9 @@ namespace HumankindAssetFramework
             YieldIconStyle.Allowed = YieldIconsOn.Value;
             YieldIconStyle.DialogOpen = YieldIconsOn.Value && show && YieldIconWindow.Open;
             Poll(FrameCost.YieldIcons, "YieldIcons", pYieldIcons);
+            // The yield icons turned with the map: until a session's first turn, one read of the map camera's heading.
+            // AFTER the restyle's poll, which makes HAF's own cluster layer: that layer's first frame is then turned too.
+            Poll(FrameCost.CameraIconTurn, "CameraIconTurn", pCameraIconTurn);
             }
             catch (System.Exception ex)
             {
@@ -877,6 +879,13 @@ namespace HumankindAssetFramework
                 if (wantFreeRotation != freeRotation)
                     cameraSettingWriteFailed = !CameraFreeRotate.SetEnabled(wantFreeRotation);
                 if (freeRotation && GUILayout.Button("Face north", GUILayout.Width(90))) CameraFreeRotate.AskNorth();
+            }
+            if (FreeCameraRotation.Value)
+            {
+                bool turnIcons = TurnYieldIconsWithMap.Value;
+                bool wantTurnIcons = GUILayout.Toggle(turnIcons, " Turn the tile yield icons with the map (off: they face north, as the game draws them)");
+                if (wantTurnIcons != turnIcons)
+                    cameraSettingWriteFailed = !CameraIconTurn.SetEnabled(wantTurnIcons);
             }
             if (cameraSettingWriteFailed)
                 GUILayout.Label("The last camera setting change could not be saved to disk.");
