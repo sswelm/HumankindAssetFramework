@@ -816,9 +816,11 @@ public class VehicleLabWindow : EditorWindow
     // theirs under the new lines. No panel reads a local of another: the one thing the sections shared was the part
     // list (`list`, and in the parts section the filtered `shown`), now a parameter. Everything else a panel reads is
     // the window's own - the parts too: several panels ask ActiveParts or `parts` themselves, as they did as sections.
-    // No panel has a `return`, and none had as part of OnGUI; what leaves one early is what left OnGUI early, the
-    // ExitGUI after a file dialog. IMGUI gives every control its number by the ORDER it is drawn in: the order of the
-    // calls below, and of the three in DrawPartsSection, is the window (Tests/VehicleLabGuiPanelsTests.cs holds it).
+    // No panel has a `return`, and none had as part of OnGUI; what leaves one early is what left OnGUI early: Unity's
+    // ExitGUI, which MaxImport.ExitGuiAfterDialogs throws in DrawSourceRows and DrawSecondModelSection when a .max
+    // conversion showed its dialogs in this pass. IMGUI gives every control its number by the ORDER it is drawn in:
+    // the order of the calls below, and of the three in DrawPartsSection, is the window
+    // (Tests/VehicleLabGuiPanelsTests.cs holds it, and that the panels are declared in that order too).
     void OnGUI()
     {
         // WINDOW SCROLL: with Orientation + Spin + Wave rock the knobs outgrew a normal window height. Both the
@@ -832,7 +834,7 @@ public class VehicleLabWindow : EditorWindow
 
         DrawRecipeRow();            // Edit existing: the saved recipes, Reload, Remove
         DrawSourceRows();           // Raw model, a typed .max path's Convert, Output GLB
-        DrawSecondModelSection();   // a second source merged in, its place and brightness
+        DrawSecondModelSection();   // a second source merged in, its place, the brightness of both models
         DrawActionsRow();           // Probe parts, Save, Verify
 
         if (parts.Count > 0 || boneParts.Count > 0)
@@ -848,8 +850,8 @@ public class VehicleLabWindow : EditorWindow
             DrawOrientationSection();
             DrawSpinSection(list);      // wheels and tracks
             DrawVerticesSection(list);  // facing and the reduce dials
-            DrawDeploySection();        // trails, sails, banners
-            DrawGunSection();           // pivot, deploy raise, recoil
+            DrawDeploySection();        // trails, sails, banners, the flag's fold
+            DrawGunSection();           // pivot, deploy raise, recoil, roll-back
             DrawOarsSection();
             DrawWaveSection();
             EditorGUILayout.Space(4);
@@ -1129,9 +1131,9 @@ public class VehicleLabWindow : EditorWindow
     }
 
     // THE FILTERS of the part list (head written 2026-12-29). First, and drawing nothing: an arrow key is taken away
-    // from a filter that still holds the keyboard, for HandlePartKeys (the second note below). Then the one button that
-    // opens every filter, the seven sliders and Show only; the first note below is the first slider's. Visibility, the
-    // other popup, is drawn by DrawPartsSection right after this.
+    // from any control that still holds the keyboard, for HandlePartKeys (the second note below). Then the one button
+    // that opens every filter, the seven sliders and Show only; the first note below is the first slider's. Visibility,
+    // the other popup, is drawn by DrawPartsSection right after this.
     void DrawPartFilters(List<Part> list)
     {
         // Tiny-fragment collapse: a triangle-soup FBX probes into THOUSANDS of 3-4-vert shards — they all belong
@@ -1683,7 +1685,7 @@ public class VehicleLabWindow : EditorWindow
     }
 
     // DEPLOY (line written 2026-12-29): the trails, then the sails' furl, the banners' box and the flag's fold, each
-    // under a note of its own inside. The note under this line is the trails'.
+    // under a note of its own inside; last, what to assign for the trails. The note under this line is the trails'.
     // TRAILS — a split-trail gun's DEPLOY. The arms marked Trail get a bone hinged at their body end and a
     // separate "Deploy" action that swings them open, mirrored per side; `Spin` keeps the wheels rolling
     // with the arms at their folded rest. Assign in the Lab as: Idle/reference `Deploy`, Idle stance

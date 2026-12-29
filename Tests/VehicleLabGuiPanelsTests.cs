@@ -17,10 +17,13 @@ using Xunit;
 // list for every section after it, and now it would change it for that panel alone, and still build.
 // They read syntax, not meaning (the rules of StaticBakeStagesTests, FuseRunStagesTests and VehicleRigStage3RunTests,
 // on a window), and they stop at a panel's door. NOT held here: what a panel draws inside itself (but for the three
-// places where one panel leans on another, in the parts section); a list changed in place (Sort, RemoveAll); the
-// parts that several panels ask the window for themselves (ActiveParts, `parts`), as they did as sections; a helper
-// that is not in the list below; and a panel started by its name in a string, which is how the Unity drills under
-// tools/ reach the window's private methods.
+// places where one panel leans on another, in the parts section), a `return` in a panel that draws no other panel
+// included; a list changed in place (Sort, Reverse, RemoveAll - and `list` is the window's own list, so that changes
+// the marking); the parts that several panels ask the window for themselves (ActiveParts, `parts`), as they did as
+// sections; a helper that is not in the list below; and a panel started by its name in a string, which is how the
+// Unity drills under tools/ reach the window's private methods.
+// Written one way only, and refused otherwise: a panel is called by its bare name (`DrawGunSection();`, not
+// `this.DrawGunSection();`), and the rows of the parts section stand between BeginScrollView and EndScrollView.
 public class VehicleLabGuiPanelsTests
 {
     const string FileName = "VehicleLabWindow.cs";
@@ -76,11 +79,33 @@ public class VehicleLabGuiPanelsTests
         return named[0];
     }
 
-    // The statement as written, without the comments around it and with one way of spacing.
-    static string Text(SyntaxNode node) => node.WithoutTrivia().NormalizeWhitespace().ToString();
+    static bool IsComment(SyntaxTrivia trivia) =>
+        trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)
+        || trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia);
 
-    // Each statement against its line of the list: the whole statement, or - where the line ends in "…" - its beginning
-    // (a help text or a tooltip may be reworded; which control stands where may not, without this list saying so).
+    // The statement as written, without the comments around it and inside it, and with one way of spacing.
+    static string Text(SyntaxNode node)
+    {
+        var bare = node.ReplaceTrivia(node.DescendantTrivia().Where(IsComment), (was, now) => SyntaxFactory.ElasticMarker);
+        return bare.WithoutTrivia().NormalizeWhitespace().ToString();
+    }
+
+    // The same with no spacing at all: for the few places held token for token, so that a line break is no change.
+    static string Squeezed(string text) => Regex.Replace(text, @"\s+", "");
+    static string Squeezed(SyntaxNode node) => Squeezed(Text(node));
+
+    // How many of IMGUI's own calls stand in it: a control, a group, a space. A second one in a statement that this
+    // file reads by its beginning only would be a control that no line of the lists below names.
+    static int GuiCalls(SyntaxNode node) =>
+        node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Count(call => Regex.IsMatch(Text(call.Expression), @"^(EditorGUILayout|GUILayout|EditorGUI|GUI)\."));
+
+    // `if (x) one;` and `if (x) { one; }` are the same `if`.
+    static StatementSyntax Only(StatementSyntax statement) =>
+        statement is BlockSyntax block && block.Statements.Count == 1 ? block.Statements[0] : statement;
+
+    // Each statement against its line of the list: the whole statement; or, where the line ends in "…", its beginning
+    // (what follows is held below the list); or, where the line begins with "^", a pattern (two ways of writing one
+    // declaration).
     static void AssertStatements(string[] expected, IEnumerable<StatementSyntax> statements)
     {
         var actual = statements.Select(Text).ToArray();
@@ -88,9 +113,16 @@ public class VehicleLabGuiPanelsTests
         for (int i = 0; i < expected.Length; i++)
         {
             if (expected[i].EndsWith("…")) Assert.StartsWith(expected[i].Substring(0, expected[i].Length - 1), actual[i]);
+            else if (expected[i].StartsWith("^")) Assert.Matches(expected[i], actual[i]);
             else Assert.Equal(expected[i], actual[i]);
         }
     }
+
+    // What leaves a method before its end, a lambda's or a local function's own lines aside.
+    static string[] Leaves(MethodDeclarationSyntax method) =>
+        method.Body.DescendantNodes(node => !(node is AnonymousFunctionExpressionSyntax) && !(node is LocalFunctionStatementSyntax))
+            .Where(node => node is ReturnStatementSyntax || node is GotoStatementSyntax || node is ThrowStatementSyntax || node is ThrowExpressionSyntax || node is YieldStatementSyntax)
+            .Select(node => method.Identifier.ValueText + " has `" + Text(node).Split('\n')[0] + "` at line " + (node.GetLocation().GetLineSpan().StartLinePosition.Line + 1)).ToArray();
 
     // THE WINDOW IS THIS LIST. A section that is added is a panel and a line here; a control drawn between two calls,
     // a call that moved, or one that stands under a condition of its own, is a window that draws in another order.
@@ -111,6 +143,13 @@ public class VehicleLabGuiPanelsTests
             "if (!string.IsNullOrEmpty(status))…",
             "EditorGUILayout.EndScrollView();",
         }, onGui.Body.Statements);
+        // nothing ends the window half way: a `return` here would skip every panel after it (what does leave the
+        // draw is Unity's ExitGUI, thrown inside a panel after a .max conversion's dialogs - as it was before the split)
+        Assert.Empty(Leaves(onGui));
+        // the note at the top is one help box and nothing more
+        var note = Assert.IsType<InvocationExpressionSyntax>(Assert.IsType<ExpressionStatementSyntax>(onGui.Body.Statements[1]).Expression);
+        Assert.Equal("EditorGUILayout.HelpBox", Text(note.Expression));
+        Assert.Equal(1, GuiCalls(note));
 
         // what only a probed model has: the fast path's box, then OnGUI's reading of the part list, then the sections
         var probed = Assert.IsType<IfStatementSyntax>(onGui.Body.Statements[6]);
@@ -119,7 +158,7 @@ public class VehicleLabGuiPanelsTests
         AssertStatements(new[]
         {
             "if (boneParts.Count > 0)…",
-            "var list = ActiveParts;",
+            @"^(var|List<Part>) list = ActiveParts;$",
             "DrawPartsSection(list);",
             "DrawTurntablePreview();",
             "DrawOrientationSection();",
@@ -132,22 +171,32 @@ public class VehicleLabGuiPanelsTests
             "EditorGUILayout.Space(4);",
             "DrawGenerateRow(list);",
         }, Assert.IsType<BlockSyntax>(probed.Statement).Statements);
-        // the box sets the fast path BEFORE the list is read, and is one assignment: no panel hides in it
+        // the box sets the fast path BEFORE the list is read, and is one assignment of one toggle: no panel and no
+        // second control hides in it
         var box = Assert.IsType<IfStatementSyntax>(Assert.IsType<BlockSyntax>(probed.Statement).Statements[0]);
+        Assert.Equal("boneParts.Count > 0", Text(box.Condition));
         Assert.Null(box.Else);
-        Assert.StartsWith("useSourceRig = EditorGUILayout.ToggleLeft(", Text(box.Statement));
+        var set = Assert.IsType<AssignmentExpressionSyntax>(Assert.IsType<ExpressionStatementSyntax>(Only(box.Statement)).Expression);
+        Assert.True(set.IsKind(SyntaxKind.SimpleAssignmentExpression), "the fast path's box is set by `" + set.OperatorToken + "`, not by `=`");
+        Assert.Equal("useSourceRig", Text(set.Left));
+        Assert.Equal("EditorGUILayout.ToggleLeft", Text(Assert.IsType<InvocationExpressionSyntax>(set.Right).Expression));
+        Assert.Equal(1, GuiCalls(set));
         // the status line under everything is one help box
         var status = Assert.IsType<IfStatementSyntax>(onGui.Body.Statements[7]);
+        Assert.Equal("!string.IsNullOrEmpty(status)", Text(status.Condition));
         Assert.Null(status.Else);
-        Assert.Equal("EditorGUILayout.HelpBox(status, MessageType.None);", Text(status.Statement));
+        Assert.Equal("EditorGUILayout.HelpBox(status, MessageType.None);", Text(Only(status.Statement)));
     }
 
     // THE PARTS SECTION draws three panels of its own, between its own rows, and they lean on each other. The filters
     // come first; the list the keys act on is the FILTERED one, made after the filters and the Visibility popup were
     // drawn; the keys are read before the rows are drawn, and the selected part's placement stands under the rows.
-    // Rows between these may come and go. And the filters panel opens by taking an arrow key away from a filter that
-    // holds the keyboard, before any filter is drawn: that is done for the keys panel (2026-11-18, "these sliders keep
-    // getting shifted unrequested"), and nothing in either method's own lines says the other needs it.
+    // Rows between these may come and go; a `return` among them may not (it would skip the panels after it). What
+    // `shown` holds is spelled out: it is the one thing made here and handed on. And the filters panel opens by taking
+    // an arrow key away from whatever control still holds the keyboard - a slider or a popup clicked earlier, never a
+    // field being typed in - before any filter is drawn: that is done for the keys panel (2026-11-18, "these sliders
+    // keep getting shifted unrequested"), and nothing in either method's own lines says the other needs it. That
+    // block is held token for token.
     [Fact]
     public void The_parts_section_draws_its_filters_reads_its_keys_and_places_the_selected_part_in_that_order()
     {
@@ -163,10 +212,10 @@ public class VehicleLabGuiPanelsTests
         {
             @"^DrawPartFilters\(list\);$",
             @"^visFilter = EditorGUILayout\.Popup\(",
-            @"^var shown = list\.Where\(",
+            @"^(var|List<Part>) shown = list\.Where\(",
             @"^HandlePartKeys\(shown\);$",
             @"^partsScroll = EditorGUILayout\.BeginScrollView\(partsScroll, ",
-            @"^foreach \(var \w+ in shown\)",
+            @"^foreach \((var|Part) \w+ in shown\)",
             @"^EditorGUILayout\.EndScrollView\(\);$",
             @"^DrawPartPlacement\(\);$",
         };
@@ -179,11 +228,22 @@ public class VehicleLabGuiPanelsTests
             last = at[0];
         }
         Assert.Matches(marks[0], rows[0]);
+        Assert.Empty(Leaves(section));
 
-        // the filters panel: the arrow key is taken from a filter first, in a block of its own, and no control is drawn before it
+        // the filtered list: every part the sliders, Show only and Visibility let through, as a list of its own
+        var filtered = Assert.Single(Assert.IsType<BlockSyntax>(open.Statement).Statements.OfType<LocalDeclarationStatementSyntax>()
+            .SelectMany(declaration => declaration.Declaration.Variables), variable => variable.Identifier.ValueText == "shown");
+        Assert.Equal(Squeezed("list.Where(x => VisiblePart(x) && MatchesFilter(x.role) && MatchesVis(x)).ToList()"), Squeezed(filtered.Initializer.Value));
+
+        // the filters panel: the arrow key is taken away first, in a block of its own, and no control is drawn before it
         var first = Assert.IsType<BlockSyntax>(Method("DrawPartFilters").Body.Statements.First());
-        Assert.Contains("GUIUtility.keyboardControl = 0;", Text(first));
-        Assert.DoesNotContain("GUILayout.", Text(first));
+        Assert.Equal(Squeezed(@"{
+            var kev = Event.current;
+            if (kev.type == EventType.KeyDown && !EditorGUIUtility.editingTextField && GUIUtility.keyboardControl != 0 &&
+                (kev.keyCode == KeyCode.UpArrow || kev.keyCode == KeyCode.DownArrow || kev.keyCode == KeyCode.LeftArrow || kev.keyCode == KeyCode.RightArrow))
+                GUIUtility.keyboardControl = 0;
+        }"), Squeezed(first));
+        Assert.Equal(0, GuiCalls(first));
     }
 
     static string Place(SyntaxNode node)
@@ -204,12 +264,27 @@ public class VehicleLabGuiPanelsTests
     // call draws its controls twice; a call from another method draws them outside the window's scroll view, or during
     // another event; a method group handed to a delegate, an overload, a name in text that `#if` switched off - each is
     // a third place. The panels are private and the window is one file, so the code of no other file can name them.
-    // (The file has no `#if` today: the second reading and the search of switched-off text are for the day it gets one.)
+    // (The file has no `#if` today: the second reading and the search of switched-off text are for the day it gets one,
+    // elsewhere in the file. In and above OnGUI and the panels there is to be none: `#if !SOMETHING` round a call reads
+    // as plain code both ways here, and is a panel that some builds do not draw.)
+    // And the new panels are DECLARED in the order they are drawn. Older tests read this file as text and compare
+    // where two lines stand (VehicleRigArgsTests: the banner box before the flag block, both before the Gun section);
+    // that was the order of drawing while the window was one method, and is only while the panels stand in it.
     [Fact]
     public void Every_panel_is_a_plain_private_method_of_the_window_drawn_once_and_from_its_own_place()
     {
         Assert.DoesNotContain(Window().Modifiers, modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
         Assert.Equal(Panels.Length, Panels.Select(panel => panel.name).Distinct().Count());
+
+        foreach (var method in Panels.Select(panel => panel.name).Append("OnGUI").Select(Method))
+            Assert.Empty(method.DescendantTrivia(descendIntoTrivia: true)
+                .Where(trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElseDirectiveTrivia) || trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+                .Select(trivia => method.Identifier.ValueText + ": " + trivia.ToString().Trim() + " at line " + (trivia.GetLocation().GetLineSpan().StartLinePosition.Line + 1)));
+
+        // DrawTurntablePreview was a method before the split and stands after the others, where it stood
+        var drawn = Panels.Select(panel => panel.name).Where(name => name != "DrawTurntablePreview").ToArray();
+        Assert.Equal(drawn, drawn.OrderBy(name => Method(name).SpanStart).ToArray());
+        Assert.True(Method("OnGUI").SpanStart < Method(drawn[0]).SpanStart, "OnGUI stands after its first panel");
 
         foreach (var (name, caller, parameters) in Panels)
         {
@@ -230,7 +305,7 @@ public class VehicleLabGuiPanelsTests
             {
                 Assert.Empty(root.DescendantTrivia().Where(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia) && trivia.ToString().Contains(name))
                     .Select(trivia => name + " in text switched off at line " + (trivia.GetLocation().GetLineSpan().StartLinePosition.Line + 1)));
-                // the caller hands on its own local of the parameter's name: `list` to a `list`, `shown` to `shown`
+                // the caller hands on its own variable of the parameter's name: `list` to a `list`, `shown` to `shown`
                 string arguments = string.Join(", ", parameters.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries).Select(parameter => parameter.Split(' ').Last()));
                 var named = root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name)
                     .Select(token =>
