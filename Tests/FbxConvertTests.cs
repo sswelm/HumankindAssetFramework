@@ -674,6 +674,10 @@ public class FbxConvertTests : IDisposable
         Assert.Equal("D:/t/Hull_Albedo.png", For(new[] { "Hull_NormalOpenGL.png" }, "D:/t/Hull_Albedo.png"));      // a long map word may start the next word
         Assert.Equal("D:/t/Hull_Albedo.png", For(new[] { "Hull__metallic-roughness.png" }, "D:/t/Hull_Albedo.png"));
         Assert.Null(For(new[] { "Hull_Nose_Normal.png" }, "D:/t/Hull_Albedo.png"));                               // "n" is a map word only as the whole word
+        Assert.Null(For(new[] { "Wheel_R_Normal.png" }, "D:/t/Wheel_Albedo.png"));                                // ... and only as the LAST word: R is the right wheel
+        Assert.Null(For(new[] { "Track_A_Normal.png" }, "D:/t/Track_Albedo.png"));
+        Assert.Equal("D:/t/Wheel_R_Albedo.png", For(new[] { "Wheel_R_Normal.png" }, "D:/t/Wheel_Albedo.png", "D:/t/Wheel_R_Albedo.png"));
+        Assert.Equal("D:/t/Hull_Albedo.png", For(new[] { "Hull_R.png" }, "D:/t/Hull_Albedo.png"));
         // one of the material's OTHER textures is never its colour, whatever its name ends in
         Assert.Equal("D:/t/Hull_Base_color.png", For(new[] { "D:/t/Hull_Normal.png", "D:/t/Hull_Specular_Color.png" }, "D:/t/Hull_Specular_Color.png", "D:/t/Hull_Base_color.png"));
         Assert.Null(For(new[] { "D:/t/Hull_Normal.png", "D:/t/Hull_Specular_Color.png" }, "D:/t/hull_specular_color.png"));
@@ -695,6 +699,9 @@ public class FbxConvertTests : IDisposable
         // the same picture name at the same depth in two folders (the seller's 2K and 4K sets): the folder is the user's to say
         Assert.Null(FbxConvert.ColourFor(hull, new[] { "D:/t/Texture/Hull_Albedo.png", "D:/t/4K Texture/Hull_Albedo.png", "D:/t/Texture/Hull_Diffuse.png" }, out unclear));
         Assert.Equal("4K Texture/Hull_Albedo.png, Texture/Hull_Albedo.png", unclear);
+        // two spellings in ONE folder are one set: the first by name, as before
+        Assert.Equal("D:/t/Hull_BaseColor.png", FbxConvert.ColourFor(hull, new[] { "D:/t/Hull_Base_color.png", "D:/t/Hull_BaseColor.png" }, out unclear));
+        Assert.Null(unclear);
     }
 
     [Fact]
@@ -704,9 +711,15 @@ public class FbxConvertTests : IDisposable
         var m = FbxConvert.Read(Colourless("tex\\Hull_Normal.png", "tex\\Common_Roughness.png"), out var rows, out _);
         Assert.Equal("", rows[0].FbxState); Assert.Equal("", rows[0].FromFbx);
         Assert.Contains("Common_Albedo.png, Hull_Albedo.png", rows[0].Describe()); Assert.Contains("pick one", rows[0].Describe());
-        Assert.False(FbxConvert.WantsFolder(rows[0]));   // a folder would not tell them apart either
+        Assert.False(FbxConvert.WantsFolder(rows[0]));   // not asked at the first conversion: the candidates are known
+        Assert.True(rows[0].BesideUnclear);
         Assert.Empty(FbxConvert.ApplyPicks(m, rows));
         Assert.Equal(-1, m.Materials[0].BaseColorTexture);
+        // Texture folder… settles it: the same two in the folder are still not told apart, a folder with one is taken
+        Assert.Contains("is not told apart", Assert.Single(FbxConvert.PickFromFolder(rows, Path.Combine(dir, "tex"))));
+        string one = Path.Combine(dir, "one"); Directory.CreateDirectory(one); File.WriteAllBytes(Path.Combine(one, "Hull_Albedo.png"), Png(2, 2, 3));
+        FbxConvert.PickFromFolder(rows, one);
+        Assert.EndsWith("/one/Hull_Albedo.png", rows[0].Picked);
     }
 
     [Fact]
@@ -717,12 +730,30 @@ public class FbxConvertTests : IDisposable
         var m = FbxConvert.Read(Colourless(), out var rows, out _);
         Assert.Equal("beside", rows[0].FbxState);
         var lines = FbxConvert.ApplyPicks(m, rows);
-        Assert.StartsWith("WARNING: Hull: Hull_Base_color.png lies beside its other textures but cannot be used", Assert.Single(lines));
+        Assert.StartsWith("NOT USED - Hull: Hull_Base_color.png lies beside its other textures but cannot be used", Assert.Single(lines));
         Assert.Equal(-1, m.Materials[0].BaseColorTexture);
         Assert.All(rows.Where(r => r.Material == "Hull"), r => Assert.Equal("", r.FbxState));   // its part row too
         Assert.Contains("Hull_Base_color.png lies beside its other textures but cannot be used", rows[0].Describe());
         Assert.True(FbxConvert.Convert(Colourless(), Glb, null, () => true, out _, out _, out _, out string report));
-        Assert.Contains("\nWARNING: Hull: Hull_Base_color.png lies beside its other textures but cannot be used", report.Replace("\r\n", "\n"));   // a line of its own: the dialog shows those
+        // said once, by the row (the dialog lists such rows): not a second time as a warning line
+        Assert.Contains("Hull: none (a flat colour; Hull_Base_color.png lies beside its other textures but cannot be used", report);
+        Assert.DoesNotContain("WARNING", report); Assert.DoesNotContain("NOT USED", report);
+    }
+
+    [Fact]
+    public void A_kept_pick_gone_stale_on_a_found_row_leaves_the_found_picture_on()
+    {
+        Write("Hull_Normal_OpenGL.png", Png(2, 2, 1)); Write("Hull_Roughness.png", Png(2, 2, 2));
+        byte[] colour = Png(2, 2, 9); Write("Hull_Base_color.png", colour);
+        File.WriteAllText(FbxConvert.SidecarPath(Glb), "{\"version\":1,\"textures\":{\"Hull\":\"C:/nowhere/gone.png\"}}");
+        Assert.True(FbxConvert.Convert(Colourless(), Glb, null, () => true, out var rows, out _, out _, out string report));
+        Assert.Contains("IGNORED a kept pick", report); Assert.Contains("Hull: Hull_Base_color.png - found beside the FBX's other textures", report);
+        // what the report says is what the copy holds
+        var written = GlbReader.Read(Glb);
+        Assert.Equal(colour, written.Images[written.Textures[written.Materials[0].BaseColorTexture].Source].Bytes);
+        Assert.Equal("", rows[0].Picked); Assert.False(File.Exists(FbxConvert.SidecarPath(Glb)));
+        Assert.True(FbxConvert.Convert(Colourless(), Glb, null, () => throw new Exception("the same bytes"), out _, out bool unchanged, out _, out _));
+        Assert.True(unchanged);
     }
 
     [Fact]
@@ -808,7 +839,7 @@ public class FbxConvertTests : IDisposable
     }
 
     /// <summary>A 16-bit RGB PNG, black (its pixels are not decoded here): IHDR, one stored-deflate IDAT, IEND.</summary>
-    static byte[] Png16(int w, int h)
+    static byte[] Png16(int w, int h, bool alpha = false)
     {
         byte[] Chunk(string type, byte[] data)
         {
@@ -817,11 +848,12 @@ public class FbxConvertTests : IDisposable
             return new[] { (byte)(data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length }.Concat(body)
                 .Concat(new[] { (byte)(crc >> 24), (byte)(crc >> 16), (byte)(crc >> 8), (byte)crc }).ToArray();
         }
-        var raw = new byte[h * (1 + w * 6)];
+        var raw = new byte[h * (1 + w * (alpha ? 8 : 6))];
+        for (int i = 0; i < raw.Length; i++) if (i % (1 + w * (alpha ? 8 : 6)) != 0) raw[i] = 255;   // white, and opaque where there is an alpha
         uint adler = PngCodec.Adler32(raw, false);
         var z = new List<byte> { 0x78, 0x01, 0x01, (byte)raw.Length, (byte)(raw.Length >> 8), (byte)~raw.Length, (byte)(~raw.Length >> 8) };
         z.AddRange(raw); z.AddRange(new[] { (byte)(adler >> 24), (byte)(adler >> 16), (byte)(adler >> 8), (byte)adler });
-        var ihdr = new byte[] { (byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 16, 2, 0, 0, 0 };
+        var ihdr = new byte[] { (byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h, 16, (byte)(alpha ? 6 : 2), 0, 0, 0 };
         return new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.Concat(Chunk("IHDR", ihdr)).Concat(Chunk("IDAT", z.ToArray())).Concat(Chunk("IEND", new byte[0])).ToArray();
     }
 
@@ -858,6 +890,23 @@ public class FbxConvertTests : IDisposable
         lines = FbxConvert.ApplyPicks(m16, rows);
         Assert.Equal("OPAQUE", m16.Materials[0].AlphaMode); Assert.Contains(lines, l => l.StartsWith("WARNING: Decal: Decal_Base_color.png cannot go under"));
         File.Delete(deep);
+        // ... and one WITH an alpha channel, which cannot be read either: it replaces the opacity as any picture with its own
+        // alpha does, and that is said - whether it is see-through at all is not known here
+        var m16a = FbxConvert.Read(Decal(), out rows, out _);
+        rows[0].Picked = Write("mine16.png", Png16(2, 2, alpha: true));
+        lines = FbxConvert.ApplyPicks(m16a, rows);
+        Assert.Equal("BLEND", m16a.Materials[0].AlphaMode);
+        Assert.Contains(lines, l => l.StartsWith("WARNING: Decal: mine16.png has an alpha channel this reader cannot read"));
+        // a PART's colour goes under the opacity even when its material's row lost it
+        var part = FbxConvert.Read(Decal(), out rows, out _);
+        byte[] opacity = Alpha(part, 0);
+        rows[0].Picked = Write("big.png", Png(4, 4, 9));
+        rows.Single(r => r.Part == "Obj0").Picked = Write("fits.png", Png(2, 2, 70));
+        lines = FbxConvert.ApplyPicks(part, rows);
+        int own = part.Materials.FindIndex(x => x.Name == "Decal @ Obj0");
+        Assert.Equal("BLEND", part.Materials[own].AlphaMode); Assert.Equal(opacity, Alpha(part, own));
+        Assert.Contains(lines, l => l.StartsWith("Decal on Obj0: fits.png") && l.Contains("under the FBX's opacity picture"));
+        File.Delete(Path.Combine(dir, "tex", "big.png")); File.Delete(Path.Combine(dir, "tex", "fits.png")); File.Delete(Path.Combine(dir, "tex", "mine16.png"));
         // a JPEG has no decoder here: the same answer, from its first bytes
         Write("Decal_Base_color.jpg", new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
         FbxConvert.Read(Decal(), out rows, out _);
@@ -966,6 +1015,14 @@ public class FbxConvertTests : IDisposable
         };
         lines = FbxConvert.PickFromFolder(both, folder);
         Assert.EndsWith("/Deck_Albedo.png", both[0].Picked); Assert.EndsWith("/Common_Albedo.png", both[1].Picked); Assert.Equal(2, lines.Count);
+        // a name the FBX gives that a path cannot hold: looked for by its text, not found, nothing thrown (the search runs
+        // inside the first conversion now)
+        var odd = new List<FbxTextureRow> { new FbxTextureRow { Material = "Odd", FromFbx = "tex/Hu|ll<.png", FbxState = "missing", HasUv = true } };
+        Assert.Equal("Odd: Hu|ll<.png not found", Assert.Single(FbxConvert.PickFromFolder(odd, folder)));
+        // a damaged twin in the folder next door does not make two of one that can be read
+        string twins = Path.Combine(dir, "twins"); Directory.CreateDirectory(Path.Combine(twins, "a")); Directory.CreateDirectory(Path.Combine(twins, "b"));
+        File.WriteAllBytes(Path.Combine(twins, "a", "Hull_Base_color.png"), Png(2, 2, 2).Take(20).ToArray()); File.WriteAllBytes(Path.Combine(twins, "b", "Hull_Base_color.png"), Png(2, 2, 2));
+        Assert.Equal(Path.Combine(twins, "b", "Hull_Base_color.png").Replace('\\', '/'), Pick(twins));
     }
 
 

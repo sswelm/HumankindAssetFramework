@@ -6794,18 +6794,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     held white and that alpha, with the flat grey as its factor. A pick replaced the texture (opaque) and kept the
     grey factor (20% darker). Now the colour goes under the opacity (`UnderOpacity`) and the factor turns white.
     None on such a material now restores what the FBX gives (it took the opacity out before).
-  - **An independent review before the push found nine things, all fixed in the same commit:** a texture the FBX
+  - **An independent review before the push found nine things, fixed in a second commit:** a texture the FBX
     names for another slot taken as the colour (`Hull_Specular_Color.png`); a shorter name matching another set
     (`Wheel_Albedo` for `Wheel_Front_Normal`: the texture's name must now go on with a map word, `OfSet`); a texture
     name with a character a path cannot hold failing the read; the lost-opacity line never reaching the report (now
     a WARNING line); a 16-bit PNG picked over an opacity left BLEND without it; a found picture's own alpha
     replacing the FBX's opacity; None removing the opacity; a texture in a drive's root listing the current folder;
     and the same picture in two folders chosen silently (now not told apart).
+  - **A second review, of that fix commit, found eight more, fixed in a third:** a kept pick gone stale on a found
+    row left the copy flat while the report named the picture; a 16-bit PNG with an alpha channel replaced the
+    opacity without a word; a part's pick stayed opaque when its material's row had lost the opacity; the folder
+    search read the FBX's names through `System.IO.Path` (a `|` failed the conversion once the search ran inside
+    it); a single letter counted as a map word anywhere (`Wheel_R_Normal` took `Wheel_Albedo`); "nothing to do" was
+    said over a row whose picture lay there unused; two spellings in one folder, and a damaged twin next door,
+    were refused as a tie; the dialog said a damaged found picture twice and put its warnings last, past the cut.
   - **Measured on the half-track** (outside Unity, the same code): three of three colour pictures found, 1.4 s,
     the decal picture equal to `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, a Blender render of the
     copy equal to the render of a copy with the three files picked by hand, apart from one pixel by one level.
     Not seen in the Cutter's window; the dialog is compile-checked, not shown on screen.
-  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 71; the plants and what is not covered are in `docs/Testing.md`.
+  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 72; the plants and what is not covered are in `docs/Testing.md`.
 - **Vehicle Lab, Rigid links: the wheels can set the track's pace; a roller under the belt's line is passed over
   (2026-12-07).** Reported on the T-28 right after its faces were fixed: "the tracks even at highest speed are moving
   at a snail pace", and with a crop of a return roller, "there is also something weird going on at some of the wheels".

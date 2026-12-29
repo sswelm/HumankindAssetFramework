@@ -495,24 +495,32 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   - *The same set only.* After the shared name, the texture the FBX names must go on with a map word (`Normal`,
     `Roughness`, `Metallic`, `Opacity`, `AO`, `Specular`, `Emissive`, `Height` and their usual short forms).
     `Wheel_Albedo.png` is therefore not taken for `Wheel_Front_Normal.png`, nor `Material_Base_color.png` for
-    `Material.001_Normal.png`: those are other sets. A picture the FBX already names for another slot of the material
-    (`Hull_Specular_Color.png`) is never its colour.
+    `Material.001_Normal.png`: those are other sets. A single letter (`N`, `R`, `M`) counts as a map word only as
+    the last word of the name, so `Wheel_Albedo.png` is not taken for `Wheel_R_Normal.png` either. A picture the FBX
+    already names for another slot of the material (`Hull_Specular_Color.png`) is never its colour. One case is still
+    taken wrongly: a set whose own name ends in a map word (`Roof_Metal_Normal.png`) gets `Roof_Albedo.png` when
+    `Roof_Metal_Albedo.png` is not there. The row names the file it took; **None** or a pick corrects it.
   - *Several candidates.* The colour word decides in the order above, then `.png`, `.jpg`, `.jpeg`, `.tga`, then the
-    shallowest folder. Not told apart, so none is used and the row names them: two candidates from two different sets
-    (`Hull_Albedo` and `Common_Albedo`, when the material names `Hull_Normal` and `Common_Roughness`), and the same
-    picture name at the same depth in two folders.
+    shallowest folder, then the name. Not told apart, so none is used and the row names them: two candidates from two
+    different sets (`Hull_Albedo` and `Common_Albedo`, when the material names `Hull_Normal` and `Common_Roughness`),
+    and the same picture at the same depth in two folders. **Texture folder…** with the folder to take it from
+    settles such a row.
   - *A material with an opacity picture.* When the FBX gives a material an opacity picture and no colour, the colour
     goes under it: the copy holds one picture with the colour and that opacity, and the material stays see-through
     where it was. This holds for a picture found, picked for the material or picked for one part. It needs a PNG (8
     bits a channel, not interlaced) or a TGA of the opacity picture's size. A picture that cannot be combined (a
     JPEG, a 16-bit PNG, another size) is not used by itself, and the row says why; picking it by hand uses it, makes
     the material opaque, and the conversion dialog says so in a WARNING line. A picked picture with transparency of
-    its own replaces both, as before; a found one never does (its colour goes under the FBX's opacity). **None** on
+    its own replaces both, as before; a found one never does (its colour goes under the FBX's opacity). A picked
+    16-bit or interlaced PNG that has an alpha channel also replaces both, with a WARNING: its pixels are not read
+    here, so whether it is see-through at all is not known. **None** on
     such a material means no colour texture: the flat colour under the FBX's opacity, as the FBX gives it. (Before
     2026-12-29 None also removed the opacity.)
-  - *Not found this way:* a material that names no texture at all (nothing to look beside), a picture named
-    after the material instead of after its other textures, and a set whose names do not use a map word
-    (`Hull_2K_Normal.png`). The question below, **Texture folder…** and a pick in the row remain.
+  - *Not found this way:* a material that names no texture at all (nothing to look beside); a picture named
+    after the material instead of after its other textures; a colour picture whose name goes on after the colour
+    word (`Hull_BaseColor_4K.png`, `hull_diff_4k.png`, `Hull_Diffuse_Color.png`) or ends in a short code
+    (`_BC`, `_D`); and a set whose other pictures use words outside the list (`_Norm`, `_Rgh`, `_Met`, `MaskMap`).
+    The question below, **Texture folder…** and a pick in the row remain.
   - *Only here.* The Vehicle Lab and the Model Factory, reading the `.fbx` itself, still show Blender's flat colour:
     convert in the Cutter or the Fuser and give them the `_fbx.glb`.
   - *An older copy.* Picking an `.fbx` whose `name_fbx.glb` was written before this asks before replacement, as any
@@ -526,7 +534,7 @@ on that copy. The Vehicle Lab and the Model Factory take an `.fbx` directly, as 
   `name_fbx.textures.json` as a pick. A folder that holds the same picture twice at one depth (a `Texture` and a
   `4K Texture` folder under the one you picked) is not decided for you: the dialog names both, and picking one of
   the two folders settles it. After a skipped question the texture list's title says how many materials are
-  `without a colour picture`.
+  `without a colour picture` (a row whose picture lies there unused counts too).
 - **A texture for one part only.** Click a part row in the list (as for highlighting it). Under the textures, a
   **Part '…' - its own textures** section lists the materials that part draws, with the same **…** / **None** / **FBX**
   buttons. A pick there gives that part alone a copy of the material (`<material> @ <part>`); every other part keeps the

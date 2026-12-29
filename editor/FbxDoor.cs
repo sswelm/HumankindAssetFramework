@@ -104,7 +104,10 @@ public static class FbxDoor
         {
             string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
             if (string.IsNullOrEmpty(folder)) return;
-            var lines = FbxConvert.PickFromFolder(rows, folder);
+            List<string> lines;
+            // the conversion is running: whatever the search runs into, it goes on without the folder's textures
+            try { lines = FbxConvert.PickFromFolder(rows, folder); }
+            catch (Exception e) { Debug.LogWarning("[HAF] the texture folder " + folder + " could not be searched for " + fbx + ": " + e); lines = new List<string> { "the folder could not be searched (" + e.Message + ")" }; }
             int taken = lines.Count(l => l.Contains(" -> "));
             Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
             lastFolder = folder; folderNoteFbx = fbx;
@@ -130,18 +133,22 @@ public static class FbxDoor
         var lines = report.Replace("\r\n", "\n").Split('\n');
         var sb = new System.Text.StringBuilder();
         sb.AppendLine(lines[0]);   // parts, triangles, materials, textures
+        // the warnings FIRST: the dialog is cut to a length, and a model of thirty materials lost them at its end
+        foreach (var l in lines) if (l.StartsWith("IGNORED") || l.StartsWith("WARNING")) { sb.AppendLine(); sb.AppendLine(l); }
         var mrows = FbxConvert.MaterialRows(rows).ToList();
         var tex = mrows.Where(Textured).ToList();
         if (tex.Count > 0) { sb.AppendLine(); sb.AppendLine("Textures:"); foreach (var r in tex) sb.AppendLine("  " + r.Material + ": " + r.Describe()); }
         // a material that names other textures and no colour, with none found: something CAN be done (the question at the
         // first conversion was skipped, or gave nothing)
         var colourless = mrows.Where(r => !r.NeedsPick && FbxConvert.WantsFolder(r)).ToList();
-        int flat = mrows.Count(r => !r.NeedsPick && !Textured(r)) - colourless.Count;
+        // a colour picture that lies there and was not used (several not told apart, one that cannot keep the opacity)
+        var noted = mrows.Where(r => !r.NeedsPick && !Textured(r) && !r.PickedNone && !string.IsNullOrEmpty(r.BesideNote)).ToList();
+        int flat = mrows.Count(r => !r.NeedsPick && !Textured(r)) - colourless.Count - noted.Count;
         if (colourless.Count > 0)
             sb.AppendLine((tex.Count > 0 ? "" : "\n") + colourless.Count + (colourless.Count == 1 ? " material names" : " materials name") + " other textures and no colour picture (" + string.Join(", ", colourless.Take(6).Select(r => r.Material))
                 + (colourless.Count > 6 ? ", ..." : "") + "): Texture folder… or a pick in the rows gives one.");
         if (flat > 0) sb.AppendLine((tex.Count > 0 ? "" : "\n") + flat + (flat == 1 ? " material is a flat colour" : " materials are flat colours") + " (no texture in the FBX - nothing to do).");
-        foreach (var r in mrows.Where(r => !r.NeedsPick && !Textured(r) && !r.PickedNone && !string.IsNullOrEmpty(r.BesideNote))) sb.AppendLine("  " + r.Material + ": " + r.BesideNote);
+        if (noted.Count > 0) { sb.AppendLine(); sb.AppendLine("A COLOUR PICTURE WAS NOT USED (see the rows under the source field):"); foreach (var r in noted) sb.AppendLine("  " + r.Material + ": " + r.BesideNote); }
         var need = mrows.Where(r => r.NeedsPick).ToList();
         if (need.Count > 0)
         {
@@ -150,7 +157,6 @@ public static class FbxDoor
         }
         var parts = rows.Where(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0)).ToList();
         if (parts.Count > 0) { sb.AppendLine(); sb.AppendLine("Per part:"); foreach (var r in parts) sb.AppendLine("  " + r.Part + " (" + (r.Material.Length > 0 ? r.Material : "no material") + "): " + r.Describe()); }
-        foreach (var l in lines) if (l.StartsWith("IGNORED") || l.StartsWith("WARNING")) { sb.AppendLine(); sb.AppendLine(l); }
         int left = Array.FindIndex(lines, l => l.StartsWith("Left out"));
         if (left >= 0) { sb.AppendLine(); sb.AppendLine("Some textures could not be kept and are left out - see the rows (UNSUPPORTED)."); }
         int shading = Array.FindIndex(lines, l => l.StartsWith("Shading differs from a Blender glTF export on "));
@@ -189,7 +195,8 @@ public static class FbxDoor
         if (rows == null || rows.Count == 0) return false;
         var mrows = FbxConvert.MaterialRows(rows).ToList();
         int missing = 0, textured = 0, colourless = 0;
-        foreach (var r in mrows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; else if (FbxConvert.WantsFolder(r)) colourless++; }
+        // a row whose colour picture lies there unused (BesideNote) is not "nothing to do" either
+        foreach (var r in mrows) { if (r.NeedsPick) missing++; else if (Textured(r)) textured++; else if (FbxConvert.WantsFolder(r) || (!r.PickedNone && !string.IsNullOrEmpty(r.BesideNote))) colourless++; }
         int flat = mrows.Count - missing - textured - colourless;
         int partPicks = rows.Count(r => r.Part.Length > 0 && (r.PickedNone || r.Picked.Length > 0));
         // the title says whether anything needs doing; the list opens by itself only when something does (a model with

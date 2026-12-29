@@ -1333,7 +1333,7 @@ The door (`editor/FbxConvert.cs`) gives a material without a colour texture the 
 textures, and asks for the texture folder at the first conversion when a colour is still unknown. Neither is held to
 Blender: Blender shows such a material in its flat colour, and the reader's model still does. The rule is the door's
 own, so its tests are its only gate.
-- **`Tests/FbxConvertTests.cs`, twenty-two tests (49 to 71):** the picture found and used, with nothing kept in the
+- **`Tests/FbxConvertTests.cs`, twenty-three tests (49 to 72):** the picture found and used, with nothing kept in the
   sidecar; None and a pick over it; ten names for the colour word; which picture belongs to a set (the map word
   after the shared name, another slot's picture never taken, a name a path cannot hold, two sets that are not told
   apart, the same name in two folders); a damaged picture found (the conversion goes on, with a WARNING line); a
@@ -1341,18 +1341,28 @@ own, so its tests are its only gate.
   out; None on such a material and on one part of it; a colour of another size, a 16-bit PNG and a JPEG (not used,
   by name; a pick says what is lost and the report carries the line); the question asked once, before anything is
   written, and not for a known colour, a second conversion, handed-in picks or kept picks; the folder search for a
-  colourless material, alone and beside a missing texture.
-- **Twenty-one plants, each caught by a named test.** The first run left two alive (the separator after the shared
-  name, and another slot's picture taken as the colour): the map-word rule hid both. Each has a case of its own now.
-  The others: the factor not turned white; the question asked with a copy present; a damaged found picture failing
-  the conversion; the opacity check left out; the alpha not copied; two sets not refused; a noted row asked for a
-  folder; the extension ranked before the colour word; None not refusing the found picture; any next word taken as a
-  map word; a short map word taken as a prefix; two folders not refused; a found picture's alpha kept; None taking
-  the opacity out; the warning missing from the report; a 16-bit PNG taken to have an alpha; a name read through
-  `System.IO.Path`; a row without its list of names; a part's None keeping the white factor.
-- **An independent review before the push** (one reviewer, the built test assembly in a scratch folder) found nine
-  defects in the first version; the root `CHANGELOG.md` lists them. All are fixed and each has a test above, except
-  the drive-root listing (read, not run: no fixture writes to a drive's root).
+  colourless material, alone and beside a missing texture, with a name a path cannot hold and with a damaged twin
+  in the folder next door; a kept pick gone stale on a found row (the found picture stays on); a 16-bit PNG with
+  an alpha channel (it replaces the opacity, with a WARNING); a part's colour under the opacity after its
+  material's row lost it.
+- **Thirty plants, each caught by a named test.** The first run of twenty-one left two alive (the separator after
+  the shared name, and another slot's picture taken as the colour): the map-word rule hid both. Each has a case of
+  its own now. The others: the factor not turned white; the question asked with a copy present; a damaged found
+  picture failing the conversion; the opacity check left out; the alpha not copied; two sets not refused; a noted
+  row asked for a folder; the extension ranked before the colour word; None not refusing the found picture; any
+  next word taken as a map word; a short map word taken as a prefix; two folders not refused; a found picture's
+  alpha kept; None taking the opacity out; the warning missing from the report; a 16-bit PNG taken to have an
+  alpha; a name read through `System.IO.Path` (in the read and in the folder search); a row without its list of
+  names; a part's None keeping the white factor; a stale kept pick leaving a found row flat; an unreadable alpha
+  channel not said; a part left opaque; a single letter taken as a map word anywhere; two spellings in one folder
+  refused; a damaged twin refused as a tie; an unclear row left out of the folder search; a damaged found picture
+  said twice.
+- **Two independent reviews** (one reviewer each, on the built test assembly in a scratch folder): the first, before
+  the push, found nine defects in the first commit; the second, of the fix commit, found eight more. The root
+  `CHANGELOG.md` lists both. Each fixed one has a test above, except the drive-root listing (read, not run: no
+  fixture writes to a drive's root) and the dialog's wording and order (`FbxDoor.ShortReport`, compile-checked).
+  One finding is documented and not fixed: a set whose own name ends in a map word (`Roof_Metal_Normal`) takes
+  the shorter set's picture when its own is absent.
 - **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
   the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
   `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, equal in every decoded pixel; a second conversion
