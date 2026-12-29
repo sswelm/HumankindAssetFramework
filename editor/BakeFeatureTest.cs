@@ -1004,8 +1004,8 @@ public static class BakeFeatureTest
         foreach (float mappedV in new[] { -0.125f, 0.125f, 0.625f, 1.125f, 1.375f })
         {
             float along = (mappedV - TiledSheetV0) / (TiledSheetV1 - TiledSheetV0);
-            float at = Mathf.Lerp(bandLow, bandHigh, along);
-            fault = Shown(alongU ? new Vector2(at, bandAcross) : new Vector2(bandAcross, at), mappedV, "the band");
+            float baked = Mathf.Lerp(bandLow, bandHigh, along);
+            fault = Shown(alongU ? new Vector2(baked, bandAcross) : new Vector2(bandAcross, baked), mappedV, "the band");
             if (fault != null) return fault;
         }
         return null;
