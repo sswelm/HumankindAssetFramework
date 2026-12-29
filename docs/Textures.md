@@ -12,7 +12,8 @@ At bake time, each source material's **albedo** is extracted to
 `Assets/FactorySource/<Model>/<Model>_matNN_<matname>_albedo.png` (Blender-side, from the GLB/FBX's textures).
 The baker packs the textures into **one atlas** (`<Model>_Atlas`), remaps each submesh's UVs to its material's
 rectangle, merges the submeshes, and block-compresses the result. Since 0.5.7, eligible materials with identical
-albedo file contents and baked repeats share a cell. The bake log names the sharing materials. Swatches, cells
+albedo file contents and baked repeats share a cell (two *tiled* materials, since 2026-12-29, only when their cells
+also hold the same range of the picture: the same run, to the bit). The bake log names the sharing materials. Swatches, cells
 with baked surface detail, static flag or tint cells, and static materials with surface maps keep separate cells.
 Whole-atlas UVs and animated flag or banner tinting preserve per-material packing. Opaque atlases use **DXT1**; when a
 source albedo carries meaningful alpha (>1% transparent samples — cutout foliage, rigging cards), **every**
@@ -90,6 +91,12 @@ relying on texture wrap. The static path's glbconv integer-shifts them back, and
 FACE into its cell (the three corners lose the same whole tiles, `AtlasFoldRules`); the animated path folds each
 UV on its own into [0,1) at remap time. Diagnose via the OBJ's `vt` range or a GLB accessor scan — if UVs span e.g.
 [3.0..4.0], this was it (pre-fix bakes).
+
+**A part draws pieces of another part's picture, and the Vehicle Lab shows it right** (the Console has a `tiled
+material` line) → one picture is repeated by one part (a track band running over 1.85 tiles) and used once by others
+(the wheels). The bake put whole repeats of the picture into the cell and spread every part over the band's run.
+Fixed 2026-12-29: the cell holds exactly the range of the picture the model uses (`AtlasTileRules`). **Bake the model
+again.**
 
 **A panel drawn as stripes, a window drawn as its frame's colour (static bake)** → the face's mapping touches a
 tile edge (0 to 1 exactly, or a hair past it) and the bake folded its corners one by one onto the same line of the

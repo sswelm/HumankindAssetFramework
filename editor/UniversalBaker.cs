@@ -2035,16 +2035,16 @@ public static partial class UniversalBaker
     //   <name>_NormalAtlas   — standard-RGB tangent normals, DXT5 (the game's district shader; encoding empirical)
     //   <name>_RoughAtlas    — roughness, DXT1
     //   <name>_NormalAtlasPrev — DXT5nm-swizzled copy (x->A, y->G) for the STANDARD-shader editor preview material
-    static void BuildSurfaceAtlases(string name, BakeConfig cfg, List<Material> matList, Rect[] rects, int w, int h)
+    static void BuildSurfaceAtlases(string name, BakeConfig cfg, Material[] materials, Rect[] rects, TileSpan[] spans, int w, int h)
     {
         try
         {
-            if (rects == null || matList == null || w <= 0 || h <= 0) return;
+            if (rects == null || w <= 0 || h <= 0) return;
             string texDir = SurfaceMapDir(cfg);
             if (!Directory.Exists(texDir)) { Debug.Log($"[Factory] {name}: no Textures/ folder next to the model — surface atlases skipped."); return; }
 
             // Avoid two full-size mipmapped textures when the source only has albedos or unrelated maps.
-            var stems = matList.Take(rects.Length).Select(SurfaceMapStem).ToArray();
+            var stems = materials.Take(rects.Length).Select(SurfaceMapStem).ToArray();
             if (!stems.Any(stem => File.Exists(Path.Combine(texDir, stem + SurfaceNormalSuffix))))
             {
                 Debug.Log($"[Factory] {name}: Textures/ has no matching *_Normal.png — surface atlases skipped.");
@@ -2056,8 +2056,8 @@ public static partial class UniversalBaker
             int found = 0;
             for (int i = 0; i < stems.Length; i++)
             {
-                if (BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceNormalSuffix), normal, rects[i])) found++;
-                BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceRoughSuffix), rough, rects[i]);
+                if (BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceNormalSuffix), normal, rects[i], spans[i])) found++;
+                BlitFileIntoRect(Path.Combine(texDir, stems[i] + SurfaceRoughSuffix), rough, rects[i], spans[i]);
             }
             if (found == 0)
             {
@@ -2110,7 +2110,7 @@ public static partial class UniversalBaker
                 pair.tex.name = name + pair.sfx;
                 AssetDatabase.CreateAsset(pair.tex, p);
             }
-            Debug.Log($"[Factory] {name}: surface atlases packed ({found}/{matList.Count} materials had maps) -> _NormalAtlas / _RoughAtlas (+ preview swizzle)");
+            Debug.Log($"[Factory] {name}: surface atlases packed ({found}/{materials.Length} materials had maps) -> _NormalAtlas / _RoughAtlas (+ preview swizzle)");
         }
         catch (OperationCanceledException) { throw; }   // a bake-test cancel passes through every wrapper (review of 610711c)
         catch (Exception e) { Debug.LogWarning("[Factory] surface atlases: " + e.Message); }
@@ -2142,7 +2142,7 @@ public static partial class UniversalBaker
         catch { return false; }   // no model file to look beside: BuildSurfaceAtlases stops on the same path
     }
 
-    static bool BlitFileIntoRect(string file, Texture2D atlas, Rect r)
+    static bool BlitFileIntoRect(string file, Texture2D atlas, Rect r, TileSpan span)
     {
         if (!File.Exists(file)) return false;
         var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
@@ -2152,16 +2152,28 @@ public static partial class UniversalBaker
         var sp = src.GetPixels32();
         int sw2 = src.width, sh2 = src.height;
         var dst = new Color32[rw * rh];
+        var columns = new (int first, int end)[rw];
+        for (int x = 0; x < rw; x++)
+            columns[x] = AtlasTileRules.SurfacePixelRange(x, rw, sw2, span.WindowU, span.U0, span.SpanU);
         for (int y = 0; y < rh; y++)
         {
-            int sy0 = y * sh2 / rh, sy1 = Mathf.Max(sy0 + 1, (y + 1) * sh2 / rh);
+            var (sy0, sy1) = AtlasTileRules.SurfacePixelRange(y, rh, sh2, span.WindowV, span.V0, span.SpanV);
             for (int x = 0; x < rw; x++)
             {
-                int sx0 = x * sw2 / rw, sx1 = Mathf.Max(sx0 + 1, (x + 1) * sw2 / rw);
+                var (sx0, sx1) = columns[x];
                 long rSum = 0, gSum = 0, bSum = 0, aSum = 0; int n = 0;
+                int firstColumn = sx0 % sw2;
                 for (int sy = sy0; sy < sy1; sy++)
+                {
+                    int row = (sy % sh2) * sw2;
+                    int column = firstColumn;
                     for (int sx = sx0; sx < sx1; sx++)
-                    { var c = sp[sy * sw2 + sx]; rSum += c.r; gSum += c.g; bSum += c.b; aSum += c.a; n++; }
+                    {
+                        var c = sp[row + column];
+                        rSum += c.r; gSum += c.g; bSum += c.b; aSum += c.a; n++;
+                        if (++column == sw2) column = 0;
+                    }
+                }
                 dst[y * rw + x] = new Color32((byte)(rSum / n), (byte)(gSum / n), (byte)(bSum / n), (byte)(aSum / n));
             }
         }
@@ -2833,13 +2845,14 @@ public static partial class UniversalBaker
     }
 
     // Packs one cell per eligible albedo and expands the result back to one rect per material.
-    // Materials with different repeats, or cells used individually by a later bake step, stay separate.
+    // Materials with different repeats, tiled materials whose cells hold different ranges of the picture
+    // (TileSpan.WindowKey), or cells used individually by a later bake step, stay separate.
     static Rect[] PackCells(Texture2D atlas, Texture2D[] albs, IReadOnlyList<string> albedoIds, bool[] ownCell, TileSpan[] spans, int maxDim, string name, string[] labels)
     {
         if (albedoIds == null) return atlas.PackTextures(albs, 2, maxDim);
 
         int n = albs.Length;
-        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, i => (albs[i].width, albs[i].height, spans[i].RU, spans[i].RV));
+        int[] owner = AtlasCellRules.CellOwners(ownCell, albedoIds, i => (albs[i].width, albs[i].height, spans[i].RU, spans[i].RV), i => spans[i].WindowKey);
         var groups = Enumerable.Range(0, n).GroupBy(i => owner[i]).ToArray();
         if (groups.Length == n) return atlas.PackTextures(albs, 2, maxDim);
 
@@ -2852,6 +2865,25 @@ public static partial class UniversalBaker
         var shared = groups.Where(g => g.Count() > 1).Select(g => string.Join(" = ", g.Select(i => labels[i])));
         Debug.Log($"[Factory] {name} one atlas cell per picture: {n} materials in {groups.Length} cell(s) ({string.Join("; ", shared)})");
         return rects;
+    }
+
+    // Measure coverage before tiling and packing change how much of a picture's cutout survives in the atlas.
+    static bool SourceHasAlpha(Texture2D[] albedos, bool opaqueAlbedo)
+    {
+        if (opaqueAlbedo) return false;
+        foreach (var albedo in albedos)
+        {
+            if (albedo == null) continue;
+            var pixels = albedo.GetPixels32();
+            int transparent = 0, sampled = 0;
+            for (int i = 0; i < pixels.Length; i += 97)
+            {
+                sampled++;
+                if (pixels[i].a < 250) transparent++;
+            }
+            if (BakerRules.KeepsAlpha(opaqueAlbedo, transparent, sampled)) return true;
+        }
+        return false;
     }
 
     static void FinishPackedAlbedo(Texture2D atlas, Rect[] rects, bool srcHasAlpha, BakeConfig cfg, bool[] shaded)
@@ -2877,13 +2909,18 @@ public static partial class UniversalBaker
         atlas.Apply();
     }
 
-    // ---- TILED MATERIALS (2026-09-17): see BakerRules.TileRepeats. Per atlas cell: the material's UV span, whether each
-    // axis is tiled, and the repeats baked into the cell image. Both atlas paths (static below, animated in
-    // BuildMultiAtlasAndRemap) measure BEFORE packing, pre-tile the cell image, and remap linearly on tiled axes. ----
+    // ---- TILED MATERIALS (2026-09-17): see BakerRules.TileRepeats and AtlasTileRules. Per atlas cell: the material's UV
+    // span, whether each axis is tiled, and what its cell image holds along it: the range of the picture the run covers
+    // (WindowU / WindowV, since 2026-12-29) or, for a run too long for the picture, RU / RV whole repeats. Both atlas
+    // paths (static below, animated in BuildMultiAtlasAndRemap) measure BEFORE packing, make the cell image, and remap
+    // linearly on tiled axes. ----
     sealed class TileSpan
     {
         public float U0 = float.PositiveInfinity, U1 = float.NegativeInfinity, V0 = float.PositiveInfinity, V1 = float.NegativeInfinity;
         public int RU = 1, RV = 1;
+        // the cell holds the WINDOW of the picture this run covers, not whole repeats (AtlasTileRules; set by PreTileAlbedos)
+        public bool WindowU, WindowV;
+        public string WindowKey => AtlasTileRules.WindowKey(WindowU, U0, SpanU, WindowV, V0, SpanV);
         // the span over EVERY triangle (no outliers left out): the point-UV test reads it, as it did before the outlier rule
         public float RawU0 = float.PositiveInfinity, RawU1 = float.NegativeInfinity, RawV0 = float.PositiveInfinity, RawV1 = float.NegativeInfinity;
         public bool Any => !float.IsInfinity(U0);
@@ -2981,9 +3018,11 @@ public static partial class UniversalBaker
         return log;
     }
 
-    // Decide the repeats for every cell and replace the tiled ones' albedo with the pre-tiled image (same pixel size:
-    // the repeats share the texture's own resolution). Swatches and untiled cells are untouched. Returns the log lines.
-    static List<string> PreTileAlbedos(Texture2D[] albs, TileSpan[] spans, bool[] flatSwatch, string[] labels)
+    // Decide what every tiled cell holds and replace its albedo with that image (same pixel size: the repeats share the
+    // texture's own resolution). Per tiled axis: the window of the picture the run covers, so every coordinate reads the
+    // texel it was authored on, or - a run too long for the picture - capped whole repeats (AtlasTileRules).
+    // Swatches and untiled cells are untouched. Returns the log lines.
+    static List<string> PreTileAlbedos(Texture2D[] albs, TileSpan[] spans, bool[] flatSwatch, string[] labels, bool preserveSourceMapping = true)
     {
         var log = new List<string>();
         for (int i = 0; i < albs.Length; i++)
@@ -2993,19 +3032,23 @@ public static partial class UniversalBaker
             if (!ts.TiledU && !ts.TiledV) continue;
             ts.RU = BakerRules.TileRepeats(ts.SpanU, a.width, TileMinRepeatPx);
             ts.RV = BakerRules.TileRepeats(ts.SpanV, a.height, TileMinRepeatPx);
-            if (ts.RU == 1 && ts.RV == 1) continue;   // tiled but the texture is too small to hold a repeat
+            ts.WindowU = preserveSourceMapping && AtlasTileRules.Window(ts.TiledU, ts.SpanU, a.width, TileMinRepeatPx);
+            ts.WindowV = preserveSourceMapping && AtlasTileRules.Window(ts.TiledV, ts.SpanV, a.height, TileMinRepeatPx);
+            if (ts.RU == 1 && ts.RV == 1 && !ts.WindowU && !ts.WindowV) continue;   // tiled but the texture is too small to hold a repeat
             var src = a.GetPixels32(); int w = a.width, h = a.height;
             var dst = new Color32[src.Length];
+            var sx = new int[w];
+            for (int x = 0; x < w; x++) sx[x] = AtlasTileRules.SourcePixel(x, w, ts.WindowU, ts.U0, ts.SpanU, ts.RU);
             for (int y = 0; y < h; y++)
             {
-                int sy = (int)((long)y * ts.RV % h);
-                for (int x = 0; x < w; x++) dst[y * w + x] = src[sy * w + (int)((long)x * ts.RU % w)];
+                int sy = AtlasTileRules.SourcePixel(y, h, ts.WindowV, ts.V0, ts.SpanV, ts.RV);
+                for (int x = 0; x < w; x++) dst[y * w + x] = src[sy * w + sx[x]];
             }
             var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = a.name + "_tiled" };
             t.SetPixels32(dst); t.Apply();
             UnityEngine.Object.DestroyImmediate(a); albs[i] = t;
-            log.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
-                labels != null && i < labels.Length ? labels[i] : "material " + i, ts.SpanU, ts.SpanV, ts.RU, ts.RV, Mathf.Max(ts.SpanU / ts.RU, ts.SpanV / ts.RV)));
+            string label = labels != null && i < labels.Length ? labels[i] : "material " + i;
+            log.Add(AtlasTileRules.TiledLine(label, ts.TiledU, ts.TiledV, ts.WindowU, ts.WindowV, ts.U0, ts.U1, ts.V0, ts.V1, ts.RU, ts.RV));
         }
         return log;
     }
@@ -3638,17 +3681,7 @@ public static partial class UniversalBaker
         // hand-editing an extracted swatch into a larger real texture automatically returns that part to normal
         // UV mapping.
         var flatSwatch = albs.Select((a, i) => (shaded == null || !shaded[i]) && a != null && a.width <= 8 && a.height <= 8).ToArray();
-        // Cutout-alpha detection, MIRRORING the static multi branch (review finding 4, 2026-09-07: the beech-tree
-        // fix landed only there — this path still forced a=255, flattening animated cutout foliage into solid
-        // triangles and steering FinalizeAtlas to DXT1). Opaque sources keep the exact old behavior.
-        bool srcHasAlpha = false;
-        foreach (var a in albs)
-        {
-            if (cfg.opaqueAlbedo || a == null || srcHasAlpha) continue;
-            var sp = a.GetPixels32(); int tr = 0, seen = 0;
-            for (int i = 0; i < sp.Length; i += 97) { seen++; if (sp[i].a < 250) tr++; }
-            if (BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen)) srcHasAlpha = true;   // >1% transparent samples = intentional alpha, not noise - unless the entry asks for a solid atlas
-        }
+        bool srcHasAlpha = SourceHasAlpha(albs, cfg.opaqueAlbedo);
         var atlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
         // the submesh -> cell names (see the ladder note below) are needed BEFORE packing now: tiled materials are
         // measured over the skinned meshes and their cell image pre-tiled, then packed

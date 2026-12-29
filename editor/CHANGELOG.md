@@ -28,6 +28,33 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     keeps the FBX's opacity and uses the material's own colour.
   - Picking an `.fbx` again whose copy was written before this asks before the copy is replaced. The Vehicle Lab
     and the Model Factory, reading an `.fbx` directly, are unchanged.
+- **Model Factory: a part keeps its own place in a picture that another part repeats** (2026-12-29, an Sd.Kfz. 251
+  half-track: "a texture issue with the dark circles in the final bake, where they get clustered, while in the Vehicle
+  Lab it looks fine"). The model's wheels and its track band use one picture, and the band repeats it 1.85 times along
+  its length. The bake calls such a material *tiled*. It filled the material's atlas cell with the picture twice,
+  whole, and spread every part over the band's run, so each wheel drew pieces of other wheels' pictures, a third of
+  the picture off. The cell now holds exactly the range of the picture the model uses, so every part shows the
+  picture where it was painted. The Console line says so: `tiled material '...': UVs span 1 x 1.8 tiles -> its cell
+  holds that range of the picture (U one tile, V -0.545 .. 1.303)`. A run too long for its picture (more tiles than
+  the picture has 48-pixel strips: long deck grain on a small texture) keeps whole repeats, as before; a run of up to
+  4 tiles needs only 16 pixels a tile (a stealth helicopter's 32-pixel pictures, run over 1.65 tiles). Static and
+  animated bakes go through the same step, including districts and props. Static normal and roughness maps
+  sample the same source UV range along windowed axes. Height-based UVs keep the previous atlas packing because
+  they sample the atlas in a coordinate frame derived from the baked geometry. The static bake measures cutout
+  coverage before resampling can change it.
+  **Bake the model again** to get it. A model without a tiled material bakes as before, and so does a tiled material
+  that keeps whole repeats. Every other tiled material gets a new picture in its cell on its next bake, also where
+  the old one sat right (a cell pixel now shows the source pixel under its centre). **Two tiled materials of one
+  picture share a cell only when their runs are the same**: where two such materials shared a cell before, each now
+  gets its own, the atlas is laid out anew, and Unit Retexture images painted over the old layout need to be updated
+  (by a count over 85 extracted models: Galleons gets two more cells, SailShipOfTheLine one, no other model any). Measured on that half-track, old code
+  against new in a throwaway Unity project (a one-off drill outside the repository; Testing.md, "A tiled cell holds
+  the picture's own range"): the mesh is the same to the bit; of the 23,926 vertices on the wheels' part of the
+  picture 100.0 % show the source picture's colour within 0.10 (before: 84.9 %), and of the 2,425 on the track strip
+  97.5 % (before: 87.3 %; the 60 that miss lie on the cell's border, at the end of the band's run). The share is a
+  weak measure (the old bake, wrong on screen, scores 84.9 %): the drawings of the two bakes show the difference. Seen
+  by the user in the Model Factory's preview after a re-bake on 2026-12-29 ("the wheels look right now"); not seen in
+  game yet.
 - **Vehicle Lab verifies the 90° yaw shortcut** (2026-12-29). The shortcut appears when the part bounds can confirm
   that adding 90° to **Orientation ▸ Yaw Z** clears the axis warning without standing a track on end. Oblique poses
   and uncertain wheel spacing can require a manual adjustment under **Orientation**. Both Generate backends now

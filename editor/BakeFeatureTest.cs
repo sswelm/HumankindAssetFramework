@@ -497,6 +497,81 @@ public static class BakeFeatureTest
                 else { Skip(res, "flat .tga swatches", "baked atlas not CPU-readable"); skip++; }
             }
 
+            // ---- A PICTURE ONE PART REPEATS AND ANOTHER DOES NOT (2026-12-29, AtlasTileRules.cs; the Sd.Kfz. 251
+            //      half-track, whose wheels drew pieces of other wheels' pictures): one material, one picture of four
+            //      colour bands. A band-shaped part runs 1.85 tiles along V (so the material is TILED), a second part
+            //      lies inside one tile, on the green band. The tiled cell must hold the picture's own range: the bake
+            //      that put round(1.85) = 2 whole repeats in the cell drew the second part blue. Read from the shipped
+            //      mesh and atlas: the texel under each part, against the band it was mapped on. Every place read is
+            //      the middle of a colour band, so the row tells a shift of more than an eighth of the picture, not a
+            //      texel. Once with the run along V (the half-track's), once along U (the cell's columns), and once
+            //      with a 64 px picture: too small for two repeats of 48 px, it used to be spread once over the run. ----
+            foreach (var (alongU, side) in new[] { (false, 256), (true, 256), (false, 64) })
+            {
+                string tag = (alongU ? "tiledpartu" : "tiledpartv") + (side < 96 ? "small" : "");
+                string sheet = WriteTiledSheet(tmp, tag, alongU, side);
+                string surfaceDir = Path.Combine(Path.GetDirectoryName(sheet), "Textures");
+                Directory.CreateDirectory(surfaceDir);
+                WriteBandPicture(Path.Combine(surfaceDir, "bands_Normal.png"), TiledNormalBands, alongU, 128);
+                WriteBandPicture(Path.Combine(surfaceDir, "bands_Roughness.png"), TiledRoughBands, alongU, 128);
+                var c = Cfg(tag, sheet); c.materialMode = MaterialMode.Multi;
+                var m = Bake(c, used, out var rSheet);
+                string fixture = "(along " + (alongU ? "U" : "V") + (side < 96 ? ", a " + side + " px picture" : "") + ")";
+                foreach (var (suffix, label, expected, tolerance) in new[]
+                {
+                    ("_Atlas", "a part reads its own place in a picture that another part repeats", TiledSheetBands, 60f),
+                    ("_NormalAtlas", "the normal atlas follows the tiled albedo", TiledNormalAtlasBands, 30f),
+                    ("_RoughAtlas", "the roughness atlas follows the tiled albedo", TiledRoughBands, 30f),
+                })
+                {
+                    string row = label + " " + fixture;
+                    var t = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + c.resourceName + suffix + ".asset");
+                    if (m == null || t == null)
+                    {
+                        Check(res, ref pass, ref fail, row, false, "no mesh or no atlas (" + rSheet.error + ")");
+                        continue;
+                    }
+                    string fault = TiledSheetFault(m, t, alongU, expected, tolerance, out bool readable);
+                    if (!readable) { Skip(res, row, "baked atlas not CPU-readable"); skip++; }
+                    else Check(res, ref pass, ref fail, row, fault == null,
+                        fault ?? "the part inside one tile and five places along the 1.85-tile strip show their mapped bands");
+                }
+            }
+
+            // Both height-mapped bakes should pack the same images. The 64 px colour sheet had only one repeat
+            // before windows were introduced, even with the tiled source UVs.
+            {
+                var tiled = Cfg("heighttiled", WriteTiledSheet(tmp, "heighttiled", false, 64));
+                var control = Cfg("heightuntiled", WriteTiledSheet(tmp, "heightuntiled", false, 64, tiled: false));
+                tiled.materialMode = control.materialMode = MaterialMode.Multi;
+                tiled.heightUV = control.heightUV = true;
+                var tiledAtlas = BakeAtlas(tiled, used);
+                var controlAtlas = BakeAtlas(control, used);
+                const string label = "height-based mapping keeps the atlas independent of short tiled source UVs";
+                if (tiledAtlas == null || controlAtlas == null)
+                    Check(res, ref pass, ref fail, label, false, "one of the bakes produced no atlas");
+                else if (!tiledAtlas.isReadable || !controlAtlas.isReadable)
+                { Skip(res, label, "baked atlas not CPU-readable"); skip++; }
+                else
+                {
+                    bool equal = tiledAtlas.width == controlAtlas.width && tiledAtlas.height == controlAtlas.height
+                        && tiledAtlas.GetPixels32().SequenceEqual(controlAtlas.GetPixels32());
+                    Check(res, ref pass, ref fail, label, equal, equal ? "identical atlas pixels" : "the atlases differ");
+                }
+            }
+
+            // Four transparent rows are over 1% in the source sheet but under 1% in its 1.85-tile window.
+            {
+                const string tag = "tiledcutout";
+                string sheet = WriteTiledSheet(tmp, tag, false, 256);
+                WriteBandPicture(Path.Combine(Path.GetDirectoryName(sheet), tag + "_bands.png"), TiledSheetBands, false, 256,
+                    cutoutRows: (152, 156));
+                var c = Cfg(tag, sheet); c.materialMode = MaterialMode.Multi;
+                var t = BakeAtlas(c, used);
+                Check(res, ref pass, ref fail, "a tiled cutout keeps its source alpha", t != null && t.format == TextureFormat.DXT5,
+                    t != null ? "atlas format " + t.format : "no atlas");
+            }
+
             // Tiny translucent materials can survive packing yet land entirely between the final alpha samples.
             // A real bake must keep the swatch's alpha by default and discard it when Solid atlas is ticked.
             {
@@ -879,6 +954,124 @@ public static class BakeFeatureTest
         File.WriteAllText(Path.Combine(d, name + ".obj"), sb.ToString());
         File.WriteAllText(Path.Combine(d, name + ".mtl"), mtl.ToString());
         return Path.Combine(d, name + ".obj");
+    }
+
+    // The tiled-sheet fixture (see its row): three upright rectangles side by side along X, at 0, 2 and 6 (the uneven
+    // spacing tells the reading which end is which, should a bake mirror the model).
+    //   INSIDE (x 0..1, 0.25 high): material `bands`, U 0.6..0.9, V 0.30..0.45 - inside one tile, on band 1 (green);
+    //   BAND   (x 2..3, 3 high):    material `bands`, U 0.1..0.2, V -0.30..1.55 - 1.85 tiles;
+    //   OTHER  (x 6..7, 1 high):    a second material, so the bake packs an atlas.
+    // The bands picture: four bands along V, a quarter of the picture each (TiledSheetBands, from V = 0 up).
+    // `alongU`: the same with U and V changed over (the run and the picture's bands along U).
+    // Neither material's name is part of the other picture's file name (the albedo lookup falls back on names).
+    static readonly Color32[] TiledSheetBands = { new Color32(200, 40, 40, 255), new Color32(40, 200, 70, 255), new Color32(50, 90, 220, 255), new Color32(220, 200, 40, 255) };
+    static readonly Color32[] TiledNormalBands = { new Color32(255, 0, 255, 255), new Color32(0, 255, 255, 255), new Color32(0, 0, 255, 255), new Color32(255, 255, 255, 255) };
+    // The exported RGB normal atlas has 35% of the source's relief strength.
+    static readonly Color32[] TiledNormalAtlasBands = { new Color32(172, 83, 255, 255), new Color32(83, 172, 255, 255), new Color32(83, 83, 255, 255), new Color32(172, 172, 255, 255) };
+    static readonly Color32[] TiledRoughBands = { new Color32(24, 24, 24, 255), new Color32(96, 96, 96, 255), new Color32(168, 168, 168, 255), new Color32(240, 240, 240, 255) };
+    const float TiledSheetV0 = -0.30f, TiledSheetV1 = 1.55f, TiledSheetInsideV = 0.375f;
+
+    static string WriteTiledSheet(string dir, string name, bool alongU, int side, bool tiled = true)
+    {
+        var d = Path.Combine(dir, name); Directory.CreateDirectory(d);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new StringBuilder();
+        sb.AppendLine("mtllib " + name + ".mtl");
+        void Rect(float x, float height, float u0, float u1, float v0, float v1)
+        {
+            sb.AppendLine(string.Format(inv, "v {0} 0 0", x)); sb.AppendLine(string.Format(inv, "v {0} 0 0", x + 1f));
+            sb.AppendLine(string.Format(inv, "v {0} {1} 0", x + 1f, height)); sb.AppendLine(string.Format(inv, "v {0} {1} 0", x, height));
+            void Vt(float u, float v) => sb.AppendLine(alongU ? string.Format(inv, "vt {0} {1}", v, u) : string.Format(inv, "vt {0} {1}", u, v));
+            Vt(u0, v0); Vt(u1, v0); Vt(u1, v1); Vt(u0, v1);
+        }
+        Rect(0f, 0.25f, 0.6f, 0.9f, 0.30f, 0.45f);
+        Rect(2f, 3f, 0.1f, 0.2f, tiled ? TiledSheetV0 : 0f, tiled ? TiledSheetV1 : 1f);
+        Rect(6f, 1f, 0f, 1f, 0f, 1f);
+        void Faces(int first) { sb.AppendLine($"f {first}/{first} {first + 1}/{first + 1} {first + 2}/{first + 2}"); sb.AppendLine($"f {first}/{first} {first + 2}/{first + 2} {first + 3}/{first + 3}"); }
+        sb.AppendLine("usemtl bands"); Faces(1); Faces(5);
+        sb.AppendLine("usemtl plain"); Faces(9);
+        File.WriteAllText(Path.Combine(d, name + ".obj"), sb.ToString());
+        var mtl = new StringBuilder();
+        mtl.AppendLine("newmtl bands"); mtl.AppendLine("map_Kd " + name + "_bands.png");
+        mtl.AppendLine("newmtl plain"); mtl.AppendLine("map_Kd " + name + "_plain.png");
+        File.WriteAllText(Path.Combine(d, name + ".mtl"), mtl.ToString());
+        WriteBandPicture(Path.Combine(d, name + "_bands.png"), TiledSheetBands, alongU, side);
+        WriteAlbedo(Path.Combine(d, name + "_plain.png"), new Color(0.6f, 0.6f, 0.62f), side);
+        return Path.Combine(d, name + ".obj");
+    }
+
+    static void WriteBandPicture(string path, Color32[] bands, bool alongU, int side, (int first, int end) cutoutRows = default)
+    {
+        var picture = new Texture2D(side, side, TextureFormat.RGBA32, false);
+        var px = new Color32[side * side];
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                var colour = bands[(alongU ? x : y) * bands.Length / side];
+                if (y >= cutoutRows.first && y < cutoutRows.end) colour.a = 0;
+                px[y * side + x] = colour;
+            }
+        picture.SetPixels32(px); picture.Apply();
+        File.WriteAllBytes(path, picture.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(picture);
+    }
+
+    // What is wrong with the tiled-sheet fixture's bake, or null: the texel under the INSIDE part's middle and under five
+    // places along the BAND, each against the picture's band at the coordinate the fixture mapped there.
+    static string TiledSheetFault(Mesh mesh, Texture2D atlas, bool alongU, Color32[] bands, float tolerance, out bool readable)
+    {
+        readable = false;
+        Color32[] px;
+        try { px = atlas.GetPixels32(); } catch { return null; }
+        if (px.Length == 0) return null;
+        readable = true;
+        Vector3[] v = mesh.vertices; Vector2[] uv = mesh.uv;
+        if (v.Length == 0 || uv.Length != v.Length) return "the baked mesh has no texture coordinates";
+        var b = mesh.bounds;
+        int axis = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
+        float low = b.min[axis], length = b.size[axis];
+        if (length <= 0f) return "the baked mesh has no length";
+        var at = v.Select(p => (p[axis] - low) / length).ToArray();
+        // the parts lie at 0..1/7, 2/7..3/7 and 6/7..1 of the length, or mirrored
+        bool mirrored = at.Any(s => s > 0.52f && s < 0.76f);
+        if (mirrored == at.Any(s => s > 0.24f && s < 0.48f)) return "the fixture's three parts were not found along the model's length";
+        var inside = Enumerable.Range(0, v.Length).Where(i => mirrored ? at[i] > 0.8f : at[i] < 0.2f).ToArray();
+        var band = Enumerable.Range(0, v.Length).Where(i => at[i] > 0.24f && at[i] < 0.76f).ToArray();
+        if (inside.Length == 0 || band.Length == 0) return "a part of the fixture has no vertices in the baked mesh";
+
+        string Shown(Vector2 where, float mappedV, string what)
+        {
+            int x = Mathf.Clamp((int)(where.x * atlas.width), 0, atlas.width - 1), y = Mathf.Clamp((int)(where.y * atlas.height), 0, atlas.height - 1);
+            Color32 texel = px[y * atlas.width + x];
+            int want = Mathf.Clamp((int)((mappedV - Mathf.Floor(mappedV)) * bands.Length), 0, bands.Length - 1);
+            int best = 0; float bestDistance = float.MaxValue;
+            for (int k = 0; k < bands.Length; k++)
+            {
+                Color32 colour = bands[k];
+                float distance = Mathf.Max(Mathf.Abs(texel.r - colour.r), Mathf.Max(Mathf.Abs(texel.g - colour.g), Mathf.Abs(texel.b - colour.b)));
+                if (distance < bestDistance) { bestDistance = distance; best = k; }
+            }
+            return best == want && bestDistance <= tolerance ? null
+                : $"{what} (mapped at {(alongU ? "U" : "V")} {mappedV.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}, band {want}) shows ({texel.r}, {texel.g}, {texel.b}): band {best}, {bestDistance:0} off";
+        }
+
+        Vector2 middle = Vector2.zero; foreach (int i in inside) middle += uv[i]; middle /= inside.Length;
+        string fault = Shown(middle, TiledSheetInsideV, "the part inside one tile");
+        if (fault != null) return fault;
+        // the band's two ends: the baked coordinate rises with the mapped one (the tiled map is linear)
+        float Run(Vector2 p) => alongU ? p.x : p.y;
+        float Across(Vector2 p) => alongU ? p.y : p.x;
+        float bandLow = band.Min(i => Run(uv[i])), bandHigh = band.Max(i => Run(uv[i]));
+        if (bandHigh - bandLow <= 0f) return "the band's texture coordinates have no run";
+        float bandAcross = band.Average(i => Across(uv[i]));
+        foreach (float mappedV in new[] { -0.125f, 0.125f, 0.625f, 1.125f, 1.375f })
+        {
+            float along = (mappedV - TiledSheetV0) / (TiledSheetV1 - TiledSheetV0);
+            float baked = Mathf.Lerp(bandLow, bandHigh, along);
+            fault = Shown(alongU ? new Vector2(baked, bandAcross) : new Vector2(bandAcross, baked), mappedV, "the band");
+            if (fault != null) return fault;
+        }
+        return null;
     }
 
     // Dense single-material grid — the multi-mesh-split fixture, sized to EXCEED the 32,640-tri fragment budget.

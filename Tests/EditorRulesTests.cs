@@ -94,7 +94,13 @@ public class BakerRulesTests
         Assert.NotNull(dir);
         string Read(string f) => System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "editor", f));
         string baker = BakerSource.ReadBoth(), window = Read("ModelFactoryWindow.cs");
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"if \(BakerRules\.KeepsAlpha\(cfg\.opaqueAlbedo, tr, seen\)\) srcHasAlpha = true;").Count);
+        foreach (string path in new[] { BakerSource.StaticBake(), BakerSource.Main() })
+        {
+            int scan = path.IndexOf("bool srcHasAlpha = SourceHasAlpha(albs, cfg.opaqueAlbedo);", StringComparison.Ordinal);
+            int tile = path.IndexOf("in PreTileAlbedos(", StringComparison.Ordinal);
+            Assert.True(scan >= 0 && scan < tile);
+        }
+        Assert.Contains("if (BakerRules.KeepsAlpha(opaqueAlbedo, transparent, sampled)) return true;", baker);
         Assert.Contains("bool srcHasAlpha = BakerRules.KeepsAlpha(cfg.opaqueAlbedo, tr, seen);", baker);
         Assert.DoesNotContain("tr > seen / 100", baker);   // no alpha decision left outside the rule
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(baker, @"BuildAtlas\(resDir, name, cfg, (?:animatedDetail, preferCanonical: true|staticDetail)\)").Count);
