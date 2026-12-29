@@ -8708,11 +8708,14 @@ picture twice and every coordinate was spread over the band's run, so a wheel ma
 2 x (0.5 + 0.546) / 1.849 = 1.13, that is 0.13: every wheel drew pieces of other wheels' pictures ("the dark circles ...
 get clustered, while in the Vehicle Lab it looks fine"). Now the cell holds the window of the wrapped picture that the
 run covers (`editor/AtlasTileRules.cs`: `Window` decides, `SourcePixel` is the pixel a cell pixel shows), and the same
-linear map lands every coordinate on the texel it was painted on. A run of more tiles than the picture has 48 px
-strips keeps the capped whole repeats (where the run starts has no say: a tile of the run must keep 48 of the
-picture's pixels). Every tiled cell changes with this, also one whose run started on a tile edge and was a whole
-number of tiles: a cell pixel shows the source pixel under its centre (row 2y + 1 of a two-tile run, where it showed
-row 2y). No golden was found that holds a Factory atlas's pixels: the Bake Tests' goldens are the Workshop's, the
+linear map lands every coordinate on the texel it was painted on (to the cell's own pixel: a cell pixel shows one
+source pixel, so a coordinate reads at most half a run of source pixels beside its own). A run of more tiles than the
+picture has 48 px strips keeps the capped whole repeats (where the run starts has no say: a tile of the run must keep
+48 of the picture's pixels), and its cell is the one it had; so is the cell of a picture under 96 px along the tiled
+axis. Every other tiled cell changes with this, also one whose run started on a tile edge and was a whole number of
+tiles: a cell pixel shows the source pixel under its centre (row 2y + 1 of a two-tile run, where it showed row 2y).
+Two tiled materials of one picture share a cell only when their cells hold the same range (`TileSpan.WindowKey`: the
+same run, to the bit); with whole repeats, equal repeats were enough. No golden was found that holds a Factory atlas's pixels: the Bake Tests' goldens are the Workshop's, the
 Lab's and the rig routes' files (looked for by name in `editor/`, not by reading every golden).
 
 **How the cause was found.** From the user's own bake, before any code was read for a fix: the Console line
@@ -8738,7 +8741,10 @@ coordinate (picture scaled to the cell's 864 px; largest channel difference, of 
 
 The share is a weak measure on this picture: the old bake, plainly wrong on screen, still scores 84.9 %. The drawings
 of the two bakes are the stronger evidence (wheel discs with tyre tread on them before; the discs, the front tyre and
-the sprocket as in the Vehicle Lab after).
+the sprocket as in the Vehicle Lab after). The new bake's 60 track-strip vertices that miss by more than 0.10 (the
+largest miss 0.154) all lie at the top end of the band's run, at cell fraction 1 along V: on the cell's border, where
+`TileSpan.Cell` puts the run's end with no inset. None lies within 3 px of the border along U. The bake's Console has
+no `span outliers` line for the material.
 
 **The Unity rows** (`BakeFeatureTest`, Bake Tests > Features): `a part reads its own place in a picture that another
 part repeats (along V)` and `(along U)`. One material with a picture of four colour bands along the run; a band-shaped
@@ -8752,19 +8758,45 @@ one mesh entry per chunk` and three Pack mesh rows):
 | code | pass | fail | the two new rows |
 |---|---|---|---|
 | master `89969116` (the rows do not exist) | 33 | 4 | |
-| the fix (`4a71a76d`) | 35 | 4 | both PASS |
-| the fix with `Window` answering no (the old picture) | 33 | 6 | both FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off`, and the same at `U 0.375` |
+| the fix (`4a71a76d`, and again on `80711fea`) | 35 | 4 | both PASS |
+| the fix with `Window` answering no (the old picture; both times) | 33 | 6 | both FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off`, and the same at `U 0.375` |
 
-**The unit tests** (`Tests/AtlasTileRulesTests.cs`): the whole
-suite on `4a71a76d` is 5,375 tests, none failing. Twenty-five plants, each made in a copy of the tree and run against
-the two rule test classes (17 tests, green unplanted): 24 fail a named test. They cover the window's rule (rounded,
-strict, floored, untiled), the pixel a cell pixel shows (centre moved or dropped, rounded, start, span or wrap
-dropped, the window ignored, the repeats unguarded), the sharing key (start or span dropped on either axis, an
-unwindowed axis read, minus zero), the cell sharing (window ignored or dropped) and the baker's three lines (no key
-to `PackCells`, a column unmapped, the V window off; these are caught by a test that reads the baker's source, not by
-a bake). The one that passes every test drops the `/` between the key's two axes. No test can tell it apart: each
-axis is `-` or two eight-digit hex numbers, so the joined text names one key with the separator or without it.
+**The unit tests** (`Tests/AtlasTileRulesTests.cs`): the whole suite on `80711fea` (merged with master's #423) is
+5,418 tests, none failing. Thirty-one plants, each made in a copy of the tree and run against the two rule test
+classes (18 tests, green unplanted): 30 fail a named test. By what they change:
+
+| plants | number | caught |
+|---|---|---|
+| the window's rule: rounded, strict, floored, untiled | 4 | 4 |
+| the pixel a cell pixel shows: centre at a quarter, at three quarters, dropped; rounded; start, span, wrap dropped; the window ignored; the repeats unguarded | 9 | 9 |
+| the sharing key: start, span dropped (U, V); an unwindowed axis read; minus zero; the `/` between the axes dropped | 7 | 6 |
+| the cell sharing: window ignored, window not passed on | 2 | 2 |
+| the Console line: mixed axes said as a range, the old line said as mixed, coarser by the smaller axis, an axis's coarser figure inverted, the axes swapped | 5 | 5 |
+| the baker's lines: no key to `PackCells`, a column unmapped, the V window off, the line's axes swapped | 4 | 4 |
+
+The baker's four are caught by a test that reads the baker's source, not by a bake. The one that passes every test
+drops the `/` between the key's two axes. No test can tell it apart: each axis is `-` or two eight-digit hex numbers,
+so the joined text names one key with the separator or without it.
+
+**The Console line** was the baker's own until the second review, and nothing ran its line for mixed axes. It is
+`AtlasTileRules.TiledLine` now; the test holds the half-track's old line to the letter, as the user's Console printed
+it.
+
+**The flag-tint drill's `Tower`** (`tools/flag-tint-drill/FlagTintBakeDrill.cs`, the Unity step that holds
+`PackCells`' "same repeats") was mapped over 2 tiles of a 96 px picture: exactly the window's limit, so it had a cell
+of its own by its window as well and the drill no longer held the repeats. It is mapped over 3 tiles now (capped at 2
+repeats, no window). On `80711fea` the drill passes (`4 materials in 3 cell(s) (mat0_Wall = mat1_Wall2)`); on a copy
+with the repeats left out of the call it fails by name: `FAIL static cells: ...` with `4 materials in 2 cell(s)
+(mat0_Wall = mat1_Wall2 = mat2_Tower)`.
 
 **What is not covered.** Nothing was seen in the Model Factory window or in game. The old-against-new bake is one
-model. A run too long for its picture, a tiled material's normal and roughness maps, and the cost in sharpness are in
-the Review Backlog ("Model Factory - a tiled cell holds the picture's own range").
+model, with 1.85 tiles on one axis; it and the Unity rows ran in a throwaway project with stand-ins for the game's SDK
+types, not in the editor project's own Bake Tests, and the old-against-new bake was made at `a3fcf2e3`, before the
+two reviews' commits, and not repeated after them. No capped material, no material with one axis on its range and the other
+capped, no long range (13 to 16 tiles), no district, prop or projectile was baked old against new. No row bakes two
+tiled materials that share a cell, and how many models lose a shared cell was not counted. The vertices on the cell's
+border were not looked at on screen. A run too long for its picture, a tiled material's normal and roughness maps,
+the lost sharing and the cost in sharpness are in the Review Backlog ("Model Factory - a tiled cell holds the
+picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRules.cs`) still describes whole repeats
+for every tiled run: that file is held by the Blender parity stamp, and two comment lines were not worth a parity
+run.
