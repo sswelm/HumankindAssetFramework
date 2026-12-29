@@ -828,7 +828,7 @@ public class VehicleLabWindow : EditorWindow
     // the window's own - the parts too: several panels ask ActiveParts or `parts` themselves, as they did as sections.
     // No panel has a `return`, and none had as part of OnGUI; what leaves one early is what left OnGUI early: Unity's
     // ExitGUI, which MaxImport.ExitGuiAfterDialogs throws in DrawSourceRows and DrawSecondModelSection when a .max
-    // conversion showed its dialogs in this pass. IMGUI gives every control its number by the ORDER it is drawn in:
+    // was picked in this pass. IMGUI gives every control its number by the ORDER it is drawn in:
     // the order of the calls below, and of the three in DrawPartsSection, is the window
     // (Tests/VehicleLabGuiPanelsTests.cs holds it, and that the panels are declared in that order too).
     void OnGUI()
@@ -943,7 +943,7 @@ public class VehicleLabWindow : EditorWindow
     }
 
     // --- The source rows (head written 2026-12-29; they had none): Raw model, typed or picked; a Convert button under
-    //     a typed .max path; Output GLB. A new source keeps the marked roles and suggests the output beside it. ---
+    //     a typed .max path; Output GLB. A picked or converted source keeps the roles and suggests the output. ---
     void DrawSourceRows()
     {
         using (new EditorGUILayout.HorizontalScope())
@@ -1141,7 +1141,7 @@ public class VehicleLabWindow : EditorWindow
     }
 
     // THE FILTERS of the part list (head written 2026-12-29). First, and drawing nothing: an arrow key is taken away
-    // from any control that still holds the keyboard, for HandlePartKeys (the second note below). Then the one button
+    // from a control that still holds the keyboard, a field being typed in aside (second note below). Then the button
     // that opens every filter, the seven sliders and Show only; the first note below is the first slider's. Visibility,
     // the other popup, is drawn by DrawPartsSection right after this.
     void DrawPartFilters(List<Part> list)
@@ -1308,7 +1308,7 @@ public class VehicleLabWindow : EditorWindow
         }
     }
 
-    // SPIN: the wheels and the tracks (line written 2026-12-29). The note under it is about this section AND Wave rock
+    // SPIN: the wheels and the tracks (2 lines written 2026-12-29). The note under it is about this section AND Wave rock
     // (DrawWaveSection), the other of the two, which is drawn five sections further down.
     // TWO MOTION SECTIONS, collapsible (2026-07-31): a model is almost always EITHER a wheeled vehicle OR a
     // floating one, so showing both knob sets at once was ~10 permanently-irrelevant rows. Each header
@@ -1698,7 +1698,7 @@ public class VehicleLabWindow : EditorWindow
         }
     }
 
-    // DEPLOY (line written 2026-12-29): the trails, then the sails' furl, the banners' box and the flag's fold, each
+    // DEPLOY (2 lines written 2026-12-29): the trails, then the sails' furl, the banners' box and the flag's fold, each
     // under a note of its own inside; last, what to assign for the trails. The note under this line is the trails'.
     // TRAILS — a split-trail gun's DEPLOY. The arms marked Trail get a bone hinged at their body end and a
     // separate "Deploy" action that swings them open, mirrored per side; `Spin` keeps the wheels rolling
@@ -2108,7 +2108,7 @@ public class VehicleLabWindow : EditorWindow
     }
 
     // THE GENERATE ROW (head written 2026-12-29): the notes and warnings on this marking (most of them the gate's
-    // answers), the backend popup, and the Generate button, greyed while the gate refuses or no output is set.
+    // answers), the backend popup (and that Blender is missing), Generate, greyed on a refusal or without an output.
     void DrawGenerateRow(List<Part> list)
     {
         // the gate is asked in one place (Gate, below): Verify reads the same answer
