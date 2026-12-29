@@ -1124,43 +1124,27 @@ public static partial class BlenderVehicleRig
         (float)(Math.Abs(r[6]) * size[0] + Math.Abs(r[7]) * size[1] + Math.Abs(r[8]) * size[2]),
     };
 
-    /// <summary>What the Lab's button "Turn the model 90° (Yaw Z)" would do, read BEFORE it is offered: `yaw` is the dial's
-    /// Yaw Z after a quarter turn more (wrapped to -180..180), and the result says whether that turn CURES the model as the
-    /// Lab reads it - no track along Y after it, and none stood on end BY it (longest along Z after the turn and not before:
-    /// no refusal names a band on end, and its rig is no tread; a part that stands on end already, an end piece of a track,
-    /// is not the turn's doing and does not withhold it - the second review of this rule, 2026-12-29). The dial is Rx @ Ry @ Rz with the yaw applied FIRST, so with Roll X or Pitch Y set a quarter
-    /// turn of Yaw Z is not a turn about the vertical: a model laid down with Roll X 90 keeps its tracks along Y at every yaw,
-    /// and under Pitch Y 90 one more quarter of yaw stands the band on end (the review of PR #422, 2026-12-28: the button was
-    /// offered in both cases, never cleared the warning in the first and hid a band on end in the second). The window offers
-    /// the button only when this is true, and says to set the Orientation by hand when it is not.</summary>
+    /// <summary>Whether adding 90 degrees to Yaw Z clears the along-Y check without newly standing a track on end.
+    /// Both poses must map each file axis to a rig axis so the probed boxes give the rotated mesh bounds.
+    /// Wheel centres can clear a wide track only when the caller can use one rig wheel per marked part.</summary>
     internal static bool QuarterYawCuresInLab(IReadOnlyList<(string name, float[] size)> tracks, IReadOnlyList<float[]> wheelCentres,
-                                              float rotX, float rotY, float rotZ, out float yaw)
+                                              float rotX, float rotY, float rotZ, out float yaw, bool useWheelCentres = false)
     {
         yaw = rotZ + 90f + 180f;
-        yaw -= 360f * (float)Math.Floor(yaw / 360f);     // Mathf.Repeat(z + 270, 360), without Unity: the test project has none
+        yaw -= 360f * (float)Math.Floor(yaw / 360f);
         yaw -= 180f;
-        if (TrackAlongYInLab(tracks, wheelCentres, rotX, rotY, yaw) != null) return false;
         double[] now = LabTurn(rotX, rotY, rotZ), then = LabTurn(rotX, rotY, yaw);
+        if (!LabAxesAligned(now) || !LabAxesAligned(then)) return false;
+        if (TrackAlongYInLab(tracks, useWheelCentres ? wheelCentres : Array.Empty<float[]>(), rotX, rotY, yaw) != null) return false;
         foreach (var (_, size) in tracks)
             if (OnEnd(LabTurnedSize(then, size)) && !OnEnd(LabTurnedSize(now, size))) return false;
         return true;
     }
-    /// <summary>A box longest along Z, strictly: a tie with its length or width is not on end (as TreadRunsAlongY lets a band
-    /// as high as it is long still run along Y).</summary>
-    static bool OnEnd(float[] t) => t[2] > t[0] && t[2] > t[1];
 
-    /// <summary>The second sentence of the Lab's warning under a track along Y. When the quarter turn cures, it points at the
-    /// button. When it does not, it says why as far as the Lab can tell: with Roll X or Pitch Y set (anything but a multiple
-    /// of 180, where the yaw is still a turn about the vertical) the dial has to be set by hand; with neither, a quarter turn
-    /// lays ANOTHER marked track along Y - the tracks do not run the same way, and no turn of the model lays them all along X.</summary>
-    internal static string TurnAdviceInLab(bool turnCures, float rotX, float rotY)
-    {
-        if (turnCures) return "Turn the model a quarter turn (the button below, or Orientation above)";
-        bool level = Math.Abs(Math.IEEERemainder(rotX, 180.0)) < 1e-3 && Math.Abs(Math.IEEERemainder(rotY, 180.0)) < 1e-3;
-        return level
-            ? "A quarter turn of Yaw Z would lay another moving track along Y - the parts marked Caterpillar do not all run the same way: check which parts are tracks"
-            : "With Roll X and Pitch Y as they stand, a quarter turn of Yaw Z does not lay it along X: set Orientation above so that the hull's length runs along X";
-    }
+    // For a rotation, entries of 0 or ±1 mean every row and column has exactly one nonzero entry.
+    static bool LabAxesAligned(double[] turn) => turn.All(v => Math.Abs(v) < 1e-12 || Math.Abs(v) > 1.0 - 1e-12);
+
+    static bool OnEnd(float[] t) => t[2] > t[0] && t[2] > t[1];
 
     /// <summary>Python's round() of a float to an int: half to even.</summary>
     static double PyRound(double x) => Math.Round(x, MidpointRounding.ToEven);

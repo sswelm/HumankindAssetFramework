@@ -83,19 +83,19 @@ public class VehicleRigTreadTests
     // 2026-12-26, the Sd.Kfz. 251/22 (a half-track whose hull imports along Y): the tread rig reads x as the band's travel, so it
     // laid the path round the band's cross-section and wrote that rig. A moving tread along Y is refused by name, with the cure.
     [Fact]
-    public void A_moving_tread_along_Y_is_refused_by_name_with_the_cure()
+    public void A_moving_tread_along_Y_is_refused_by_name_with_orientation_advice()
     {
         var a = TrackedArgs();
         var s = Stages(TrackedAlongY(), a, 2);
         BlenderVehicleRig.RunStage3(s, a);
         Assert.Null(s.Fallback);
-        Assert.Equal("RuntimeError: Track 'Belt' runs along Y. Moving treads need the hull along X: turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks.", s.Dies);
+        Assert.Equal("RuntimeError: Track 'Belt' runs along Y. Moving treads need the hull along X. Adjust Orientation to align the hull with X, or enable Static tracks.", s.Dies);
         Assert.Equal("VEHICLE ERROR: " + s.Dies.Substring("RuntimeError: ".Length), s.Logs3.Last());
         Assert.Contains("a moving tread along Y: the script's own refusal", s.Notes);
     }
 
     [Fact]
-    public void The_cures_the_refusal_names_both_rig_the_model_along_Y()
+    public void Static_tracks_and_an_X_aligned_orientation_both_rig_the_model()
     {
         // Static tracks: no tread is moved, so no axis is read
         var still = Args(null, tracksStatic: true, wheelNames: "W0;W1;W2;W3"); Mark(still, "tracks", "Belt");
@@ -252,9 +252,35 @@ public class VehicleRigTreadTests
         // the wheels are part of the judgement: the belt 4 long and 5 across with the dial at -90 comes to Yaw Z 0 by the turn,
         // where its four wheels (3.2 apart along X, 2.4 across) clear it - and without them its box alone runs along Y
         var wide = new List<(string name, float[] size)> { ("Both", new[] { 4f, 5f, 0.1f }) };
-        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(wide, four, 0, 0, -90, out float back));
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(wide, four, 0, 0, -90, out float back, useWheelCentres: true));
         Assert.Equal(0f, back);
-        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(wide, new List<float[]>(), 0, 0, -90, out _));
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(wide, new List<float[]>(), 0, 0, -90, out _, useWheelCentres: true));
+    }
+
+    [Fact]
+    public void An_oblique_yaw_can_turn_a_diagonal_belt_onto_Y_even_if_its_box_predicts_a_cure()
+    {
+        var model = Model();
+        Box(model, "Wheel", 0, 0, 0);
+        Box(model, "Diagonal", 0, 0, 0, .2f, .3f, 4f);
+        var vertices = model.Meshes[1].Primitives[0].Positions;
+        // In the rig's axes the belt runs diagonally with x = -y/2, plus its own .2 width.
+        for (int i = 0; i < vertices.Length; i += 3) vertices[i] += vertices[i + 2] / 2f;
+        var tracks = new[] { ("Diagonal", new[] { 2.2f, 4f, .3f }) };
+        var wheels = new[] { new[] { 0f, 0f, 0f } };
+        Assert.Equal("Diagonal", BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 30f));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 120f));
+
+        var args = Args(wheelNames: "Wheel");
+        Mark(args, "tracks", "Diagonal");
+        args.ModelRot = new[] { 0.0, 0.0, 30.0 };
+        Assert.Null(Stages(model, args, 3).Fallback);
+        args.ModelRot[2] = 120.0;
+        var turned = Stages(model, args, 2);
+        BlenderVehicleRig.RunStage3(turned, args);
+        Assert.StartsWith("RuntimeError: Track 'Diagonal' runs along Y.", turned.Dies);
+
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(tracks, wheels, 0, 0, 30f, out _));
     }
 
     // The second review (2026-12-29): the first form withheld the button for ANY track on end after the turn.
@@ -275,19 +301,29 @@ public class VehicleRigTreadTests
     }
 
     [Fact]
-    public void The_warnings_advice_points_at_the_button_only_when_it_cures_and_blames_the_roll_or_pitch_only_when_one_is_set()
+    public void Wheel_parts_can_clear_a_wide_belt_only_if_they_are_rigged_as_individual_wheels()
     {
-        string button = BlenderVehicleRig.TurnAdviceInLab(true, 0, 0);
-        Assert.Equal("Turn the model a quarter turn (the button below, or Orientation above)", button);
-        Assert.Equal(button, BlenderVehicleRig.TurnAdviceInLab(true, 90, 30));
-        string crossed = BlenderVehicleRig.TurnAdviceInLab(false, 0, 0);
-        Assert.StartsWith("A quarter turn of Yaw Z would lay another moving track along Y", crossed);
-        Assert.DoesNotContain("Roll X", crossed);
-        Assert.Equal(crossed, BlenderVehicleRig.TurnAdviceInLab(false, 180, -180));    // upside down: the yaw is still about the vertical
-        string dial = BlenderVehicleRig.TurnAdviceInLab(false, 90, 0);
-        Assert.StartsWith("With Roll X and Pitch Y as they stand, a quarter turn of Yaw Z does not lay it along X", dial);
-        Assert.Equal(dial, BlenderVehicleRig.TurnAdviceInLab(false, 0, 90));
-        Assert.Equal(dial, BlenderVehicleRig.TurnAdviceInLab(false, 0, 0.5f));
+        var model = Model();
+        Box(model, "WheelA", 0, 0, -.5f, 2f, 2f, 2f);
+        Box(model, "WheelB", 0, 0, .5f, 2f, 2f, 2f);
+        Box(model, "Across", 0, 0, 0, .25f, .1f, 5f);
+        Box(model, "Wide", 0, 0, 0, 5f, .1f, 4f);
+        var tracks = new[] { ("Across", new[] { .25f, 5f, .1f }), ("Wide", new[] { 5f, 4f, .1f }) };
+        var wheels = new[] { new[] { 0f, .5f, 0f }, new[] { 0f, -.5f, 0f } };
+        Assert.Equal("Across", BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 0f));
+        Assert.Null(BlenderVehicleRig.TrackAlongYInLab(tracks, wheels, 0, 0, 90f));
+
+        var args = Args(wheelNames: "WheelA;WheelB");
+        Mark(args, "tracks", "Across", "Wide");
+        args.ModelRot[2] = 90.0;
+        var grouped = Stages(model, args, 2);
+        BlenderVehicleRig.RunStage3(grouped, args);
+        Assert.StartsWith("RuntimeError: Track 'Wide' runs along Y.", grouped.Dies);
+        Assert.False(BlenderVehicleRig.QuarterYawCuresInLab(tracks, wheels, 0, 0, 0f, out _));
+
+        args.WheelGroupPart = true;
+        Assert.Null(Stages(model, args, 3).Fallback);
+        Assert.True(BlenderVehicleRig.QuarterYawCuresInLab(tracks, wheels, 0, 0, 0f, out _, useWheelCentres: true));
     }
 
     // Two cases the review's plants passed: the rule asked of the FIRST track only, and its height argument given the length.

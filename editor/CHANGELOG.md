@@ -5,12 +5,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
-- **Vehicle Lab: the Turn button is offered only where it helps** (2026-12-28). The warning "Track ... runs along Y"
-  used to show **Turn the model 90° (Yaw Z)** in every case. With **Orientation ▸ Roll X** or **Pitch Y** already
-  set, a quarter turn of Yaw Z could leave the track along Y at every click, or stand it on end. The button now shows
-  only when the turn lays every moving track along X. Otherwise the warning says to set the Orientation so that the
-  hull's length runs along X, or - with no roll or pitch - that the parts marked Caterpillar do not all run the same
-  way. A model with no roll or pitch whose tracks run the same way sees no change.
+- **Vehicle Lab verifies the 90° yaw shortcut** (2026-12-29). The shortcut appears when the part bounds can confirm
+  that adding 90° to **Orientation ▸ Yaw Z** clears the axis warning without standing a track on end. Oblique poses
+  and uncertain wheel spacing can require a manual adjustment under **Orientation**. Both Generate backends now
+  advise aligning the hull with X or enabling **Static tracks**.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the

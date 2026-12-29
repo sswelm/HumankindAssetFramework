@@ -973,9 +973,8 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   turn before offering it ([Testing](Testing.md), *A moving tread runs along X*).
 - ~~**Seven C# lines held by nothing** (four in the Lab's window, the rig asking only its first track, the length
   given for the height, a wheel's height under a roll).~~ **Held** by text pins and three new cases.
-- **Open: the refusal's own sentence names "Yaw Z 90" in every case** (P3), also where Roll or Pitch is set and
-  another turn is the cure. The script and the port say it alike; the Lab's warning says when a quarter of Yaw Z
-  is not the cure, and names no other turn.
+- ~~**The refusal prescribed "Yaw Z 90" in every case** (P3).~~ Both Generate backends now advise aligning the hull
+  with X or enabling Static tracks.
 - **Open: a track in more than one Caterpillar part** (P3): each part is asked as its own track, and a short piece
   wider than long is named along Y at every turn. No saved recipe has one.
 - **Open: the script's call of the rule is held by reading** (P3): the drill's two fixtures have one belt and no
