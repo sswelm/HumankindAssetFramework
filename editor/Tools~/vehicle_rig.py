@@ -2709,8 +2709,8 @@ for i, tn in enumerate(track_names):
     c, s = world_bbox(o)
     # the band along Y: refused by name (_tread_runs_along_y) - what follows reads x as its travel and y as its side
     if _tread_runs_along_y(s.x, s.y, s.z, [cl["c"].x for cl in _tread_wheels], [cl["c"].y for cl in _tread_wheels]):
-        _why = ("Track '%s' runs along Y. Moving treads need the hull along X: turn the model a quarter turn "
-                "(Orientation, Yaw Z 90) or enable Static tracks.") % tn
+        _why = ("Track '%s' runs along Y. Moving treads need the hull along X. "
+                "Adjust Orientation to align the hull with X, or enable Static tracks.") % tn
         print("VEHICLE ERROR: " + _why)
         raise RuntimeError(_why)
     side = "L" if c.y >= 0 else "R"

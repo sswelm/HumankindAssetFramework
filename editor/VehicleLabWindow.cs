@@ -495,10 +495,20 @@ public class VehicleLabWindow : EditorWindow
     {
         if (tracksStatic || !spinEnabled || FastPath) return null;
         var all = src as IList<Part> ?? src.ToList();
-        return BlenderVehicleRig.TrackAlongYInLab(
-            all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList(),
-            all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList(),
-            modelRot.x, modelRot.y, modelRot.z);
+        return BlenderVehicleRig.TrackAlongYInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z);
+    }
+    static List<(string name, float[] size)> LabTracks(IList<Part> all) => all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList();
+    static List<float[]> LabWheels(IList<Part> all) => all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList();
+    bool QuarterYawCures(IList<Part> all, out float yaw)
+    {
+        // A part's stored bounds can predate an edit to its placement.
+        yaw = modelRot.z;
+        if (all.Any(p => p.role == Role.Caterpillar && IsPlaced(p))) return false;
+
+        // Generate can merge wheel parts or add rotor clusters that are absent from the Lab wheel list.
+        bool useWheelCentres = wheelGroup == 1 && !all.Any(p =>
+            p.role == Role.Rotor || p.role == Role.TailRotor || (p.role == Role.Wheel && IsPlaced(p)));
+        return BlenderVehicleRig.QuarterYawCuresInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z, out yaw, useWheelCentres);
     }
     /// <summary>Explain when the project's Blender script predates a requested geometry option.</summary>
     string GenerateScriptRefusal(IEnumerable<Part> src, bool hasTwoSidedUnmarked, VehicleRigArgs rigArgs)
@@ -1230,7 +1240,7 @@ public class VehicleLabWindow : EditorWindow
             // floating one, so showing both knob sets at once was ~10 permanently-irrelevant rows. Each header
             // summarises its state while collapsed, so nothing is hidden — only folded away.
             int wheelCount = list.Count(x => IsSpinner(x.role));
-            string trackAlongY = TrackAlongY(list);   // said on the folded header too: Generate would stop on it
+            string trackAlongY = TrackAlongY(list);
             if (Section(ref foldSpin, "Spin — wheels & tracks",
                     (wheelCount == 0 ? "no wheels/rotors marked — inert"
                     : !spinEnabled ? "DISABLED (rig keeps bones, nothing turns)"
@@ -1282,22 +1292,26 @@ public class VehicleLabWindow : EditorWindow
                     // checkbox should be moved before tread speed and should enable the tread speed controls").
                     tracksStatic = EditorGUILayout.Toggle(new GUIContent("Static tracks (no movement)", "ISOLATION SWITCH: rig the tread loops rigid to the hull — no link bones, no conveyor animation. Wheels still spin; the track geometry stays but doesn't run. For debugging (or a cheap LOD-style rig). Untick to enable the tread dials below."), tracksStatic);
                     // A MOVING TREAD RUNS ALONG X (2026-12-26, the Sd.Kfz. 251/22: its hull imports along Y, and the rig laid the
-                    // path round the band's cross-section). Generate refuses such a track by name (BlenderVehicleRig.TreadRunsAlongY,
-                    // vehicle_rig.py's _tread_runs_along_y); this says so before the run and offers the cure, the Orientation dial.
-                    if (trackAlongY != null)
+                    // path round the band's cross-section). The Lab previews the axis check that Generate runs on the mesh.
+                    if (trackAlongY != null && !TreadsStatic)
                     {
                         // the cure stays clickable with no wheel marked: this block sits in the section's greyed-out scope then
                         bool greyed = !GUI.enabled; GUI.enabled = true;
-                        EditorGUILayout.HelpBox("Track '" + trackAlongY + "' runs along Y. Moving treads need the hull along X: as it stands, Generate stops and names this track. " +
-                            "Turn the model a quarter turn (the button below, or Orientation above)" + (greyed ? "." : ", or tick Static tracks."), MessageType.Warning);
-                        using (new EditorGUILayout.HorizontalScope())
+                        bool turnCures = QuarterYawCures(list, out float turnedYaw);
+                        string advice = turnCures
+                            ? "Use the button below to add 90° to Yaw Z."
+                            : "Adjust Orientation so the hull runs along X. Check the Caterpillar markings if the warning persists.";
+                        EditorGUILayout.HelpBox("Track '" + trackAlongY + "' appears to run along Y. Moving treads need the hull along X. " +
+                            advice + (greyed ? "" : " Enable Static tracks to keep the treads fixed."), MessageType.Warning);
+                        if (turnCures)
                         {
+                            using var row = new EditorGUILayout.HorizontalScope();
                             GUILayout.Space(EditorGUIUtility.labelWidth);
-                            if (GUILayout.Button(new GUIContent("Turn the model 90° (Yaw Z)", "Adds 90 degrees to Orientation > Yaw Z, so the hull runs along X - the same dial, set for you. " +
-                                    "The turn is baked into the generated model: its nose then points along +X or -X, and the Factory's own Rotation sets the facing in game as for any other vehicle. " +
+                            if (GUILayout.Button(new GUIContent("Turn the model 90° (Yaw Z)", "Adds 90 degrees to Orientation > Yaw Z. The Lab predicts this will clear its track warning. " +
+                                    "The turn is baked into the generated model. The Factory's own Rotation sets the facing in game. " +
                                     "If the wheels and tracks then roll backward, negate Spin degrees. If the two tracks come out unequal, try the opposite quarter turn (Orientation's Z +180° button). " +
                                     "On a fused model whose fuse left out unseen faces, Generate asks about any turn, as it does for the dial."), GUILayout.Width(200)))
-                                modelRot.z = Mathf.Repeat(modelRot.z + 90f + 180f, 360f) - 180f;
+                                modelRot.z = turnedYaw;
                         }
                         GUI.enabled = !greyed;
                     }

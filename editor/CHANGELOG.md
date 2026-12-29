@@ -29,6 +29,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   weak measure (the old bake, wrong on screen, scores 84.9 %): the drawings of the two bakes show the difference. Seen
   by the user in the Model Factory's preview after a re-bake on 2026-12-29 ("the wheels look right now"); not seen in
   game yet.
+- **Vehicle Lab verifies the 90° yaw shortcut** (2026-12-29). The shortcut appears when the part bounds can confirm
+  that adding 90° to **Orientation ▸ Yaw Z** clears the axis warning without standing a track on end. Oblique poses
+  and uncertain wheel spacing can require a manual adjustment under **Orientation**. Both Generate backends now
+  advise aligning the hull with X or enabling **Static tracks**.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the
