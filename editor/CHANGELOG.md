@@ -5,6 +5,29 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
+  conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
+  editor should support opening this kind of fbx file", "when opening the first time and don't know where the
+  textures are located it should ask for the location").
+  - **Found by name.** For a material the FBX gives a normal, roughness, metallic or opacity picture and no colour,
+    the door takes the picture beside them that is named as they are and ends in a colour word such as
+    `Base_color`, `Albedo`, `Diffuse` or `Color` (`Hull_Normal_OpenGL.png` gives `Hull_Base_color.png`; the full
+    list and the limits are in docs/Editor-Tools.md). The row reads `Hull_Base_color.png - found beside the FBX's
+    other textures`. **None** refuses it and **…** replaces it.
+  - **Asked.** When a colour texture is still not known at the first conversion of a file (a texture the FBX names
+    is missing, or the importer finds no usable, unambiguous colour), a dialog lists the materials and asks for
+    the texture folder. Skip converts without them, as before.
+  - **Texture folder…** now also fills such a material from the folder you pick, and replaces a colour the door found
+    by itself: pick a `4K Texture` folder to use its colours. Your own picks stay. Normal, roughness and metallic
+    pictures are always the ones the FBX names.
+  - Names that end in a size or a UDIM tile (`hull_diff_4k`, `Hull_BaseColor.1001`) and the short codes `_BC` and
+    `_D` are recognised.
+  - **A material with an opacity picture and no colour** keeps its opacity when a colour is found beside its textures
+    or inferred from a selected folder. The copy combines the colour and opacity in one picture. Picking an
+    incompatible picture by hand can make the material opaque, and the conversion reports that change. **None**
+    keeps the FBX's opacity and uses the material's own colour.
+  - Picking an `.fbx` again whose copy was written before this asks before the copy is replaced. The Vehicle Lab
+    and the Model Factory, reading an `.fbx` directly, are unchanged.
 - **Vehicle Lab verifies the 90° yaw shortcut** (2026-12-29). The shortcut appears when the part bounds can confirm
   that adding 90° to **Orientation ▸ Yaw Z** clears the axis warning without standing a track on end. Oblique poses
   and uncertain wheel spacing can require a manual adjustment under **Orientation**. Both Generate backends now
