@@ -8725,18 +8725,30 @@ The share is a weak measure on this picture: the old bake, plainly wrong on scre
 of the two bakes are the stronger evidence (wheel discs with tyre tread on them before; the discs, the front tyre and
 the sprocket as in the Vehicle Lab after).
 
-**The Unity row** (`BakeFeatureTest`, Bake Tests > Features): `a part reads its own place in a picture that another
-part repeats`. One material with a picture of four colour bands along V; a band-shaped part mapped V -0.30 to 1.55 and
-a second part inside one tile, on the green band; a second material so that an atlas is packed. From the shipped mesh
-and atlas it reads the texel under the second part's middle and under five places along the band. It is a static bake
-(the animated bake has no row). In the same throwaway project (four other rows fail there on every code, because the
-stand-in SDK has no mesh list: `split skeleton carries one mesh entry per chunk` and three Pack mesh rows):
+**The Unity rows** (`BakeFeatureTest`, Bake Tests > Features): `a part reads its own place in a picture that another
+part repeats (along V)` and `(along U)`. One material with a picture of four colour bands along the run; a band-shaped
+part mapped -0.30 to 1.55 along it and a second part inside one tile, on the green band; a second material so that an
+atlas is packed. From the shipped mesh and atlas each row reads the texel under the second part's middle and under
+five places along the band. A shift under an eighth of the picture passes: the bands are a quarter of it wide and the
+places are read at a band's middle. They are static bakes (the animated bake has no row). In the same throwaway
+project (four other rows fail there on every code, because the stand-in SDK has no mesh list: `split skeleton carries
+one mesh entry per chunk` and three Pack mesh rows):
 
-| code | pass | fail | the new row |
+| code | pass | fail | the two new rows |
 |---|---|---|---|
-| master `89969116` (the row does not exist) | 33 | 4 | |
-| the fix | 34 | 4 | PASS |
-| the fix with `Window` answering no (the old picture) | 33 | 5 | FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off` |
+| master `89969116` (the rows do not exist) | 33 | 4 | |
+| the fix (`4a71a76d`) | 35 | 4 | both PASS |
+| the fix with `Window` answering no (the old picture) | 33 | 6 | both FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off`, and the same at `U 0.375` |
+
+**The unit tests** (`Tests/AtlasTileRulesTests.cs`): the whole
+suite on `4a71a76d` is 5,375 tests, none failing. Twenty-five plants, each made in a copy of the tree and run against
+the two rule test classes (17 tests, green unplanted): 24 fail a named test. They cover the window's rule (rounded,
+strict, floored, untiled), the pixel a cell pixel shows (centre moved or dropped, rounded, start, span or wrap
+dropped, the window ignored, the repeats unguarded), the sharing key (start or span dropped on either axis, an
+unwindowed axis read, minus zero), the cell sharing (window ignored or dropped) and the baker's three lines (no key
+to `PackCells`, a column unmapped, the V window off; these are caught by a test that reads the baker's source, not by
+a bake). The one that passes every test drops the `/` between the key's two axes. No test can tell it apart: each
+axis is `-` or two eight-digit hex numbers, so the joined text names one key with the separator or without it.
 
 **What is not covered.** Nothing was seen in the Model Factory window or in game. The old-against-new bake is one
 model. A run too long for its picture, a tiled material's normal and roughness maps, and the cost in sharpness are in
