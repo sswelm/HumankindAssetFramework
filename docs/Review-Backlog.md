@@ -2473,8 +2473,9 @@ A tiled material's atlas cell holds the range of the picture that its run covers
 the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own range"). Left as it was:
 
 - **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more tiles than
-  the picture has 48 px strips, and no run of up to 4 tiles with 16 px a tile). Every coordinate is still spread over the run there, so a part that uses the same
-  picture once is drawn shifted and squeezed, as the half-track's wheels were. A picture under 96 px along that
+  the picture has 48 px strips, and no run of up to 4 tiles with 16 px a tile). Every coordinate is still spread over
+  the run there, so a part that uses the same picture once is drawn shifted and squeezed, as the half-track's wheels
+  were. A picture under 96 px along that
   direction (the width for U, the height for V) that fails both is left as it is, spread over the run the same way,
   and when no other axis is tiled the Console prints no `tiled material` line for it (`PreTileAlbedos` leaves before
   the line). Counted (see the count below): the capped or small materials with 5 % or more of their faces inside tile
@@ -2488,8 +2489,8 @@ the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own rang
   gets its own cell, which makes every cell of that atlas smaller and lays the atlas out anew (Unit Retexture images
   over the old layout no longer fit). Two runs that differ by whole tiles give the same image and still get two
   cells. One cell for both would need one shared range (the union of the runs, while the picture has the pixels for
-  it) in both materials' maps. Counted: Galleons gets two more cells, SailShipOfTheLine one, no other model any. No Unity row bakes a shared cell of this kind: the unit tests
-  hold the key and the rule, and a test that reads the baker's source holds the call.
+  it) in both materials' maps. Counted: Galleons gets two more cells, SailShipOfTheLine one, no other model any. No
+  Unity row bakes a shared cell of this kind: the unit tests hold the key and the rule, and a test that reads the baker's source holds the call.
 - **A vertex at the end of a tiled run lies on its cell's border** (`TileSpan.Cell` clamps to 0..1 with no inset), where
   the atlas mixes the cell's last row with the gap beside it. On the half-track's new bake the 60 track-strip vertices
   that miss the source picture's colour by more than 0.10 (of 2,425; the largest miss 0.154) all lie at the top end of

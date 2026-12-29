@@ -8742,8 +8742,9 @@ run covers (`editor/AtlasTileRules.cs`: `Window` decides, `SourcePixel` is the p
 linear map lands every coordinate on the texel it was painted on (to the cell's own pixel: a cell pixel shows one
 source pixel, so a coordinate reads at most half a run of source pixels beside its own). A run of more tiles than the
 picture has 48 px strips keeps the capped whole repeats (where the run starts has no say: a tile of the run must keep
-48 of the picture's pixels), and its cell is the one it had; so is the cell of a picture under 96 px along the tiled
-axis. Every other tiled cell changes with this, also one whose run started on a tile edge and was a whole number of
+48 of the picture's pixels), and its cell is the one it had. A *short run*, up to 4 tiles, needs only 16 pixels a tile
+(`ShortRunTiles`, `ShortRunMinPx`; the third review): a stealth helicopter has eight 32 px pictures run over 1.65
+tiles, which under the 48 px rule alone kept the old fault. A picture that fails both keeps the cell it had. Every other tiled cell changes with this, also one whose run started on a tile edge and was a whole number of
 tiles: a cell pixel shows the source pixel under its centre (row 2y + 1 of a two-tile run, where it showed row 2y).
 Two tiled materials of one picture share a cell only when their cells hold the same range (`TileSpan.WindowKey`: the
 same run, to the bit); with whole repeats, equal repeats were enough. No golden was found that holds a Factory atlas's pixels: the Bake Tests' goldens are the Workshop's, the
@@ -8760,7 +8761,8 @@ Factory's `BuildAnimated` on a snapshot of the registry entry and of the rigged 
 stand-ins for the game's SDK types; old = master `89969116`). Both bakes: 38,999 vertices, 29,100 triangles, atlas
 2048 x 2048 DXT1. Positions, texture coordinates and triangles are the same to the bit: the change is in the cell's
 picture alone. (The bake's own line prints the run as `V -0.545 .. 1.303`; read from the rigged file it is -0.5456 to
-1.3033. The 0.001 was not looked into; the figures below use the file's.) Per vertex in the `Tracks` cell (26,351), the coordinate it was mapped on follows from the linear map
+1.3033. The Factory reduces the model's triangles before it reads the run, and in the reduced file the run starts at
+-0.5449; the figures below use the original file's.) Per vertex in the `Tracks` cell (26,351), the coordinate it was mapped on follows from the linear map
 and the file's own V range; for 96.7 % that coordinate is one of the rigged file's own within 0.004 (the other 3.3 %
 were not looked into). The colour the shipped atlas shows there, against the source picture at that
 coordinate (picture scaled to the cell's 864 px; largest channel difference, of 1):
@@ -8778,7 +8780,8 @@ largest miss 0.154) all lie at the top end of the band's run, at cell fraction 1
 no `span outliers` line for the material.
 
 **The Unity rows** (`BakeFeatureTest`, Bake Tests > Features): `a part reads its own place in a picture that another
-part repeats (along V)` and `(along U)`. One material with a picture of four colour bands along the run; a band-shaped
+part repeats (along V)`, `(along U)` and `(along V, a 64 px picture)`: a 256 px picture twice, and one that only the
+short-run rule lets through (1.85 tiles of 64 px). One material with a picture of four colour bands along the run; a band-shaped
 part mapped -0.30 to 1.55 along it and a second part inside one tile, on the green band; a second material so that an
 atlas is packed. From the shipped mesh and atlas each row reads the texel under the second part's middle and under
 five places along the band. A shift under an eighth of the picture passes: the bands are a quarter of it wide and the
@@ -8786,19 +8789,23 @@ places are read at a band's middle. They are static bakes (the animated bake has
 project (four other rows fail there on every code, because the stand-in SDK has no mesh list: `split skeleton carries
 one mesh entry per chunk` and three Pack mesh rows):
 
-| code | pass | fail | the two new rows |
+| code | pass | fail | the new rows |
 |---|---|---|---|
 | master `89969116` (the rows do not exist) | 33 | 4 | |
-| the fix (`4a71a76d`, and again on `80711fea`) | 35 | 4 | both PASS |
-| the fix with `Window` answering no (the old picture; both times) | 33 | 6 | both FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off`, and the same at `U 0.375` |
+| the fix (`cd0989b1`) | 36 | 4 | all three PASS |
+| the fix with `Window` answering no (the old picture) | 33 | 7 | all three FAIL: `the part inside one tile (mapped at V 0.375, band 1) shows (49, 90, 220): band 2, 1 off`, the same at `U 0.375`, and on the 64 px picture `the band (mapped at V -0.125, band 3) shows (200, 40, 40): band 0` |
 
-**The unit tests** (`Tests/AtlasTileRulesTests.cs`): the whole suite on `80711fea` (merged with master's #423) is
-5,418 tests, none failing. Thirty-one plants, each made in a copy of the tree and run against the two rule test
-classes (18 tests, green unplanted): 30 fail a named test. By what they change:
+The first two rows gave the same verdicts on `4a71a76d` and `80711fea`, before the third was written.
+
+**The unit tests** (`Tests/AtlasTileRulesTests.cs`): the whole suite on `6e37a8df` (merged with master's #424) is
+5,434 tests, none failing (5,418 on `cd0989b1`, before that merge). Thirty-six plants, each made in a copy of
+`cd0989b1` and run against the two rule test classes (18 tests, green unplanted): 35 fail a named test. By what they
+change:
 
 | plants | number | caught |
 |---|---|---|
 | the window's rule: rounded, strict, floored, untiled | 4 | 4 |
+| the short run: left out, no pixel floor, any length, strict at 16 px, strict at 4 tiles | 5 | 5 |
 | the pixel a cell pixel shows: centre at a quarter, at three quarters, dropped; rounded; start, span, wrap dropped; the window ignored; the repeats unguarded | 9 | 9 |
 | the sharing key: start, span dropped (U, V); an unwindowed axis read; minus zero; the `/` between the axes dropped | 7 | 6 |
 | the cell sharing: window ignored, window not passed on | 2 | 2 |
@@ -8815,22 +8822,31 @@ it.
 
 **The flag-tint drill's `Tower`** (`tools/flag-tint-drill/FlagTintBakeDrill.cs`, the Unity step that holds
 `PackCells`' "same repeats") was mapped over 2 tiles of a 96 px picture: exactly the window's limit, so it had a cell
-of its own by its window as well and the drill no longer held the repeats. It is mapped over 3 tiles now (capped at 2
-repeats, no window). On `80711fea` the drill passes (`4 materials in 3 cell(s) (mat0_Wall = mat1_Wall2)`); on a copy
+of its own by its window as well and the drill no longer held the repeats. It is mapped over 5 tiles now (capped at 2
+repeats, and too long to be a short run: no window). On `cd0989b1` the drill passes (`4 materials in 3 cell(s) (mat0_Wall = mat1_Wall2)`); on a copy
 with the repeats left out of the call it fails by name: `FAIL static cells: ...` with `4 materials in 2 cell(s)
 (mat0_Wall = mat1_Wall2 = mat2_Tower)`.
 
 **Seen in the editor.** On 2026-12-29 the user re-baked `MechanizedInfantry` in their own project with the fix (the
 branch at `0485489c`) and looked at the Model Factory's preview: "the wheels look right now". The Console printed
 `tiled material 'mat0_Tracks': UVs span 1 x 1.8 tiles -> its cell holds that range of the picture (U one tile,
-V -0.545 .. 1.303): every part reads the picture where it was painted`.
+V -0.545 .. 1.303): every part reads the picture where it was painted`. That bake's atlas, read from copies of the
+project's files: the `Tracks` cell differs by 4.4 of 255 (rms) from the range computed from the source picture; the
+same range moved by one row of the cell differs by 8.5 or more, and the old whole repeats by 16.7.
+
+**How many models it touches** (a one-off count, the Review Backlog names the script and its limits): of the 85
+extracted models in the user's project 37 have a tiled material. Galleons gets two more atlas cells and
+SailShipOfTheLine one, because two of their materials share a picture with different runs; no other model gains a
+cell. The short-run rule changes 13 materials: StealthHelicopter's eight, two of SailShipOfTheLine's, and one each of
+LightCruisers', EarlyDestroyers' and OceanLiner's.
 
 **What is not covered.** Nothing was seen in game. The old-against-new bake is one
 model, with 1.85 tiles on one axis; it and the Unity rows ran in a throwaway project with stand-ins for the game's SDK
 types, not in the editor project's own Bake Tests, and the old-against-new bake was made at `a3fcf2e3`, before the
-two reviews' commits, and not repeated after them. No capped material, no material with one axis on its range and the other
+three reviews' commits, and not repeated after them. The user's re-bake was made at `0485489c`, before the short-run
+rule, and no model that needs that rule (StealthHelicopter) has been baked with it: the 64 px row holds it. No capped material, no material with one axis on its range and the other
 capped, no long range (13 to 16 tiles), no district, prop or projectile was baked old against new. No row bakes two
-tiled materials that share a cell, and how many models lose a shared cell was not counted. The vertices on the cell's
+tiled materials that share a cell. The vertices on the cell's
 border were not looked at on screen. A run too long for its picture, a tiled material's normal and roughness maps,
 the lost sharing and the cost in sharpness are in the Review Backlog ("Model Factory - a tiled cell holds the
 picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRules.cs`) still describes whole repeats
