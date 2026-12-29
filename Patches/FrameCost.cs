@@ -72,7 +72,10 @@ namespace HumankindAssetFramework
                          // model without a flag piece; for one with it, the owner lookup and one raw comparison of
                          // the base descriptor per frame.
                          NationFlag = 46,
-                         CameraPersist = 47;   // the map view kept for the next save: a few member reads every 15th frame
+                         CameraPersist = 47,   // the map view kept for the next save: a few member reads every 15th frame
+                         // Free map rotation (2026-12-28, CameraFreeRotate.Tick): a bool test while it is off; while it
+                         // is on, a key test per frame and a few member reads every 15th frame.
+                         CameraFreeRotate = 48;
         [ProcessLived("literal bucket label table")] static readonly string[] names =
         {
             "Update(total)", "PoseVanilla", "TickTexture", "RespawnPostLoad", "FireQueues", "DeployState", "AnimStates", "EngineAudio",
@@ -87,6 +90,7 @@ namespace HumankindAssetFramework
             "YieldIcons",
             "NationFlag",
             "CameraPersist",
+            "CameraFreeRotate",
         };
         public static int Count => names.Length;
         public static string Name(int bucket) => names[bucket];

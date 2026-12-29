@@ -925,6 +925,40 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   faces with the Double-sided switch off as well, and a polygon rudder with its box unticked stays in C# (the
   second reviewer's commits).
 
+- **The map camera turns all the way round and stays there (2026-12-28, user: "rotate a full 360 degrees and it
+  will not return to default view"; seen in the game the same day: "It seems to work realy well", "R seems to
+  reset it, which is exactly what it should do"). On by default, as the user asked after seeing it; the config
+  and the F8 window switch it off.** The game's rotate keys turn the map
+  about 30 degrees and it springs back on release. The limit is the game's own switch: its camera mover has a public
+  field `AutoResetRotation`, and with it off the mover's code skips the clamp and the spring-back and wraps the heading
+  at 180 degrees. Measured first on the installed game's mover in a headless Unity project: stock stops at 29 degrees
+  and is back at north a second after release; with the field off the camera turns 50 degrees a second without end,
+  stays put, and panning, focus and zoom follow the turned view. So no hook: `Patches/CameraFreeRotate.cs` holds the
+  field off from `Plugin.Update` while `[Factory] FreeCameraRotation` is on (a box in the F8 window). The game's own
+  reset rotation key (R in the user's game) turns a turned map back to north, so HAF takes no key of its own by
+  default; an F8 button and an optional `CameraFaceNorthKey` write what the game's reset action writes. One thing the measurement found
+  shaped the code: putting the limit back while turned clamps the heading in one frame (153 to 34 degrees, the view
+  jumping), so switching off first turns the map back and returns the field inside the limit. Twenty-three new checks in
+  `tools/camera_view_game_drill.sh` (71 in all) and `Tests/CameraFreeRotateTests.cs`. **A save keeps the heading too (user, the same evening: "it should also save
+  it view angle and zoom levle when saving which should be restored at load").** The zoom was already kept; the per-save
+  camera file gains the heading as a fifth value, a load sets it on the mover before asking the game's focus for the
+  saved point (the focus places the camera from the heading the mover has at that moment), and the mover is taken
+  over at once so the game's limit cannot clamp it. A four-value file from before opens facing north, and so does a
+  load with free rotation off. Drilled, not yet seen in the game. **Cinematics face north (the review of the
+  change, in the game's code):** a cinematic's pans are worked out for heading zero and the era change reveals
+  districts by the camera's world x, so on a turned map they would drift the wrong way; stock never met this
+  because it always sprang back. One hook, a prefix on `CameraSequenceExecuter.StartSequence`, puts the map north
+  and gives the mover back to the game for the cinematic; afterwards HAF turns back to the player's heading.
+  Drilled, not yet seen in the game. **The second reader of the change** found that a session without a kept view
+  could open still turned (a new mover reads its heading from the camera, which may outlive a session: it now
+  opens facing north), that off-then-on in the middle of the turn back still ended at north (the turn owed is now
+  dropped, at once), and that a renamed `resetRotationToDo` left the mover free for good after switching off (it
+  now snaps to the game's limit with a warning). The drill no longer resets its camera between sessions for these
+  rows, so north after a load is the plugin's doing. Open: nothing was reported about how terrain, buildings and fog look from
+  behind; on a map that wraps round, the game lays its cities and units out around the camera's own x, which the
+  same review flags as possibly leaving the far part of a sideways view empty at middle zooms (not checked)
+  ([Camera-Rotation](docs/Camera-Rotation.md)).
+
 - **The map view per save: seen in the game, and a box to switch it off (2026-12-18, user: "it seems to work quite
   well, make sure ... we can configure it somehow (turned off)").** The entry below was first seen working in the game
   on this date, with the build of 2026-12-18 (`cfbbd9ca`). The switch was already there (`[Factory] PersistCameraView`),

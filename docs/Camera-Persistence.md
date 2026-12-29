@@ -13,10 +13,13 @@ default; [Turning it off](#turning-it-off) has the two ways to switch it off.
 - The game still opens on the capital for a new game, and for a save made before this feature or without HAF. That
   includes a save that had a view and was then overwritten without HAF, or with the switch off.
 - A view saved during one of the game's cinematics is your own last view, not the cinematic's.
+- The direction the map faced is kept too, when [free map rotation](Camera-Rotation.md) is on (added 2026-12-28:
+  drilled on the game's camera code, not yet seen in the game).
 
 ## Limits
 
-- A turned map is not kept. The save opens on the same spot with the map straight.
+- A turned map is kept only with [free map rotation](Camera-Rotation.md) on (the default, since 2026-12-28). With it
+  off the save opens on the same spot with the map straight, as the game's own camera always ends up.
 - The game can still move the camera after the load: when a narrative event's window opens, it centres on the event, and
   a cinematic that was not finished when you saved plays again.
 - Multiplayer: the host's saves keep their view. The autosaves the game sends to the other players are written without
@@ -28,8 +31,12 @@ default; [Turning it off](#turning-it-off) has the two ways to switch it off.
 BepInEx/config/haf_state/camera/<saveName>.camera
 ```
 
-The file contains one line with the save identity, the centre point's `x` and `z` coordinates, and the zoom ratio
-from 0 (closest) to 1 (farthest). Deleting the file makes that save open on the capital again.
+The file contains one line with the save identity, the centre point's `x` and `z` coordinates, the zoom ratio
+from 0 (closest) to 1 (farthest), and since 2026-12-28 the heading in degrees (0 = north, 90 = looking east,
+-180 to 180). A file written before that has no heading and opens facing north; a HAF build without the heading
+(up to and including the first build of 2026-12-28) does not read the five-value line and opens such a save on the
+capital, with a warning in the log. Deleting the file makes that save open on
+the capital again.
 Sidecars written by the earlier preview used a timestamp with one-second precision. Saving again replaces them
 with the current format.
 The game's save is never touched. A save copied to another PC takes its view along only if this file is copied too.
@@ -100,9 +107,17 @@ capture generation and the lock that orders a save against the switch, unit-test
   picks the capital, else a city, else an army, and the controller sends the camera there twice: in
   `SetPresentationStartupFlag` behind the loading screen (zoom 0.3), and in `OnGameStarted` (zoom 0.1).
 - **Restore.** A postfix on each of the two asks the same `PresentationCameraController.FocusCameraAt` for the saved view.
+  With free rotation on, the heading is set first (`CameraFreeRotate.Face`: the mover's `theoricalCameraEulerAngles`
+  and the camera's own rotation, with the mover's `AutoResetRotation` held off from that moment), because the game's
+  focus works out the camera's place from the heading the mover has when it is asked.
   `FocusAt` only sets what the camera still has to travel, so the later call in the same frame replaces the game's.
-- **Capture.** `CameraPersist.Tick` samples the view every 15 frames on the main thread. `Sandbox.Save` runs on the
-  simulation thread. Sampling starts at `OnGameStarted` and pauses while
+  When there is no saved view, a prefix faces north before the game's opening focus calculates its destination.
+  If a cinematic is already active, the saved heading is applied when the cinematic ends.
+- **Capture.** `CameraPersist.Tick` samples the view every 15 frames on the main thread; the heading is the direction
+  the camera looks along the map, and is stored as north while free rotation is off (the game's camera is then on
+  its way back to north whenever it is turned). `Sandbox.Save` runs on the simulation thread. A save that starts
+  just after free rotation goes off also stores north, even when the last sample was taken with rotation on.
+  Sampling starts at `OnGameStarted` and pauses while
   `PresentationCameraSequenceController.currentPlayingSequence` says a cinematic is playing.
 - **One point is enough.** The camera's height and tilt follow from the zoom alone
   (`MercuryCameraMoverProfile.Altitude` / `CameraAngle`), and the focus puts the camera on the line from the given point
