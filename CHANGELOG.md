@@ -113,6 +113,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The Vehicle Lab window in named panels (2026-12-29; no change in behaviour meant, none found).** `OnGUI` of
+  the Vehicle Lab, the 1,254-line method that drew the whole window, is 40 lines that call the window's sections in
+  order: 16 new private methods of the same class, three of them inside the parts section. Moved by a one-off Roslyn
+  tool that asked the compiler's flow analysis about every cut; all that is handed over is the part list (`list`,
+  and the filtered `shown` inside the parts section), and no field was added. By one-off checks outside the
+  repository: put back together the panels are the 1,237 non-empty lines of the old method's body, in order, and each
+  of 2,817 names in them means to the compiler what it meant; a temporary Unity editor drew the old and the new window
+  in 50 states over 12 saved recipes, 137 pictures and 50 dumps of its serialized fields, all 187 the same. In the
+  repository: four tests hold the order of the panels and what is handed to them (50 planted faults, one-off, each
+  fail one by name). Five of the six Unity drills that open the Lab pass; the sixth, the Generate acceptance, fails on
+  one recipe saved again that night, whose golden is older ("stale by input, not by code"). No mouse click went
+  through the window; not run in the author's editor on screen or in the game. See [Testing.md](docs/Testing.md), "The
+  Vehicle Lab window in named panels".
 - **The rig stage in named stages (2026-12-28; no change in behaviour).** `RunStage3`, the 1,051-line method that
   builds a vehicle's armature and skins its parts, is the class `BlenderVehicleRig.Stage3Run` in the same file: 19
   stage methods run in the old order, its 11 local functions as methods, 63 shared locals as fields, each of its 26

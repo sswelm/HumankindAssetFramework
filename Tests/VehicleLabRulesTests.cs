@@ -1,5 +1,8 @@
 using System.Linq;
 using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 
 namespace HumankindAssetFramework.Tests
@@ -781,12 +784,30 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("string trackAlongY = TrackAlongY(list);", window);
             Assert.Contains("+ (trackAlongY != null ? \" · A TRACK RUNS ALONG Y\" : \"\")))", window);   // the folded header says it too
             Assert.Contains("bool greyed = !GUI.enabled; GUI.enabled = true;", window);                     // the cure stays clickable with no wheel marked
-            Assert.Contains("new GUIContent(\"Turn the model 90° (Yaw Z)\"", window);
             // the button only where the quarter turn cures (the review of PR #422), and it sets the yaw that was judged
             Assert.Contains("bool turnCures = QuarterYawCures(list, out float turnedYaw);", window);
             Assert.Contains("string advice = turnCures", window);
-            Assert.Contains("                        if (turnCures)\n                        {\n                            using var row = new EditorGUILayout.HorizontalScope();", window.Replace("\r\n", "\n"));
-            Assert.Contains("modelRot.z = turnedYaw;", window);
+            var root = CSharpSyntaxTree.ParseText(window, new CSharpParseOptions(preprocessorSymbols: new[] { "UNITY_EDITOR" })).GetRoot();
+            var button = Assert.Single(root.DescendantNodes().OfType<InvocationExpressionSyntax>(), call =>
+                call.Expression.ToString() == "GUILayout.Button" &&
+                call.ArgumentList.Arguments.Any(argument => argument.Expression is ObjectCreationExpressionSyntax label &&
+                    label.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax text &&
+                    text.Token.ValueText == "Turn the model 90° (Yaw Z)"));
+            var click = Assert.IsType<IfStatementSyntax>(button.Parent);
+            Assert.Same(button, click.Condition);
+            var handler = click.Statement is BlockSyntax block ? Assert.Single(block.Statements) : click.Statement;
+            Assert.Equal("modelRot.z = turnedYaw;", handler.NormalizeWhitespace().ToString());
+
+            var turnBlock = Assert.IsType<BlockSyntax>(click.Parent);
+            var turnGuard = Assert.IsType<IfStatementSyntax>(turnBlock.Parent);
+            Assert.Same(turnBlock, turnGuard.Statement);
+            Assert.Equal("turnCures", turnGuard.Condition.ToString());
+            var warningBlock = Assert.IsType<BlockSyntax>(turnGuard.Parent);
+            var warningGuard = Assert.IsType<IfStatementSyntax>(warningBlock.Parent);
+            Assert.Same(warningBlock, warningGuard.Statement);
+            Assert.Equal("trackAlongY != null && !TreadsStatic", warningGuard.Condition.NormalizeWhitespace().ToString());
+            Assert.Equal("GUI.enabled = !greyed;", warningBlock.Statements.Last().NormalizeWhitespace().ToString());
+
             Assert.DoesNotContain("modelRot.z = Mathf.Repeat(modelRot.z + 90f", window);
             Assert.Contains("if (all.Any(p => p.role == Role.Caterpillar && IsPlaced(p))) return false;", window);
             Assert.Contains("bool useWheelCentres = wheelGroup == 1 && !all.Any(p =>", window);
@@ -796,7 +817,6 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("return BlenderVehicleRig.TrackAlongYInLab(LabTracks(all), LabWheels(all), modelRot.x, modelRot.y, modelRot.z);", window);
             Assert.Contains("all.Where(x => x.role == Role.Caterpillar).Select(x => (x.name, new[] { x.size.x, x.size.y, x.size.z })).ToList();", window);
             Assert.Contains("all.Where(x => x.role == Role.Wheel).Select(x => new[] { x.center.x, x.center.y, x.center.z }).ToList();", window);
-            Assert.Contains("                        GUI.enabled = !greyed;", window);                                   // and the section's greyed-out state is put back
             Assert.Contains("if (oldForAlongY != null) return oldForAlongY;", window);                               // the older script's refusal is returned, not only computed
             Assert.Contains("alongY != null ? VehicleLabRules.TreadAlongYScriptRefusal(script, source, alongY) : null", window);
             Assert.Contains("&& !banners && !roleSingle && !rollBackOn && alongY == null) return null;", window);

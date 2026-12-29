@@ -8800,4 +8800,161 @@ that had none, and after the review the comments the move had left untrue (below
 - Time was not measured. The drill's C# side took about as long as in an earlier run on another branch, which says
   nothing at the grain of one stage.
 - Nothing was run in the editor on screen or in the game. Stage 4 (`RunStage4`, 810 lines) and the Lab's own `OnGUI`
-  are as they were.
+  are as they were (`OnGUI` was split the day after: the next section).
+
+### The Vehicle Lab window in named panels
+
+The Vehicle Lab's window was drawn by one method, `OnGUI` in `editor/VehicleLabWindow.cs`: 1,254 lines (2026-12-29),
+in a file that 66 commits touched in the 30 days before (`git log --since=2026-11-29 -- editor/VehicleLabWindow.cs`
+on master, merges counted). It is 40 lines now: the scroll view, the note at the top and the window's sections,
+called in the order the window draws them. Each section is a private method of the same class, a "panel": 16 new
+ones beside `DrawTurntablePreview`, which was a method already. `OnGUI` calls 13 of the 16; the parts section
+(`DrawPartsSection`) calls the other three - its filters (`DrawPartFilters`), its keys (`HandlePartKeys`) and the
+selected part's placement (`DrawPartPlacement`). The file went from 4,384 lines to 4,475. No change was meant in what
+the window draws or does, and none was found.
+
+**The version compared.** The split was made on master with PR 423 in it. Master then got PR 424's track warning and
+quarter-turn button inside the old method, four non-empty lines more; they stand in `DrawSpinSection` now, and
+`Tests/VehicleLabRulesTests.cs` holds the button's guard, what it sets and the GUI state it gives back. Every figure
+below was taken on the merged file, against master's `656367ff`.
+
+A window writes no file that an old and a new build could be compared on, so this split is held in another way than
+the three before it: by the lines themselves, by what every name in them means to the compiler, and by pictures of
+the window before and after.
+
+**How it was moved.** By a one-off tool outside the repository (`C:/tmp/haf-lab-ongui/tool`), written on Roslyn. It
+is given the lines to cut at and asks the compiler's own flow analysis about each piece: which locals it reads that
+were set before it, which it sets that are read after it, whether a `return`, `break` or `continue` leaves it, whether
+a local function is used across a cut, whether a name it declares is already taken. The cuts were made in three
+passes, each on the result of the one before (its output was not kept). What the analysis answered is why the panels
+look as they do:
+
+- Two locals cross a cut, and both are the part list. `OnGUI` makes `list` once (`var list = ActiveParts;`) and
+  hands it to four panels (`DrawPartsSection`, `DrawSpinSection`, `DrawVerticesSection`, `DrawGenerateRow`); the parts
+  section hands it on to its filters, makes the filtered list `shown` from it, and hands that to its keys. The other
+  ten take nothing.
+- The old method had no `return` in it, so a panel answers nothing. What can end the draw half way is what could
+  before: `MaxImport.ExitGuiAfterDialogs()`, called in `DrawSourceRows` and `DrawSecondModelSection`, leaves the pass
+  by Unity's `ExitGUI` when a `.max` file was picked in it.
+- No field was added.
+
+Two of the pieces were bare `{ ... }` blocks in the old method; those braces are now the method's own
+(`DrawVerticesSection`, `DrawPartPlacement`). By hand: the comment above `OnGUI` (13 lines), a short comment behind
+ten of the calls, and 12 comment lines above five panels, each marked "written 2026-12-29": `DrawSourceRows` had no
+comment; for `DrawPartFilters` and `DrawGenerateRow` the comment that stood there opens the body instead;
+`DrawSpinSection` and `DrawDeploySection` keep theirs under the new lines. A comment that moved with its code was
+left as it stood, also the two that the code had outgrown before the move: the head of `DrawVerticesSection` speaks
+of three reduction tiers where there are more, and the head of `DrawGunSection` does not name the roll-back.
+
+**Changing the window.** A row inside a panel needs nothing else. A new panel, or a piece cut out of one, is named
+`Draw…`, declared where it is drawn, and gets a line in the table `Panels` of `Tests/VehicleLabGuiPanelsTests.cs` (a
+`Draw…` method that is not in the table fails a test that says so); if `OnGUI` calls it, also a line in that file's
+first test. Another name or another parameter: the same two places. A helper that several panels call is not a panel
+and gets another name, as `Section` and `RolePopup` have.
+
+**What was checked.** The line check, the name check, the pictures, the plants and the reviews are one-off runs
+outside the repository; nothing in the push gate repeats them. The Unity drills are in the repository, and are run by
+hand. What the push gate runs is the compile check and the unit tests, the four below among them.
+
+- *Line for line* (one-off, `C:/tmp/haf-lab-ongui/tool/linecheck.py`, on the final file): with every panel put back
+  where its call stands, the 1,237 non-empty lines of the old method's body are there, all, in order, indentation
+  aside (the method has no verbatim string that indentation could change). Four of them are the braces of the two
+  bare blocks, which stand as the braces of their methods. The file is identical before `OnGUI` and after the last
+  panel, and between the panels stand 16 empty lines and nothing else. The 12 new comment lines are set aside.
+- *What every name means* (one-off, `C:/tmp/haf-lab-ongui/bind`, on the final file): the old file and the new one
+  were each compiled with the other 208 editor sources, and each identifier of the old method was looked up in the
+  compiler's model beside the same identifier of the panels put back. 9,901 tokens on both sides; of them 2,817
+  names, each bound to the same thing: 778 to a field, 723 to a type, 487 to a method, 179 to a property, 391 to a
+  local of the same type (a panel's parameter counts as the local it was), 76 to a lambda's parameter; the other 183
+  are mostly declarations. A panel that read a field where the old line read a local of the same name, or the other way
+  round, would show here and nowhere in the line check. The comparer was tried on three planted changes in copies - a
+  field turned into a property, a parameter of another type, two sections changed places - and reported each.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 209 sources.
+- *Unit tests*: 5,466 passed, 0 failed; four of them are new (below).
+- *Pictures of the window, before and after* (one-off, `C:/tmp/haf-lab-ongui/pic`, on the final file): a temporary
+  Unity 2021.3 editor on an empty project (Direct3D 11, one pixel per point, the window 1,088 by 1,272) opened the Lab
+  and drew it in 50 states: empty, then 12 of the author's saved recipes (copies: ships with and without sails,
+  galleys, a canoe, a gunboat, a tank destroyer, a half-track, a field gun, a helicopter, and an armoured car with its
+  own skeleton of 14 bones and 3,350 parts), each with every section open, every section closed, a part selected, and
+  after eleven key presses in the part list (arrows and role keys); the model with a skeleton also on the other side of
+  its fast-path box. In each state the window was scrolled page by page to its end and its own pixels read back
+  (`GUIView.GrabPixels`), 137 pictures, 121 of them distinct, and its serialized fields written as text
+  (`EditorJsonUtility.ToJson`), 50 texts, 38 distinct: the selected part, the status line and the scroll positions are
+  not serialized and so not in them. Old against new: 187 of 187 files the same, byte for byte for the texts and pixel
+  for pixel for the pictures; two runs of the old file had shown before that runs do not differ by themselves. 132 key
+  presses in each run, no error logged. The run's own log - where every page scrolled to, and after the keys the
+  selected part and the first eight roles - is byte for byte the same.
+- *The Unity drills that open the Lab*, six, on the final file: `vehiclelab_filter_unity_drill.sh`,
+  `vehiclelab_save_unity_drill.sh`, `vehiclelab_stale_probe_unity_drill.sh`, `vehiclelab_verify_place_unity_drill.sh`
+  (55 checks with a graphics device, 5 without) and `vehicle_source_guard_unity_drill.sh` pass.
+  `vehiclerig_unity_generate_drill.sh` ends FAIL on one saved recipe,
+  `animation_world_war_1_anti_tank_gun_split_fused`: its author saved it again on 2026-12-29 with 24 spin frames, and
+  its golden, of the day before, has 15 (`Spin 0..15` expected, `Spin 0..24` got; "stale by input, not by code" is the
+  drill's own word for it). 70 recipes passed, two were the expected Blender fallbacks, and two captured a first golden
+  in the drill's own copy and were verified against it. The same recipe gave the same FAIL on master without the split
+  (`2d050e68`). The drill starts Generate by the window's method, not through `OnGUI`.
+- *What the compiler does not see* (`Tests/VehicleLabGuiPanelsTests.cs`, four tests that read the file as C# syntax):
+  1. `OnGUI` is exactly its statements: the scroll view, the note, the panels in order with the part list where it
+     is handed over, the status line, the end of the scroll view. The note and the fast-path box draw one control each
+     (calls into another class aside), the box reads and writes the source-rig
+     setting, and nothing in `OnGUI`'s own lines returns, throws or calls `ExitGUI`.
+  2. In the parts section nothing is drawn above its header and the filters are drawn first under it; the filtered list
+     is the one spelled out in the test (the sliders, Show only, Visibility); the keys are read before the rows' scroll
+     view begins, the rows' loop goes over the filtered list, the placement is drawn after the scroll view ends, and no
+     `return` or `ExitGUI` stands among them. The filters' panel begins with the block that drops the keyboard focus on
+     an arrow key - the focus of a slider or popup clicked earlier, never of a field being typed in - held token for
+     token.
+  3. Every method of the window named `Draw…` is in the test's table. Each panel in it - the 16 and
+     `DrawTurntablePreview` - is declared once in a window that is not `partial`, private, `void`, with exactly its
+     parameters, and its name stands in two places in the file: there and in one plain call in its caller, whichever
+     way `UNITY_EDITOR` stands. No `#if` stands in or round `OnGUI` and the panels (a call under `#if !SOMETHING` reads
+     as plain code both ways), and nothing calls `OnGUI`. Each caller draws its panels in the table's order, and the 16
+     are declared in it: older tests compare where two lines of this file stand (`VehicleRigArgsTests`: the banner box
+     before the flag block, both before the Gun section), which was the order of drawing while the window was one
+     method.
+  4. No panel sets the list it was handed (`list`, `shown`), and each of the two is made once.
+- *Planted faults*, each on a copy of the file outside the worktree, the tests green on the unplanted file first: 50
+  of 50 fail a test by name, and 17 harmless edits pass all four (one-off; `C:/tmp/haf-build/labplants/plants.py`
+  names each and holds its exact edit). They came in three rounds, 26 with the first version of the tests, 11 with the
+  second review and 13 with the third: sections swapped, repeated, dropped, conditional, called from elsewhere,
+  switched off by `#if` or `[Conditional]`; the keys or the rows on another list; a control where none stood, also by
+  the window's own helpers; a pass ended early; the focus block weakened. Run on the version of the tests before them,
+  10 of the second round's 11 and 11 of the third's 13 passed all four: those were holes.
+- *Reviews.* Three independent rounds read the move - before the pictures, on the first two commits, and on the first
+  four (two reviewers) - and two of them put the panels back by a script of their own. None found a change in
+  behaviour. What they found was in the tests (the holes above; harmless edits refused; a new panel that no test asked
+  to be listed; messages that did not say what to change) and in these notes and the comments, which said more than had
+  been checked: among others that one local crosses a cut (two do), that the draw never ends half way, that the focus
+  block takes the keys "from a text field" (never), and that the picture runs had shown that block at work (they had
+  not, see Limits). All of it is corrected here, or stands under Limits.
+
+**Limits.**
+
+- The pictures are of what the window *shows* in those 50 states, driven by key presses only. No mouse click was
+  sent: what a button does when pressed (Probe parts, Save, Verify, Generate, Convert, Reload, Remove, the file
+  dialogs) and what a dial writes when dragged were not exercised through the window. For those lines the proof is
+  the line check, the name check and the compiler. The Lab's drills call the window's methods directly; one of them
+  (the Verify report's place) also shows the Lab and draws it.
+- The temporary project has none of the models, so no state shows a probe's or a Generate's result, and
+  `DrawTurntablePreview` - the one panel that was a method before - put nothing on screen in any of the 50 states:
+  that it stands where it stood rests on the line check and the first test. One screen scale, one size of window,
+  the skin the batch editor came up in.
+- The split is partial. `DrawVerticesSection` is 282 lines, `DrawGunSection` 139, `DrawDeploySection` 129; the flow
+  analysis found no further cut in them that needs no more than the part list.
+- The tests stop at a panel's door. Not held: what a panel draws inside, so not a row moved from one panel to another
+  or two bodies exchanged under their names; a `return` written into a panel that calls no other panel; `GUI.enabled` or
+  the indent left changed for the next one; what the rows' loop does with a part; that a panel which asks `ActiveParts`
+  or `parts` itself keeps doing so; and a list changed in place - `shown.Reverse()` before the rows, or
+  `list.RemoveAll(...)` in a panel, which changes the marking itself, since `list` is the window's own list.
+- The block that drops the keyboard focus was not seen at work. Its lines are the old ones and the second test holds
+  them, but the picture runs cannot tell it from no block: a left arrow sent with a made-up control holding the
+  keyboard gave the same log on a copy of the file without the block.
+- The tests read syntax: a panel started through a name built as a string, or by reflection, is beyond them. Some
+  harmless edits are refused; the head of the test file lists the forms it asks for.
+- A branch that edits the old `OnGUI` conflicts with this one, and git can put the conflict in the wrong panel: in a
+  trial merge a change to the Spin section came up inside `DrawPartPlacement`. Such a change is placed by hand, in the
+  panel that now holds its lines; the four tests do not see it missing.
+- The Bake Tests and the other Unity drills were not run for this split.
+- The Generate acceptance run above used a golden for an older revision of the recipe. That fixture needs
+  a golden captured from the matching revision.
+- Nothing was run in the author's editor on screen or in the game. `RunStage4` (810 lines) is as it was.
