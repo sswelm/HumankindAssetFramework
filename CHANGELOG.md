@@ -6847,11 +6847,16 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
     it); a single letter counted as a map word anywhere (`Wheel_R_Normal` took `Wheel_Albedo`); "nothing to do" was
     said over a row whose picture lay there unused; two spellings in one folder, and a damaged twin next door,
     were refused as a tie; the dialog said a damaged found picture twice and put its warnings last, past the cut.
+  - **A third review, on the open pull request, found two more, fixed in a fourth:** **Texture folder…** did nothing
+    for a colour the door had found itself, so a seller's `4K Texture` folder could not be chosen over `Texture` (a
+    folder the user picks now wins over a found colour, never over a pick, and never at the cost of the opacity); and
+    names that end in a size, a UDIM tile or a short code (`hull_diff_4k`, `Hull_BaseColor.1001`, `T_Tank_BC`,
+    `T_Tank_D`) were not recognised, so the question at the first conversion could not be answered (`WithoutEnding`).
   - **Measured on the half-track** (outside Unity, the same code): three of three colour pictures found, 1.4 s,
     the decal picture equal to `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, a Blender render of the
     copy equal to the render of a copy with the three files picked by hand, apart from one pixel by one level.
     Not seen in the Cutter's window; the dialog is compile-checked, not shown on screen.
-  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 72; the plants and what is not covered are in `docs/Testing.md`.
+  - **Tests:** `Tests/FbxConvertTests.cs`, 49 to 87; the plants and what is not covered are in `docs/Testing.md`.
 - **Vehicle Lab, Rigid links: the wheels can set the track's pace; a roller under the belt's line is passed over
   (2026-12-07).** Reported on the T-28 right after its faces were fixed: "the tracks even at highest speed are moving
   at a snail pace", and with a crop of a return roller, "there is also something weird going on at some of the wheels".

@@ -1348,10 +1348,10 @@ The door (`editor/FbxConvert.cs`) gives a material without a colour texture the 
 textures, and asks for the texture folder at the first conversion when a colour is still unknown. Neither is held to
 Blender: Blender shows such a material in its flat colour, and the reader's model still does. The rule is the door's
 own, so its tests are its only gate.
-- **`Tests/FbxConvertTests.cs`, twenty-three tests (49 to 72):** the picture found and used, with nothing kept in the
-  sidecar; None and a pick over it; ten names for the colour word; which picture belongs to a set (the map word
+- **`Tests/FbxConvertTests.cs`, thirty-eight cases (49 to 87):** the picture found and used, with nothing kept in the
+  sidecar; None and a pick over it; twenty-two names for the colour word; which picture belongs to a set (the map word
   after the shared name, another slot's picture never taken, a name a path cannot hold, two sets that are not told
-  apart, the same name in two folders); a damaged picture found (the conversion goes on, with a WARNING line); a
+  apart, the same name in two folders); a damaged picture found (the conversion goes on and the row says why); a
   colour under the FBX's opacity picture, found, picked and picked for a part, and a found picture's own alpha left
   out; None on such a material and on one part of it; a colour of another size, a 16-bit PNG and a JPEG (not used,
   by name; a pick says what is lost and the report carries the line); the question asked once, before anything is
@@ -1359,8 +1359,10 @@ own, so its tests are its only gate.
   colourless material, alone and beside a missing texture, with a name a path cannot hold and with a damaged twin
   in the folder next door; a kept pick gone stale on a found row (the found picture stays on); a 16-bit PNG with
   an alpha channel (it replaces the opacity, with a WARNING); a part's colour under the opacity after its
-  material's row lost it.
-- **Thirty plants, each caught by a named test.** The first run of twenty-one left two alive (the separator after
+  material's row lost it; a size and a UDIM tile at the end of a name, and which of several is taken; a texture
+  folder over a found colour (replaced), over a pick and None (kept), with the same file, with nothing and with two
+  not told apart; a folder's picture that cannot go under the opacity.
+- **Thirty plants, each caught by a named test, and fourteen more for the review of the open pull request (below).** The first run of twenty-one left two alive (the separator after
   the shared name, and another slot's picture taken as the colour): the map-word rule hid both. Each has a case of
   its own now. The others: the factor not turned white; the question asked with a copy present; a damaged found
   picture failing the conversion; the opacity check left out; the alpha not copied; two sets not refused; a noted
@@ -1376,10 +1378,21 @@ own, so its tests are its only gate.
   the push, found nine defects in the first commit; the second, of the fix commit, found eight more. The root
   `CHANGELOG.md` lists both. Each fixed one has a test above, except the drive-root listing (read, not run: no
   fixture writes to a drive's root) and the dialog's wording and order (`FbxDoor.ShortReport`, compile-checked).
-  The follow-up review added coverage for `Roof_Metal_Normal` matching its own set, unreadable candidates hiding
+- **A third review, by the author on the open pull request,** ran the folder search on the real half-track: with
+  every colour found in `Texture`, **Texture folder…** on `4K Texture` answered "no texture is missing" and changed
+  nothing; and four usual names (`Hull_BaseColor_4K`, `hull_diff_4k`, `T_Tank_BC`/`_D`, `Hull_BaseColor.1001`) were
+  not recognised, so the question could not be answered with the right folder. Both are fixed in the fourth commit.
+  Its plants: found rows left out of the search; a pick, and a None, replaced; the opacity size not compared, and
+  the reason not said; the same file taken as a pick; a tile not compared; the texture's own tile, its own size, and
+  the largest size not preferred; a size not set aside in the texture's name; a short code read across a separator;
+  two sizes stripped; a number past 1099 taken as a tile. The own-tile plant passed the first run (the path's order
+  gave the same file) and has a case of its own now.
+- The follow-up review brought `FbxConvertTests` to 90 cases. It added coverage for `Roof_Metal_Normal` matching its own set, unreadable candidates hiding
   valid colour maps, preserving opacity when a discovered TGA changes size, and withholding inferred colours
   when the selected folder exceeds the search limit. It also checks the first-conversion prompt after a stale pick
-  or an ambiguous search and allows two materials to share a texture found in the selected folder.
+  or an ambiguous search, two materials sharing a texture found in the selected folder, and keeping the FBX's
+  opacity for a colour inferred from a folder after reopening the model. A material that refers to multiple UDIM
+  tiles can still use an untiled colour and requires a manual pick to select one tile.
 - **On the real file** (`D:\3DModels\HalftrackTransport\Sd.kfz. 251 FBX.fbx`, a one-off run outside Unity through
   the test assembly, not in the gate): three of three colour pictures found; the decal's picture is
   `Decal_Base_color.png` with `Decal_Opacity.png` as its alpha, equal in every decoded pixel; a second conversion
