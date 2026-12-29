@@ -111,11 +111,19 @@ public static class FbxDoor
             int taken = lines.Count(l => l.Contains(" -> "));
             Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
             lastFolder = folder; folderNoteFbx = fbx;
-            folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") : "";
+            folderNote = taken > 0 ? FolderNote(folder, lines, taken) : "";
             if (taken > 0) return;   // what is still unknown is in the rows
             ask = "Nothing was found in\n" + folder + "\n\n" + string.Join("\n", lines.Take(8)) + "\n\nPick another folder?";
             start = folder;
         }
+    }
+
+    /// <summary>What a texture folder gave: the textures taken, and how many are still not known (a material that keeps the
+    /// picture found beside its other textures is not one of those).</summary>
+    static string FolderNote(string folder, List<string> lines, int taken)
+    {
+        int left = lines.Count(l => !l.Contains(" -> ") && !l.Contains(FbxConvert.Keeps));
+        return taken + " texture(s) found in " + Path.GetFileName(folder) + (left > 0 ? "; " + left + " still not found" : "");
     }
 
     // the Lab, the Factory and every other reader of an .fbx: what the loader has to say goes to the Console
@@ -212,7 +220,7 @@ public static class FbxDoor
                 foreach (var r in mrows) RowGui(fbx, r, r.Material, r.Describe(), "this material's colour", "Back to what the FBX gives this material", ref changed);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts). A material that names other textures and no colour gets the picture named like them (…_Base_color, …_Albedo, …_Diffuse)"), GUILayout.Width(110)))
+                    if (GUILayout.Button(new GUIContent("Texture folder…", "Pick a folder: every MISSING or UNREADABLE texture is looked up there by its file name (subfolders too; the same name as .png, .jpg or .tga also counts). A material that names other textures and no colour gets the picture named like them (…_Base_color, …_Albedo, …_Diffuse), also in place of one found beside them - pick a 4K folder to use its colours. Your own picks stay. Only colour textures are taken: the normal, roughness and metallic pictures are always the FBX's"), GUILayout.Width(110)))
                     {
                         string start = folderNoteFbx == fbx && lastFolder.Length > 0 ? lastFolder : Path.GetDirectoryName(fbx);
                         string folder = EditorUtility.OpenFolderPanel("Folder with the textures of " + Path.GetFileName(fbx), start, "");
@@ -222,8 +230,8 @@ public static class FbxDoor
                             int taken = lines.Count(l => l.Contains(" -> "));
                             if (taken > 0) changed = true;
                             lastFolder = folder; folderNoteFbx = fbx;
-                            folderNote = taken > 0 ? taken + " texture(s) found in " + Path.GetFileName(folder) + (lines.Count > taken ? "; " + (lines.Count - taken) + " still not found" : "") + " - Re-convert to write them"
-                                                   : "Nothing found in " + folder + ": " + string.Join("; ", lines);
+                            folderNote = taken > 0 ? FolderNote(folder, lines, taken) + " - Re-convert to write them"
+                                                   : "Nothing taken from " + folder + ": " + string.Join("; ", lines);
                             Debug.Log("[HAF] texture folder " + folder + " for " + fbx + ":\n" + string.Join("\n", lines));
                         }
                     }

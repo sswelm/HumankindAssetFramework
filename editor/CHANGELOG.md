@@ -17,7 +17,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   - **Asked.** When a colour texture is still not known at the first conversion of a file (a texture the FBX names
     is missing, or nothing is named like the material's other textures), a dialog lists the materials and asks for
     the texture folder. Skip converts without them, as before.
-  - **Texture folder…** now also fills such a material from the folder you pick.
+  - **Texture folder…** now also fills such a material from the folder you pick, and replaces a colour the door found
+    by itself: pick a `4K Texture` folder to use its colours. Your own picks stay. Normal, roughness and metallic
+    pictures are always the ones the FBX names.
+  - Names that end in a size or a UDIM tile (`hull_diff_4k`, `Hull_BaseColor.1001`) and the short codes `_BC` and
+    `_D` are recognised.
   - **A material with an opacity picture and no colour** keeps its opacity when it gets a colour (found or picked):
     the two are written as one picture. Before, a pick made the material opaque and left it 20% too dark. A picture
     that cannot be combined (a JPEG, a 16-bit PNG, another size) still makes it opaque, and the dialog now says so.

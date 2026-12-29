@@ -647,6 +647,18 @@ public class FbxConvertTests : IDisposable
     [InlineData("Hull.Diffuse", "Hull")]
     [InlineData("My_Model_BaseColor", "My_Model")]
     [InlineData("Hull Colour", "Hull")]
+    [InlineData("Hull_BaseColor_4K", "Hull")]  // a size or a UDIM tile at the end is set aside
+    [InlineData("hull_diff_2048", "hull")]
+    [InlineData("Hull_BaseColor.1001", "Hull")]
+    [InlineData("Hull_Albedo_2k.1012", "Hull")]
+    [InlineData("Hull_4K_Albedo", "Hull_4K")]
+    [InlineData("T_Tank_BC", "T_Tank")]
+    [InlineData("T_Tank_D", "T_Tank")]
+    [InlineData("T_Tank_B_C", null)]           // a short code is one word
+    [InlineData("Hull_Albedo_3K", null)]       // not a size
+    [InlineData("Hull_Albedo_1100", null)]     // nor a tile
+    [InlineData("Hull_Albedo_2K_4K", null)]
+    [InlineData("Hull_4K", null)]
     [InlineData("Hull_Normal_OpenGL", null)]   // no colour word
     [InlineData("Hull_Mixed_AO", null)]
     [InlineData("HullAlbedo", null)]           // no separator before the word
@@ -702,6 +714,83 @@ public class FbxConvertTests : IDisposable
         // two spellings in ONE folder are one set: the first by name, as before
         Assert.Equal("D:/t/Hull_BaseColor.png", FbxConvert.ColourFor(hull, new[] { "D:/t/Hull_Base_color.png", "D:/t/Hull_BaseColor.png" }, out unclear));
         Assert.Null(unclear);
+    }
+
+    [Fact]
+    public void A_size_or_a_tile_at_the_end_of_a_name_is_set_aside_and_tells_two_pictures_apart()
+    {
+        string For(string[] others, params string[] candidates) => FbxConvert.ColourFor(others, candidates, out _);
+        // the names the folder question could not find before (review of PR #425)
+        Assert.Equal("D:/t/Hull_BaseColor_4K.png", For(new[] { "Hull_Normal.png" }, "D:/t/Hull_BaseColor_4K.png"));
+        Assert.Equal("D:/t/hull_diff_4k.png", For(new[] { "hull_nor_gl_4k.png", "hull_rough_4k.png" }, "D:/t/hull_diff_4k.png"));
+        Assert.Equal("D:/t/T_Tank_BC.png", For(new[] { "T_Tank_N.png" }, "D:/t/T_Tank_BC.png", "D:/t/T_Tank_D.png"));
+        Assert.Equal("D:/t/T_Tank_D.png", For(new[] { "T_Tank_N.png" }, "D:/t/T_Tank_D.png"));
+        Assert.Equal("D:/t/T_Tank_D_4K.png", For(new[] { "T_Tank_N_4K.png" }, "D:/t/T_Tank_D_4K.png"));   // N is the last word once the size is set aside
+        Assert.Equal("D:/t/Hull_Color.png", For(new[] { "Hull_Normal.png" }, "D:/t/Hull_D.png", "D:/t/Hull_Color.png"));   // a full word before a short code
+        Assert.Null(For(new[] { "T_Tank_Body_N.png" }, "D:/t/T_Tank_D.png"));                             // still another set
+        // several sizes: the texture's own, else none, else the largest
+        Assert.Equal("D:/t/Hull_Albedo_2K.png", For(new[] { "Hull_Normal_2K.png" }, "D:/t/Hull_Albedo_4K.png", "D:/t/Hull_Albedo.png", "D:/t/Hull_Albedo_2K.png"));
+        Assert.Equal("D:/t/Hull_Albedo.png", For(new[] { "Hull_Normal.png" }, "D:/t/Hull_Albedo_4K.png", "D:/t/Hull_Albedo.png"));
+        Assert.Equal("D:/t/Hull_Albedo.png", For(new[] { "Hull_Normal_2K.png" }, "D:/t/Hull_Albedo_4K.png", "D:/t/Hull_Albedo.png"));
+        Assert.Equal("D:/t/Hull_Albedo_4096.png", For(new[] { "Hull_Normal.png" }, "D:/t/Hull_Albedo_1K.png", "D:/t/Hull_Albedo_4096.png", "D:/t/Hull_Albedo_2K.png"));
+        // a tile's picture belongs to that tile's textures
+        Assert.Equal("D:/t/Hull_BaseColor.1002.png", For(new[] { "Hull_Normal.1002.png" }, "D:/t/Hull_BaseColor.1001.png", "D:/t/Hull_BaseColor.png", "D:/t/Hull_BaseColor.1002.png"));
+        Assert.Equal("D:/t/Hull_BaseColor_1002.png", For(new[] { "Hull_Normal_1002.png" }, "D:/t/Hull_BaseColor.png", "D:/t/Hull_BaseColor_1002.png"));   // by the rule: the path's order would give the other
+        Assert.Null(For(new[] { "Hull_Normal.1002.png" }, "D:/t/Hull_BaseColor.1001.png"));
+        Assert.Null(For(new[] { "Hull_Normal.png" }, "D:/t/Hull_BaseColor.1001.png"));
+        Assert.Equal("D:/t/Hull_BaseColor.png", For(new[] { "Hull_Normal.1002.png" }, "D:/t/Hull_BaseColor.png"));
+        // one name and one size in two folders is still the user's to say
+        Assert.Null(FbxConvert.ColourFor(new[] { "Hull_Normal.png" }, new[] { "D:/t/a/Hull_Albedo_4K.png", "D:/t/b/Hull_Albedo_4K.png" }, out string unclear));
+        Assert.Equal("a/Hull_Albedo_4K.png, b/Hull_Albedo_4K.png", unclear);
+    }
+
+    [Fact]
+    public void A_texture_folder_replaces_a_colour_found_beside_but_never_a_pick()
+    {
+        // the half-track's own case (user: "how to make use of the 4K Texture folder instead?"): Texture and 4K Texture
+        Write("Hull_Normal_OpenGL.png", Png(2, 2, 1)); Write("Hull_Roughness.png", Png(2, 2, 2));
+        string beside = Write("Hull_Base_color.png", Png(2, 2, 3));
+        string big = Path.Combine(dir, "4K"); Directory.CreateDirectory(big);
+        byte[] large = Png(4, 4, 9); File.WriteAllBytes(Path.Combine(big, "Hull_Base_color.png"), large);
+        string largePath = Path.Combine(big, "Hull_Base_color.png").Replace('\\', '/');
+        FbxConvert.Read(Colourless(), out var rows, out _);
+        Assert.Equal("beside", rows[0].FbxState);
+        // the same folder, one without a picture for it, and the parent of both: the found one stays, and the line says why
+        Assert.Equal("Hull: keeps Hull_Base_color.png, found beside its other textures (the same file)", Assert.Single(FbxConvert.PickFromFolder(rows, Path.GetDirectoryName(beside))));
+        string empty = Path.Combine(dir, "empty"); Directory.CreateDirectory(empty);
+        Assert.Contains("(no colour picture for it here)", Assert.Single(FbxConvert.PickFromFolder(rows, empty)));
+        Assert.Contains("(not told apart here: 4K/Hull_Base_color.png, tex/Hull_Base_color.png)", Assert.Single(FbxConvert.PickFromFolder(rows, dir)));
+        Assert.Equal("", rows[0].Picked);
+        // the 4K folder: its picture is the material's, and is kept like any pick
+        Assert.Contains(" -> " + largePath, Assert.Single(FbxConvert.PickFromFolder(rows, big)));
+        Assert.Equal(largePath, rows[0].Picked);
+        Assert.True(FbxConvert.Convert(Colourless(), Glb, rows, () => true, out rows, out _, out _, out _));
+        var glb = GlbReader.Read(Glb);
+        Assert.Equal(large, glb.Images[glb.Textures[glb.Materials[0].BaseColorTexture].Source].Bytes);
+        Assert.Contains(largePath, File.ReadAllText(FbxConvert.SidecarPath(Glb)));
+        // a pick, and None, are the user's: another folder leaves them and the line says how to take them back
+        Assert.Equal("no texture is missing, and 1 material keeps its pick (FBX in a row takes a pick back)", Assert.Single(FbxConvert.PickFromFolder(rows, Path.GetDirectoryName(beside))));
+        Assert.Equal(largePath, rows[0].Picked);
+        rows[0].Picked = ""; rows[0].PickedNone = true;
+        FbxConvert.PickFromFolder(rows, big);
+        Assert.Equal("", rows[0].Picked); Assert.True(rows[0].PickedNone);
+    }
+
+    [Fact]
+    public void A_texture_folder_never_costs_a_found_colour_the_opacity_it_goes_under()
+    {
+        Write("Decal_Opacity.png", Png(2, 2, 40)); Write("Decal_Base_color.png", Png(2, 2, 9));
+        FbxConvert.Read(Decal(), out var rows, out _);
+        Assert.Equal("beside", rows[0].FbxState);
+        string other = Path.Combine(dir, "other"); Directory.CreateDirectory(other);
+        File.WriteAllBytes(Path.Combine(other, "Decal_Base_color.png"), Png(7, 5, 9));   // not the opacity's size
+        string line = Assert.Single(FbxConvert.PickFromFolder(rows, other));
+        Assert.Contains(": keeps Decal_Base_color.png", line); Assert.Contains("is not used: it is 7 x 5 and the FBX's opacity picture", line);
+        Assert.Equal("", rows[0].Picked);
+        // the next candidate that does go under it is taken
+        File.WriteAllBytes(Path.Combine(other, "Decal_Albedo.png"), Png(2, 2, 9));
+        FbxConvert.PickFromFolder(rows, other);
+        Assert.EndsWith("/other/Decal_Albedo.png", rows[0].Picked);
     }
 
     [Fact]
