@@ -33,10 +33,13 @@ public static class HafYieldShaderDrill
     const int W = 512, H = 384;
     // The turned frame against turned particles. The two reach a corner by different sums, and a particle's turned
     // directions are stored in 16 bits a component, so along an edge one of a pixel's six samples may fall the other
-    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first run (2026-12-29: 29 to 291 pixels
-    // of 4,800 to 6,900 drawn). A picture that is NOT turned differs by whole icons: hundreds of pixels beyond that.
-    const int TurnSampleStep = 64;          // more than one sample of a pixel, less than two
-    const float TurnEdgeShare = 0.08f;      // of the pixels drawn, how many may differ at all
+    // side: a step of a sixth of the colour (42 of 255), seen up to 60 in the first runs (2026-12-29: 29 to 497 pixels
+    // of 4,800 to 6,900 drawn, most in the rows whose icons carry digits or whose reference particles are moved, a
+    // particle's place being stored in 16 bits across and 24 in depth). What decides is the first limit: a picture
+    // that is NOT turned differs by whole icons, hundreds to thousands of pixels beyond one sample, and every row
+    // draws that control. The second only stops a picture that is a little off everywhere.
+    const int TurnSampleStep = 64;          // more than one sample of a pixel, less than two: no pixel may differ by more
+    const float TurnEdgeShare = 0.2f;       // of the pixels drawn, how many may differ at all
 
     /// <summary>How many pixels differ by more than one sample's worth.</summary>
     static int Beyond(Color32[] a, Color32[] b)
@@ -48,10 +51,10 @@ public static class HafYieldShaderDrill
     }
 
     /// <summary>The same picture but for an edge sample here and there.</summary>
-    static bool SameButEdges(Color32[] want, Color32[] got, out string line, float share = TurnEdgeShare)
+    static bool SameButEdges(Color32[] want, Color32[] got, out string line)
     {
         line = Compare(want, got, out int _, out int differing) + $"; {Beyond(want, got)} beyond one sample";
-        return Covered(want) > 500 && Beyond(want, got) == 0 && differing <= Covered(want) * share;
+        return Covered(want) > 500 && Beyond(want, got) == 0 && differing <= Covered(want) * TurnEdgeShare;
     }
 
     static readonly StringBuilder report = new StringBuilder();
@@ -120,6 +123,10 @@ public static class HafYieldShaderDrill
     const int TexShift = 8, TexWidth = 1 << TexShift, TexHeight = 32, DataStart = 1024, LayerIndex = 3;
     static readonly Vector4 EncNearFar = new Vector4(1f, 101f, 0.5f, 1f);
     static readonly Vector3 EncPos = new Vector3(0f, 50f, 0f);
+    // The encoding camera's place in use. The rows of the turned frame move it OFF the axis the icons turn about: over
+    // the middle (the default) turning it back changes nothing, and a turned frame that left the place alone would pass.
+    static Vector3 encPos = EncPos;
+    static readonly Vector3 EncPosAside = new Vector3(9f, 50f, -6f);
 
     static uint[] Words(IList<Particle> ps)
     {
@@ -132,10 +139,10 @@ public static class HafYieldShaderDrill
             int at = DataStart + i * 12;
             w[i * 2] = (uint)at;
             float push = 2.5f + 5f * p.Step * p.Step;
-            float far = (EncPos.y - p.At.y) + push;
+            float far = (encPos.y - p.At.y) + push;
             float range = (EncNearFar.y - EncNearFar.x) + push;
             uint depth = (uint)Mathf.RoundToInt((far - EncNearFar.x) / range / inv24);
-            float nx = p.At.x / (far * EncNearFar.z * EncNearFar.w), ny = p.At.z / (far * EncNearFar.z);
+            float nx = (p.At.x - encPos.x) / (far * EncNearFar.z * EncNearFar.w), ny = (p.At.z - encPos.z) / (far * EncNearFar.z);
             uint ex = (uint)Mathf.Clamp(Mathf.RoundToInt((nx + 1f) / inv16), 0, 65535), ey = (uint)Mathf.Clamp(Mathf.RoundToInt((ny + 1f) / inv16), 0, 65535);
             w[at + 0] = (depth & 0x00ffffffu) | ((uint)p.Step << 27);
             w[at + 1] = ex | (ey << 16);
@@ -200,7 +207,7 @@ public static class HafYieldShaderDrill
         b.SetBuffer("_GlobalIndex", s.Index);
         b.SetBuffer("_AtlasTexCoords", s.Rects);
         b.SetVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
-        b.SetVector("_EncodingCamera0Position", EncPos);
+        b.SetVector("_EncodingCamera0Position", encPos);
         b.SetVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
         b.SetVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
         b.SetVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
@@ -213,7 +220,7 @@ public static class HafYieldShaderDrill
     static void CameraGlobals(Matrix4x4 clip)
     {
         Shader.SetGlobalVector("_EncodingCamera0NearFarFovAspect", EncNearFar);
-        Shader.SetGlobalVector("_EncodingCamera0Position", EncPos);
+        Shader.SetGlobalVector("_EncodingCamera0Position", encPos);
         Shader.SetGlobalVector("_EncodingCamera0XAxis", new Vector4(1f, 0f, 0f, 0f));
         Shader.SetGlobalVector("_EncodingCamera0YAxis", new Vector4(0f, 0f, 1f, 0f));
         Shader.SetGlobalVector("_EncodingCamera0ZAxis", new Vector4(0f, -1f, 0f, 0f));
@@ -706,6 +713,10 @@ public static class HafYieldShaderDrill
                 // 3b. the yield icons turned with the map (Patches/CameraIconTurn.cs). The plugin's own writer puts the
                 // turned frame on a material; the game's shader then has to draw what particles with turned directions
                 // would draw from the same camera. Both passes of the game's shader: the icon, and the disc with the number.
+                encPos = EncPosAside;
+                try
+                {
+                using (var aside = MakeScene(ring, sheet, fill))
                 {
                     var write = PluginType("CameraIconTurn").GetMethod("WriteFrame", Any);
                     theirs.SetFloat("_IconSize", sheet.IconWindow);
@@ -727,12 +738,12 @@ public static class HafYieldShaderDrill
                             var clip = Clip(45f, heading, 30f, true);
                             Color32[] want;
                             using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
-                            untouched.SetTexture("_MainTex", scene.SheetTex);
+                            untouched.SetTexture("_MainTex", aside.SheetTex);
                             CameraGlobals(clip);
-                            var control = DrawWithGlobals(untouched, scene);            // north-facing icons from the turned camera: what the game draws today
+                            var control = DrawWithGlobals(untouched, aside);            // north-facing icons from the turned camera: what the game draws today
                             var written = new Material(untouched);
                             write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
-                            var got = DrawWithGlobals(written, scene);
+                            var got = DrawWithGlobals(written, aside);
                             UnityEngine.Object.DestroyImmediate(written);
                             Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_want", want); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_got", got); Save("turn_" + keyword.ToLowerInvariant() + "_" + heading + "_north", control);
                             all &= SameButEdges(want, got, out string atHeading);
@@ -744,10 +755,10 @@ public static class HafYieldShaderDrill
                         {
                             var clip = Clip(45f, 0f, 30f, true);
                             CameraGlobals(clip);
-                            var a = DrawWithGlobals(untouched, scene);
+                            var a = DrawWithGlobals(untouched, aside);
                             var written = new Material(untouched);
                             write.Invoke(null, new object[] { new List<Material> { written }, 0f, clip });
-                            var b = DrawWithGlobals(written, scene);
+                            var b = DrawWithGlobals(written, aside);
                             UnityEngine.Object.DestroyImmediate(written);
                             plainLine += keyword + ": " + Compare(a, b, out int _, out int d) + "; "; plainDiffers += d + (Covered(a) > 500 ? 0 : 1);
                         }
@@ -765,16 +776,12 @@ public static class HafYieldShaderDrill
                         var untouched = new Material(theirs); untouched.SetFloat("_IconAltitude", 0f);
                         Color32[] want;
                         using (var turned = MakeScene(moved, sheet, fill)) { untouched.SetTexture("_MainTex", turned.SheetTex); want = Draw(untouched, turned, clip); }
-                        untouched.SetTexture("_MainTex", scene.SheetTex); untouched.SetFloat("_IconAltitude", shift);
+                        untouched.SetTexture("_MainTex", aside.SheetTex); untouched.SetFloat("_IconAltitude", shift);
                         CameraGlobals(clip);
                         write.Invoke(null, new object[] { new List<Material> { untouched }, heading, clip });
-                        var got = DrawWithGlobals(untouched, scene);
+                        var got = DrawWithGlobals(untouched, aside);
                         UnityEngine.Object.DestroyImmediate(untouched);
-                        // The reference's particles are MOVED by the shift, and a particle's place is stored in 16 bits
-                        // across and 24 in depth: every icon sits a fraction of a pixel off the shader's own shift, so
-                        // more edge pixels take a small step (first run: 540 of 4,767, the largest 13 of 255, none
-                        // beyond one sample). The share is wider for this row; the control below is what it must beat.
-                        bool same = SameButEdges(want, got, out string line, 0.2f);
+                        bool same = SameButEdges(want, got, out string line);
                         // the control: the same shift along the map's z, where the game puts it for an icon facing north
                         Color32[] alongZ;
                         var north = turnedRing(heading); foreach (var p in north) p.At += new Vector3(0f, 0f, shift);
@@ -792,25 +799,28 @@ public static class HafYieldShaderDrill
                         own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0f);
                         Color32[] want;
                         using (var turned = MakeScene(turnedRing(heading), sheet, fill)) { own.SetTexture("_MainTex", turned.SheetTex); want = Draw(own, turned, clip); }
-                        own.SetTexture("_MainTex", scene.SheetTex);
+                        own.SetTexture("_MainTex", aside.SheetTex);
                         CameraGlobals(clip);
                         var written = new Material(own);
                         written.SetVectorArray("_HafDigits", sheet.Digits);     // an array is not copied with a material
                         write.Invoke(null, new object[] { new List<Material> { written }, heading, clip });
-                        var got = DrawWithGlobals(written, scene);
+                        var got = DrawWithGlobals(written, aside);
                         bool flatSame = SameButEdges(want, got, out string flatLine);
-                        int flatControl = Beyond(want, DrawWithGlobals(own, scene));
+                        int flatControl = Beyond(want, DrawWithGlobals(own, aside));
                         Row(flatSame && flatControl > 200, "HAF's own shader, flat: the turned frame draws what turned icons would draw", flatLine + $"; without HAF's values {flatControl} beyond one sample");
                         own.SetFloat("_HafStand", 1f); written.SetFloat("_HafStand", 1f);
-                        var standing = DrawWithGlobals(own, scene);
-                        var standingWritten = DrawWithGlobals(written, scene);
+                        var standing = DrawWithGlobals(own, aside);
+                        var standingWritten = DrawWithGlobals(written, aside);
                         UnityEngine.Object.DestroyImmediate(written);
                         own.SetFloat("_HafStand", 0f); own.SetFloat("_IconAltitude", 0.08f);
                         bool standSame = SameButEdges(standing, standingWritten, out string standLine);
                         Row(standSame, "HAF's own shader, standing: icons that face the camera are drawn as before under the turned frame", standLine);
                     }
                     theirs.SetFloat("_IconSize", sheet.IconWindow * 0.6f);
+                    theirs.SetTexture("_MainTex", scene.SheetTex); own.SetTexture("_MainTex", scene.SheetTex);
                 }
+                }
+                finally { encPos = EncPos; }
 
                 // the plugin's own swap: HAF's shader on the game's material, and off again
                 theirs.SetFloat("_IconSize", sheet.IconWindow);

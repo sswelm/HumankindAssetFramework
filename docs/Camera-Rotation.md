@@ -145,7 +145,9 @@ their tiles or lag behind the map after a turn, set `TurnYieldIconsWithMap = fal
   of its passes draw what icons with turned directions would draw, at four headings, with the camera values as
   globals the way the game sets them (without HAF's values the same camera draws the icons facing north); the
   plain frame is the game's own picture to the last step; the icon's shift along the map turns with it; HAF's own
-  shader, flat and standing. `Tests/CameraIconTurnTests.cs` holds the arithmetic. Not covered: the three hooks in
+  shader, flat and standing. For these rows the drill's encoding camera stands off the axis the icons turn about:
+  over the middle, a frame that left the camera's place unturned drew the same picture (a planted defect passed
+  there, and fails five rows since). `Tests/CameraIconTurnTests.cs` holds the arithmetic. Not covered: the three hooks in
   the running game's render loop, which only the game can show.
 
 - `Tests/CameraFreeRotateTests.cs`: the turn back to north is the short way round for every heading, and the limit
