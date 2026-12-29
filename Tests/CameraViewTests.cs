@@ -52,6 +52,45 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(view.Z, after.Z, 2);
         }
 
+        // The heading (2026-12-28, free map rotation): the stored point AND heading bring the same camera back, where
+        // the game's focus is asked with the mover already turned to that heading.
+        [Theory]
+        [InlineData(40, 0)]
+        [InlineData(40, 25)]
+        [InlineData(28, 90)]
+        [InlineData(55, 173.3)]
+        [InlineData(80, -166.7)]
+        [InlineData(40, -90)]
+        public void TheStoredHeadingBringsTheTurnedCameraBack(double down, double heading)
+        {
+            var position = new Vector3(431.5f, 60f, 87.25f);
+            Assert.True(CameraView.TryFromCamera(position, Looking(down, heading), 0.4f, out var view));
+            Assert.Equal((float)heading, view.Yaw, 3);
+            var back = GameFocus(view.Point, Looking(down, view.Yaw), 60f);
+            Assert.Equal(position.x, back.x, 2);
+            Assert.Equal(position.z, back.z, 2);
+        }
+
+        [Fact]
+        public void StraightIsTheSamePointAndZoomFacingNorth()
+        {
+            Assert.True(CameraView.TryFromCamera(new Vector3(431.5f, 30f, 87.25f), Looking(40, 120), 0.2f, out var view));
+            var straight = view.ForSave("id").Straight();
+            Assert.Equal(("id", view.X, view.Z, view.Zoom, 0f), (straight.Save, straight.X, straight.Z, straight.Zoom, straight.Yaw));
+            Assert.Equal(120f, view.ForSave("id").Yaw, 3);       // the save keeps the heading
+        }
+
+        // A side-file written before the heading was kept has four fields: the same view, facing north.
+        [Fact]
+        public void AFileFromBeforeTheHeadingOpensFacingNorth()
+        {
+            Assert.True(CameraView.TryParse("id,10,-20,0.25\n", out var old));
+            Assert.Equal((10f, -20f, 0.25f, 0f), (old.X, old.Z, old.Zoom, old.Yaw));
+            Assert.True(CameraView.TryParse("id,10,-20,0.25,-180", out var behind));
+            Assert.Equal(-180f, behind.Yaw);
+            Assert.EndsWith(",0.25,90", new CameraView("id", 10f, -20f, 0.25f, 90f).Format());
+        }
+
         [Fact]
         public void ACameraThatDoesNotLookAtTheMapGivesNoView()
         {
@@ -71,12 +110,13 @@ namespace HumankindAssetFramework.Tests
             try
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo("nl-NL");
-                var view = new CameraView("56d608ec23d3475ba528c79ca6511265:5258722082427387905", -1234.5678f, 0.1f, 1f / 3f);
+                var view = new CameraView("56d608ec23d3475ba528c79ca6511265:5258722082427387905", -1234.5678f, 0.1f, 1f / 3f, -170.1f / 3f);
                 Assert.True(CameraView.TryParse(view.Format() + "\r\n", out var read));
                 Assert.Equal(view.Save, read.Save);
                 Assert.Equal(view.X, read.X);
                 Assert.Equal(view.Z, read.Z);
                 Assert.Equal(view.Zoom, read.Zoom);
+                Assert.Equal(view.Yaw, read.Yaw);
             }
             finally { Thread.CurrentThread.CurrentCulture = before; }
         }
@@ -85,7 +125,12 @@ namespace HumankindAssetFramework.Tests
         [InlineData(null)]
         [InlineData("")]
         [InlineData("id,1,2")]          // cut off
-        [InlineData("id,1,2,0.5,9")]
+        [InlineData("id,1,2,0.5,9,9")]  // a field too many
+        [InlineData("id,1,2,0.5,north")]
+        [InlineData("id,1,2,0.5,181")]  // a heading is -180..180
+        [InlineData("id,1,2,0.5,-180.5")]
+        [InlineData("id,1,2,0.5,NaN")]
+        [InlineData("id,1,2,0.5,")]
         [InlineData(",1,2,0.5")]        // no save time
         [InlineData("id,one,2,0.5")]
         [InlineData("id,NaN,2,0.5")]

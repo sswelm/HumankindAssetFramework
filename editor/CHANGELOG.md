@@ -24,6 +24,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     **None** on such a material keeps the opacity (it removed it before).
   - Picking an `.fbx` again whose copy was written before this asks before the copy is replaced. The Vehicle Lab
     and the Model Factory, reading an `.fbx` directly, are unchanged.
+- **Vehicle Lab verifies the 90° yaw shortcut** (2026-12-29). The shortcut appears when the part bounds can confirm
+  that adding 90° to **Orientation ▸ Yaw Z** clears the axis warning without standing a track on end. Oblique poses
+  and uncertain wheel spacing can require a manual adjustment under **Orientation**. Both Generate backends now
+  advise aligning the hull with X or enabling **Static tracks**.
 - **Bake Tests: the report names the code it ran on, and every run leaves a line** (2026-12-28). The report
   (`Logs/haf_bake_tests_report.txt`) has a new line in its header, `Code:`, with the commit the editor package was at - or
   `NO SINGLE COMMIT` and the three readings when the checkout moved between Unity loading the code and the end of the

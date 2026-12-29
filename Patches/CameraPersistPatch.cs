@@ -1,4 +1,5 @@
-// CameraPersistPatch.cs — bring back the map position and zoom a save was made at (2026-12-17).
+// CameraPersistPatch.cs — bring back the map position and zoom a save was made at (2026-12-17), and with free map
+// rotation on (Patches/CameraFreeRotate.cs) the heading too (2026-12-28).
 //
 // WHY: the game's save holds no camera. Every start of a session, a load included, runs PresentationStartupController:
 // it picks the capital (else a city, else an army) and sends the camera there, once behind the loading screen
@@ -29,6 +30,12 @@ namespace HumankindAssetFramework
     internal static class Hk_CameraStartupFocus
     {
         static MethodBase TargetMethod() => AccessTools.Method(GameBinding.PresentationStartupController, "SetPresentationStartupFlag");
+        static void Prefix(object __instance, object __0)
+        {
+            try { CameraPersist.BeforeStartupFlag(__instance, Convert.ToInt32(__0)); }
+            catch (Exception ex) { Plugin.Log.LogError("[Camera] before startup focus: " + ex); }
+        }
+
         static void Postfix(object __instance)
         {
             try { CameraPersist.OnStartupFlag(__instance); } catch (Exception ex) { Plugin.Log.LogError("[Camera] startup hook: " + ex); }
@@ -40,6 +47,12 @@ namespace HumankindAssetFramework
     internal static class Hk_CameraGameStarted
     {
         static MethodBase TargetMethod() => AccessTools.Method(GameBinding.PresentationStartupController, "OnGameStarted");
+        static void Prefix()
+        {
+            try { CameraPersist.BeforeOpeningFocus(); }
+            catch (Exception ex) { Plugin.Log.LogError("[Camera] before game-started focus: " + ex); }
+        }
+
         static void Postfix()
         {
             try { CameraPersist.OnGameStarted(); } catch (Exception ex) { Plugin.Log.LogError("[Camera] game-started hook: " + ex); }
@@ -81,7 +94,7 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool> BindSetting(ConfigFile config)
         {
             var entry = config.Bind("Factory", "PersistCameraView", true,
-                "Keep the map position and zoom of each save in a HAF side-file " +
+                "Keep the map position, zoom and (with FreeCameraRotation) heading of each save in a HAF side-file " +
                 "(BepInEx/config/haf_state/camera/<save>.camera), and open the save there. " +
                 "Never touches the standard save. true = on (default). " +
                 "The in-game HAF window (F8) can change this setting without a restart.");
@@ -92,7 +105,7 @@ namespace HumankindAssetFramework
         // ---------------- SAVE (simulation thread) ----------------
         internal static void BeginSave(object sandbox)
         {
-            var capture = views.CaptureFor(sandbox);
+            var capture = views.CaptureFor(sandbox, Plugin.FreeCameraRotation.Value);
             if (capture != null) saving = capture;
         }
 
@@ -171,6 +184,21 @@ namespace HumankindAssetFramework
         }
 
         // ---------------- START (main thread) ----------------
+        internal static void BeforeStartupFlag(object startupController, int flag)
+        {
+            if ((UniversalInject.MemberInt(startupController, "startupFlags", 0) | flag) == AllStartupFlags)
+                BeforeOpeningFocus();
+        }
+
+        internal static void BeforeOpeningFocus()
+        {
+            if (Plugin.PersistCameraView.Value && views.PendingFor(CurrentSandbox()) != null) return;
+            // A new mover can inherit a turned camera. Set north before the game's focus uses that heading
+            // to calculate the camera position, including the first focus behind the loading screen.
+            var mover = UniversalInject.GetMember(Controller("PresentationCameraController"), "mercuryCameraMover");
+            CameraFreeRotate.Face(mover, 0f);
+        }
+
         internal static void OnStartupFlag(object startupController)
         {
             if (UniversalInject.MemberInt(startupController, "startupFlags", 0) != AllStartupFlags) return;
@@ -197,8 +225,12 @@ namespace HumankindAssetFramework
             if (view == null || !Plugin.PersistCameraView.Value) return null;
             var controller = Controller("PresentationCameraController");
             if (controller == null) return null;
+            var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
             var focus = AccessTools.Method(controller.GetType(), "FocusCameraAt", new[] { typeof(Vector3), typeof(Vector2), typeof(float), typeof(float) });
             if (focus == null) { Plugin.LogOnceWarning("camera:focus", "[Camera] the game's FocusCameraAt is not the one HAF knows — the saved map view cannot be restored"); return null; }
+            // The heading first: the game's FocusAt works out the camera's place from the heading the mover has NOW.
+            // Without free rotation the game's own camera springs back to north, so the view opens straight.
+            if (!CameraFreeRotate.Face(mover, view.Yaw)) view = view.Straight();
             focus.Invoke(controller, new object[] { view.Point, new Vector2(0.5f, 0.5f), view.Zoom, 0f });   // 0 = at once
             return view;
         }
@@ -216,12 +248,15 @@ namespace HumankindAssetFramework
                 return;
             }
             // A cinematic (wonder, nuclear strike, end of game) moves the camera itself: keep the player's last view.
-            if (UniversalInject.MemberInt(Controller("PresentationCameraSequenceController"), "currentPlayingSequence", -1) >= 0) return;
+            if (CameraFreeRotate.SequencePlaying()) return;
             var mover = UniversalInject.GetMember(controller, "mercuryCameraMover");
             var camera = UniversalInject.GetMember(mover, "Camera") as Camera;
             if (camera == null || !UniversalInject.TryMemberFloat(mover, "ZoomRatio", out float zoom)) return;
             var t = camera.transform;
             if (!CameraView.TryFromCamera(t.position, t.forward, zoom, out var view)) return;
+            // Without free rotation the game's camera is on its way back to north whenever it is turned: a heading caught
+            // in that swing is not a view the player chose.
+            if (!Plugin.FreeCameraRotation.Value) view = view.Straight();
             views.SetLive(session, view, generation);
         }
 
@@ -250,7 +285,7 @@ namespace HumankindAssetFramework
         }
 
         // One of Presentation's static controllers. The Unity comparison also refuses one that was destroyed.
-        static object Controller(string field)
+        internal static object Controller(string field)
         {
             var type = GameBinding.Presentation;
             var o = type == null ? null : UniversalInject.CachedField(type, field)?.GetValue(null) as UnityEngine.Object;

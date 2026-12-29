@@ -1154,7 +1154,7 @@ public static class VehicleLabRules
     /// cannot be read.</summary>
     public static string TreadAlongYScriptRefusal(string scriptPath, string scriptText, string track)
         => scriptText != null && !scriptText.Contains("_tread_runs_along_y")
-            ? "Track '" + track + "' runs along Y, and the Blender script at " + scriptPath + " is older than the check that stops such a rig: it would lay the track round its own cross-section. Turn the model a quarter turn (Orientation, Yaw Z 90) or enable Static tracks. To have the script itself stop it, copy the package's Tools~/vehicle_rig.py over it, or pick the C# Generate backend."
+            ? "Track '" + track + "' appears to run along Y, and the Blender script at " + scriptPath + " predates the tread orientation check. Adjust Orientation to align the hull with X, or enable Static tracks. For mesh-based validation, update Tools~/vehicle_rig.py from the package or pick the C# Generate backend."
             : null;
 
     /// <summary>The Blender backend with "Tracks keep pace with the wheels" needs a vehicle_rig.py that knows the tagged
