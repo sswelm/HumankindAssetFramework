@@ -16,8 +16,8 @@
 // coordinate on the texel it was authored on, whatever shares the picture (to the cell's own pixel: a cell pixel
 // shows ONE source pixel, the one under its centre, so a coordinate reads at most half a run of source pixels beside
 // its own). A run too long for the picture (a tile
-// of it would get fewer than `minRepeatPx` of the picture's pixels: 105 tiles of deck grain on a 769 px picture) keeps
-// the capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can
+// of it would get fewer than `minRepeatPx` of the picture's pixels: 105 tiles of deck grain on a 769 px picture; a run
+// of up to four tiles may go down to 16 px a tile) keeps the capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can
 // do. (The half-track's figures are from its rigged file and a one-off bake drill: Testing.md, "A tiled cell holds the
 // picture's own range".)
 //
@@ -28,14 +28,23 @@ using System.Globalization;
 
 public static class AtlasTileRules
 {
+    /// <summary>A run of at most this many tiles is SHORT: what uses the picture is a part's own drawing about as often
+    /// as a grain, and its place matters more than its sharpness.</summary>
+    public const double ShortRunTiles = 4.0;
+    /// <summary>What a tile of a short run must keep of the picture's pixels (a longer run: `minRepeatPx`). An 8 px
+    /// colour swatch never does.</summary>
+    public const int ShortRunMinPx = 16;
+
     /// <summary>Does a tiled axis keep its picture exactly (its cell holds the window the run covers)? When the run is
     /// no longer than the picture has strips of `minRepeatPx` pixels (BakerRules.TileRepeats' cap): a tile of the run
-    /// then keeps at least that many of the picture's pixels. Where the run starts has no say.</summary>
+    /// then keeps at least that many of the picture's pixels. A short run needs only `ShortRunMinPx` a tile
+    /// (2026-12-29, a stealth helicopter's eight 32 px pictures over 1.65 tiles: too small for two repeats, each was
+    /// spread once over the run, and every part read it in the wrong place). Where the run starts has no say.</summary>
     public static bool Window(bool tiled, double span, int texPixels, int minRepeatPx)
     {
         if (!tiled || double.IsNaN(span) || double.IsInfinity(span) || span <= 0) return false;
         int cap = Math.Max(1, texPixels / Math.Max(1, minRepeatPx));
-        return span <= cap;
+        return span <= cap || (span <= ShortRunTiles && span * ShortRunMinPx <= texPixels);
     }
 
     /// <summary>The picture's pixel that a cell pixel shows along one axis. With a window: the pixel under the cell

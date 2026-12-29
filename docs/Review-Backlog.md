@@ -2459,19 +2459,22 @@ A tiled material's atlas cell holds the range of the picture that its run covers
 the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own range"). Left as it was:
 
 - **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more tiles than
-  the picture has 48 px strips). Every coordinate is still spread over the run there, so a part that uses the same
-  picture once is drawn shifted and squeezed, as the half-track's wheels were. A picture under 96 px cannot hold two
-  tiles along that direction (the 96 px is per axis: the width for U, the height for V): it is left as it is, spread
-  over the run the same way, and when no other axis is tiled the Console prints no `tiled material` line for it
-  (`PreTileAlbedos` leaves before the line). Not counted: how many registry models have a capped tiled material that
-  also carries parts inside one tile.
+  the picture has 48 px strips, and no run of up to 4 tiles with 16 px a tile). Every coordinate is still spread over the run there, so a part that uses the same
+  picture once is drawn shifted and squeezed, as the half-track's wheels were. A picture under 96 px along that
+  direction (the width for U, the height for V) that fails both is left as it is, spread over the run the same way,
+  and when no other axis is tiled the Console prints no `tiled material` line for it (`PreTileAlbedos` leaves before
+  the line). Counted (see the count below): the capped or small materials with 5 % or more of their faces inside tile
+  0 are three of SteamFrigates' (362, 164 and 53 triangles), and no other model's.
+- **The count behind these figures** (2026-12-29, a one-off outside the repository, `C:/tmp/haf-build/mechinf-wheels`,
+  `rev3/count.py`): the 85 models of the user's `Assets/FactorySource` that have an extracted OBJ or a rigged GLB, the
+  tiled rule restated in Python (outliers left out as the bake does), the entries' bake settings not read. 37 have a
+  tiled material. It counts what the rule decides, not what a bake showed.
 - **Two tiled materials of one picture share a cell only with the same run, to the bit** (`TileSpan.WindowKey`). With
   whole repeats they shared whenever the repeats were equal, whatever the runs; now each
   gets its own cell, which makes every cell of that atlas smaller and lays the atlas out anew (Unit Retexture images
   over the old layout no longer fit). Two runs that differ by whole tiles give the same image and still get two
   cells. One cell for both would need one shared range (the union of the runs, while the picture has the pixels for
-  it) in both materials' maps. Not counted: how many registry models have two tiled materials on one picture; the
-  Editor logs at hand held only the half-track's bakes. No Unity row bakes a shared cell of this kind: the unit tests
+  it) in both materials' maps. Counted: Galleons gets two more cells, SailShipOfTheLine one, no other model any. No Unity row bakes a shared cell of this kind: the unit tests
   hold the key and the rule, and a test that reads the baker's source holds the call.
 - **A vertex at the end of a tiled run lies on its cell's border** (`TileSpan.Cell` clamps to 0..1 with no inset), where
   the atlas mixes the cell's last row with the gap beside it. On the half-track's new bake the 60 track-strip vertices
@@ -2487,10 +2490,15 @@ the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own rang
 - **A material is tiled as a whole.** On the half-track only the track band leaves the unit tile, and none of its
   4,680 triangles in the rigged file crosses a tile edge: folded face by face, band and wheels would both keep the
   picture's full size. The window costs the wheels a factor 1.85 along V. That needs the per-face fold in the animated
-  bake (the section below).
+  bake (the section below). **Galliot and GreatGalley pay far more** (the count): on Galliot's `galiot_top_ve_ekstra` 99 % of
+  6,467 faces lie inside tile 0 and the run is 14.9 tiles, so the skin has a fifteenth of its rows; GreatGalley's
+  `acmat_1` (74 % of 17,805) has a run of 24. It was so with whole repeats too: re-baked they are in place, and as
+  coarse as before.
 - **The cell's picture is point-sampled** from the source, one source pixel per cell pixel, as the whole repeats were:
   a 1.85-tile range drops almost every second row before the packer scales the cell. A box filter along the tiled axis
-  would keep more. Not measured against the old picture.
+  would keep more, and on the half-track not visibly: against an area-averaged cell the point-sampled one is off by
+  1.4 of 255 (rms), a filtered one by 0.5, and the shipped cell, which DXT1 has packed, by 4.4. Not measured on a long
+  run.
 - **The Unity rows** (`a part reads its own place in a picture that another part repeats`, along V and along U; Bake
   Tests, Features) are static bakes, and every place they read is the middle of a colour band: they tell a shift of
   more than an eighth of the picture, not a texel. The unit tests hold the texel, on a restatement of the bake's

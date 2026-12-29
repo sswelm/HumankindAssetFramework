@@ -504,15 +504,16 @@ public static class BakeFeatureTest
             //      that put round(1.85) = 2 whole repeats in the cell drew the second part blue. Read from the shipped
             //      mesh and atlas: the texel under each part, against the band it was mapped on. Every place read is
             //      the middle of a colour band, so the row tells a shift of more than an eighth of the picture, not a
-            //      texel. Once with the run along V (the half-track's), once along U (the cell's columns). ----
-            foreach (bool alongU in new[] { false, true })
+            //      texel. Once with the run along V (the half-track's), once along U (the cell's columns), and once
+            //      with a 64 px picture: too small for two repeats of 48 px, it used to be spread once over the run. ----
+            foreach (var (alongU, side) in new[] { (false, 256), (true, 256), (false, 64) })
             {
-                string tag = alongU ? "tiledpartu" : "tiledpartv";
-                string sheet = WriteTiledSheet(tmp, tag, alongU);
+                string tag = (alongU ? "tiledpartu" : "tiledpartv") + (side < 96 ? "small" : "");
+                string sheet = WriteTiledSheet(tmp, tag, alongU, side);
                 var c = Cfg(tag, sheet); c.materialMode = MaterialMode.Multi;
                 var m = Bake(c, used, out var rSheet);
                 var t = m != null ? AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + c.resourceName + "_Atlas.asset") : null;
-                string label = "a part reads its own place in a picture that another part repeats (along " + (alongU ? "U" : "V") + ")";
+                string label = "a part reads its own place in a picture that another part repeats (along " + (alongU ? "U" : "V") + (side < 96 ? ", a " + side + " px picture" : "") + ")";
                 if (m == null || t == null) Check(res, ref pass, ref fail, label, false, "no mesh or no atlas (" + rSheet.error + ")");
                 else
                 {
@@ -918,7 +919,7 @@ public static class BakeFeatureTest
     static readonly Color32[] TiledSheetBands = { new Color32(200, 40, 40, 255), new Color32(40, 200, 70, 255), new Color32(50, 90, 220, 255), new Color32(220, 200, 40, 255) };
     const float TiledSheetV0 = -0.30f, TiledSheetV1 = 1.55f, TiledSheetInsideV = 0.375f;
 
-    static string WriteTiledSheet(string dir, string name, bool alongU)
+    static string WriteTiledSheet(string dir, string name, bool alongU, int S)
     {
         var d = Path.Combine(dir, name); Directory.CreateDirectory(d);
         var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -942,7 +943,6 @@ public static class BakeFeatureTest
         mtl.AppendLine("newmtl bands"); mtl.AppendLine("map_Kd " + name + "_bands.png");
         mtl.AppendLine("newmtl plain"); mtl.AppendLine("map_Kd " + name + "_plain.png");
         File.WriteAllText(Path.Combine(d, name + ".mtl"), mtl.ToString());
-        const int S = 256;
         var picture = new Texture2D(S, S, TextureFormat.RGBA32, false);
         var px = new Color32[S * S];
         for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) px[y * S + x] = TiledSheetBands[(alongU ? x : y) * TiledSheetBands.Length / S];

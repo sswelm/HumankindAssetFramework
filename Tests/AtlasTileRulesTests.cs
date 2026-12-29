@@ -14,7 +14,14 @@ public class AtlasTileRulesTests
         Assert.True(AtlasTileRules.Window(true, 16.0, 769, MinRepeatPx));      // 16 tiles on 16 strips: the last that fits
         Assert.False(AtlasTileRules.Window(true, 16.1, 769, MinRepeatPx));
         Assert.True(AtlasTileRules.Window(true, 1.849, 100, MinRepeatPx));     // 2 strips: a tile keeps 54 px
-        Assert.False(AtlasTileRules.Window(true, 2.1, 100, MinRepeatPx));
+        // a short run (up to 4 tiles) may go down to 16 px a tile
+        Assert.True(AtlasTileRules.Window(true, 2.1, 100, MinRepeatPx));
+        Assert.True(AtlasTileRules.Window(true, 1.65, 32, MinRepeatPx));       // the stealth helicopter's 32 px pictures
+        Assert.True(AtlasTileRules.Window(true, 2.0, 32, MinRepeatPx));        // 16 px a tile: the last that fits
+        Assert.False(AtlasTileRules.Window(true, 2.01, 32, MinRepeatPx));
+        Assert.True(AtlasTileRules.Window(true, 4.0, 128, MinRepeatPx));       // 4 tiles: the longest short run
+        Assert.False(AtlasTileRules.Window(true, 4.1, 128, MinRepeatPx));      // 31 px a tile, but no short run: 2 repeats
+        Assert.False(AtlasTileRules.Window(true, 2.36, 8, MinRepeatPx));       // a colour swatch
         Assert.False(AtlasTileRules.Window(true, 104.7, 769, MinRepeatPx));    // deck grain: capped repeats, as before
         Assert.False(AtlasTileRules.Window(true, 1036.0, 8, MinRepeatPx));     // a swatch never holds two tiles
         Assert.False(AtlasTileRules.Window(false, 1.849, 4096, MinRepeatPx));  // not tiled: the fold stays

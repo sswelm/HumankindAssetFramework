@@ -13,14 +13,15 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   the picture off. The cell now holds exactly the range of the picture the model uses, so every part shows the
   picture where it was painted. The Console line says so: `tiled material '...': UVs span 1 x 1.8 tiles -> its cell
   holds that range of the picture (U one tile, V -0.545 .. 1.303)`. A run too long for its picture (more tiles than
-  the picture has 48-pixel strips: long deck grain on a small texture) keeps whole repeats, as before. Static and
+  the picture has 48-pixel strips: long deck grain on a small texture) keeps whole repeats, as before; a run of up to
+  4 tiles needs only 16 pixels a tile (a stealth helicopter's 32-pixel pictures, run over 1.65 tiles). Static and
   animated bakes go through the same step, and so do districts and props (none of those was baked for this).
   **Bake the model again** to get it. A model without a tiled material bakes as before, and so does a tiled material
   that keeps whole repeats. Every other tiled material gets a new picture in its cell on its next bake, also where
   the old one sat right (a cell pixel now shows the source pixel under its centre). **Two tiled materials of one
   picture share a cell only when their runs are the same**: where two such materials shared a cell before, each now
   gets its own, the atlas is laid out anew, and Unit Retexture images painted over the old layout need to be updated
-  (not counted: how many models have two tiled materials on one picture). Measured on that half-track, old code
+  (by a count over 85 extracted models: Galleons gets two more cells, SailShipOfTheLine one, no other model any). Measured on that half-track, old code
   against new in a throwaway Unity project (a one-off drill outside the repository; Testing.md, "A tiled cell holds
   the picture's own range"): the mesh is the same to the bit; of the 23,926 vertices on the wheels' part of the
   picture 100.0 % show the source picture's colour within 0.10 (before: 84.9 %), and of the 2,425 on the track strip
