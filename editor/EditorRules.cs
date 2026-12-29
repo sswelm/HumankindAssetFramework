@@ -733,10 +733,12 @@ public static class BakerRules
     // repeats a small texture 13 to 1,000 times across a part, relying on texture wrap. An atlas cell cannot wrap,
     // and the fold-into-[0,1) that serves islands parked in one tile smears every triangle that spans several — the
     // deck grain read as a dense hatch. An axis counts as TILED when the material's UV span on it exceeds
-    // `TiledSpan` tiles; the cell image is then the texture repeated `repeats` times along that axis (as many as
+    // `TiledSpan` tiles; the cell image was then the texture repeated `repeats` times along that axis (as many as
     // the authored span asks for, capped so each repeat keeps `minRepeatPx` of the texture's own pixels), and the
     // UVs map the part's whole span linearly across the cell — continuous, correctly oriented grain at a coarser
     // repeat ("believable from a distance"). An axis that is not tiled keeps the fold exactly as before.
+    // Since 2026-12-29 the whole repeats are what a run TOO LONG for the picture gets (more tiles than the cap);
+    // a shorter run's cell holds the range of the picture the run covers (AtlasTileRules.Window).
     public const double TiledSpan = 1.5;
 
     public static int TileRepeats(double span, int texPixels, int minRepeatPx)

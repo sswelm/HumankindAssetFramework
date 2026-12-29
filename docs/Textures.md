@@ -12,7 +12,8 @@ At bake time, each source material's **albedo** is extracted to
 `Assets/FactorySource/<Model>/<Model>_matNN_<matname>_albedo.png` (Blender-side, from the GLB/FBX's textures).
 The baker packs the textures into **one atlas** (`<Model>_Atlas`), remaps each submesh's UVs to its material's
 rectangle, merges the submeshes, and block-compresses the result. Since 0.5.7, eligible materials with identical
-albedo file contents and baked repeats share a cell. The bake log names the sharing materials. Swatches, cells
+albedo file contents and baked repeats share a cell (two *tiled* materials, since 2026-12-29, only when their cells
+also hold the same range of the picture: the same run, to the bit). The bake log names the sharing materials. Swatches, cells
 with baked surface detail, static flag or tint cells, and static materials with surface maps keep separate cells.
 Whole-atlas UVs and animated flag or banner tinting preserve per-material packing. Opaque atlases use **DXT1**; when a
 source albedo carries meaningful alpha (>1% transparent samples — cutout foliage, rigging cards), **every**

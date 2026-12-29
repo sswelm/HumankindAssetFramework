@@ -13,7 +13,9 @@
 //
 // THE RULE. While the picture has the pixels for it, the cell holds the WINDOW of the wrapped picture that the run
 // covers: cell row y shows the picture at start + (y + 0.5) / pixels x run. The linear map then lands every
-// coordinate on the texel it was authored on, whatever shares the picture. A run too long for the picture (a tile
+// coordinate on the texel it was authored on, whatever shares the picture (to the cell's own pixel: a cell pixel
+// shows ONE source pixel, the one under its centre, so a coordinate reads at most half a run of source pixels beside
+// its own). A run too long for the picture (a tile
 // of it would get fewer than `minRepeatPx` of the picture's pixels: 105 tiles of deck grain on a 769 px picture) keeps
 // the capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can
 // do. (The half-track's figures are from its rigged file and a one-off bake drill: Testing.md, "A tiled cell holds the
@@ -56,6 +58,31 @@ public static class AtlasTileRules
         if (!windowU && !windowV) return null;
         return (windowU ? Bits(startU) + "+" + Bits(spanU) : "-") + "/" + (windowV ? Bits(startV) + "+" + Bits(spanV) : "-");
     }
+
+    /// <summary>The Console line of a tiled material, after "tiled material ": one of three, with one meaning per
+    /// figure. Every tiled axis keeps its picture; none does (the line as it always was: "coarser" there is the
+    /// grain's scale, run / repeats); or one of each, said axis by axis.</summary>
+    public static string TiledLine(string label, bool tiledU, bool tiledV, bool windowU, bool windowV, float u0, float u1, float v0, float v1, int repeatsU, int repeatsV)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        float spanU = u1 - u0, spanV = v1 - v0;
+        bool cappedU = tiledU && !windowU, cappedV = tiledV && !windowV;
+        if (!cappedU && !cappedV)
+            return string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds that range of the picture (U {3}, V {4}): every part reads the picture where it was painted",
+                label, spanU, spanV, TileRange(tiledU, u0, u1), TileRange(tiledV, v0, v1));
+        if (!windowU && !windowV)
+            return string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> {3} x {4} repeat(s) baked into its cell (grain continuous, {5:0.#}x coarser along the length)",
+                label, spanU, spanV, repeatsU, repeatsV, Math.Max(spanU / repeatsU, spanV / repeatsV));
+        return string.Format(inv, "'{0}': UVs span {1:0.#} x {2:0.#} tiles -> its cell holds along U {3}, along V {4}",
+            label, spanU, spanV, TileAxis(tiledU, windowU, u0, u1, repeatsU), TileAxis(tiledV, windowV, v0, v1, repeatsV));
+    }
+
+    static string TileRange(bool tiled, float from, float to) =>
+        tiled ? string.Format(CultureInfo.InvariantCulture, "{0:0.###} .. {1:0.###}", from, to) : "one tile";
+    static string TileAxis(bool tiled, bool window, float from, float to, int repeats) =>
+        !tiled ? "one tile"
+        : window ? "the picture's own range " + TileRange(true, from, to)
+        : string.Format(CultureInfo.InvariantCulture, "{0} repeat(s) for a run of {1:0.#} tiles (grain continuous, {2:0.#}x coarser; a part that uses the picture once is drawn shifted)", repeats, to - from, (to - from) / repeats);
 
     static string Bits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value == 0f ? 0f : value), 0).ToString("x8", CultureInfo.InvariantCulture);   // -0 is 0
 }

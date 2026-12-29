@@ -446,7 +446,11 @@ public static class FlagTintBakeDrill
     // which the bake reaches only where it works normals out itself: here the winding fix). One model, file Y up,
     // front to back along Z:
     //   Wall, Wall2  one picture (32 x 96), each a quad mapped 0..1 x 0..1                  -> one cell for both
-    //   Tower        the same picture, mapped 0..1 across and 0..2 down: tiled down, 2 repeats -> a cell of its own
+    //   Tower        the same picture, mapped 0..1 across and 0..3 down: tiled down; three tiles are more than the
+    //                96 px picture has 48 px strips, so its cell holds 2 whole repeats (no range of the picture:
+    //                AtlasTileRules.Window says no, and the window is no part of its key) -> a cell of its own, by
+    //                its repeats alone. (Mapped 0..2 it sat on the window's own limit since 2026-12-29: a cell of
+    //                its own by its window too, and "same repeats" was no longer what this drill held.)
     //   Roof         a picture of its own on two slopes that meet at a ridge; the mapping runs 0.5..1 up one slope and
     //                1..1.5 down the other, so the ridge lies on a tile edge and the fold writes its two vertices twice
     static string CellsAndSeamSource()
@@ -474,7 +478,7 @@ public static class FlagTintBakeDrill
         // the three walls: a quad each at the model's front (z = 1), one above the other, facing forward
         for (int wall = 0; wall < 3; wall++)
         {
-            float y0 = wall * 2f, y1 = y0 + 1f, vTop = wall == 2 ? 2f : 1f;
+            float y0 = wall * 2f, y1 = y0 + 1f, vTop = wall == 2 ? 3f : 1f;
             body.Primitives.Add(new HafPrimitive
             {
                 Material = wall, VertexCount = 4, Indices = new[] { 0, 1, 2, 0, 2, 3 },
@@ -518,7 +522,7 @@ public static class FlagTintBakeDrill
             : new Vector2((part.Min(i => uv[i].x) + part.Max(i => uv[i].x)) * 0.5f, (part.Min(i => uv[i].y) + part.Max(i => uv[i].y)) * 0.5f);
         List<int> wall = Part(0f, 1f), wall2 = Part(2f, 3f), tower = Part(4f, 5f), roof = Part(6f, 7f);
         Vector2 cWall = Centre(wall), cWall2 = Centre(wall2), cTower = Centre(tower);
-        Check("static cells: two materials of one picture with the same repeats share a cell, and the one tiled twice down the same picture has a cell of its own (centres " +
+        Check("static cells: two materials of one picture with the same repeats share a cell, and the one with two repeats of the same picture down its cell has a cell of its own (centres " +
               cWall.ToString("0.0000") + " " + cWall2.ToString("0.0000") + " " + cTower.ToString("0.0000") + "; " + (cellsLine ?? "no line about shared cells") + ")",
             wall.Count > 0 && wall2.Count > 0 && tower.Count > 0 && (cWall - cWall2).sqrMagnitude < 1e-8f && (cTower - cWall).sqrMagnitude > 1e-4f);
 

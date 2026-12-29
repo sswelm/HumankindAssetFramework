@@ -131,5 +131,29 @@ public class AtlasTileRulesTests
         Assert.Contains("dst[y * w + x] = src[sy * w + sx[x]];", baker);
         Assert.Contains("public string WindowKey => AtlasTileRules.WindowKey(WindowU, U0, SpanU, WindowV, V0, SpanV);", baker);
         Assert.Contains("(albs[i].width, albs[i].height, spans[i].RU, spans[i].RV), i => spans[i].WindowKey);", baker);
+        Assert.Contains("log.Add(AtlasTileRules.TiledLine(label, ts.TiledU, ts.TiledV, ts.WindowU, ts.WindowV, ts.U0, ts.U1, ts.V0, ts.V1, ts.RU, ts.RV));", baker);
+    }
+
+    // The Console line, after "tiled material ". The second case is the line as it was before 2026-12-29, to the
+    // letter: the half-track's own, as the user's Console printed it.
+    [Fact]
+    public void The_console_line_says_what_each_axis_of_the_cell_holds()
+    {
+        // every tiled axis keeps its picture (the half-track now)
+        Assert.Equal("'mat0_Tracks': UVs span 1 x 1.8 tiles -> its cell holds that range of the picture (U one tile, V -0.546 .. 1.303): every part reads the picture where it was painted",
+            AtlasTileRules.TiledLine("mat0_Tracks", false, true, false, true, 0.0009f, 0.9988f, -0.5456f, 1.3033f, 1, 2));
+        // no axis does: the old line
+        Assert.Equal("'mat0_Tracks': UVs span 1 x 1.8 tiles -> 1 x 2 repeat(s) baked into its cell (grain continuous, 1x coarser along the length)",
+            AtlasTileRules.TiledLine("mat0_Tracks", false, true, false, false, 0.0009f, 0.9988f, -0.5456f, 1.3033f, 1, 2));
+        Assert.Equal("'deck': UVs span 105 x 0.5 tiles -> 16 x 1 repeat(s) baked into its cell (grain continuous, 6.6x coarser along the length)",
+            AtlasTileRules.TiledLine("deck", true, false, false, false, 0f, 105f, 0.25f, 0.75f, 16, 1));
+        // one of each: U too long for its picture, V on its own range; and the other way round
+        Assert.Equal("'hull': UVs span 40 x 2.5 tiles -> its cell holds along U 16 repeat(s) for a run of 40 tiles (grain continuous, 2.5x coarser; a part that uses the picture once is drawn shifted), along V the picture's own range -0.5 .. 2",
+            AtlasTileRules.TiledLine("hull", true, true, false, true, 0f, 40f, -0.5f, 2f, 16, 3));
+        Assert.Equal("'hull': UVs span 2.5 x 40 tiles -> its cell holds along U the picture's own range -0.5 .. 2, along V 16 repeat(s) for a run of 40 tiles (grain continuous, 2.5x coarser; a part that uses the picture once is drawn shifted)",
+            AtlasTileRules.TiledLine("hull", true, true, true, false, -0.5f, 2f, 0f, 40f, 3, 16));
+        // both on their own range
+        Assert.Equal("'sail': UVs span 2 x 3 tiles -> its cell holds that range of the picture (U 0 .. 2, V 1 .. 4): every part reads the picture where it was painted",
+            AtlasTileRules.TiledLine("sail", true, true, true, true, 0f, 2f, 1f, 4f, 2, 3));
     }
 }

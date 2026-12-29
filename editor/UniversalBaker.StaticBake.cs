@@ -482,7 +482,7 @@ public static partial class UniversalBaker
             packedAtlas = null; atlasRects = null;
             pagePlan = null; slotTextures = null;   // "Full-size pictures": null = one atlas, as ever
             flatSwatch = null;   // per matList index: albedo is a <=8px solid swatch (flat-colour material) — see the animated path's note
-            tileSpans = null;   // per matList index: the material's UV span and the repeats baked into its cell (tiled materials)
+            tileSpans = null;   // per matList index: the material's UV span and what its cell holds along it, the picture's own range or whole repeats (tiled materials)
             if (packMaterials)
             {
                 var albs = new Texture2D[matList.Count];

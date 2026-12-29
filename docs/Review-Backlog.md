@@ -2461,9 +2461,26 @@ the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own rang
 - **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more tiles than
   the picture has 48 px strips). Every coordinate is still spread over the run there, so a part that uses the same
   picture once is drawn shifted and squeezed, as the half-track's wheels were. A picture under 96 px cannot hold two
-  tiles: it is left as it is, spread over the run the same way, and the Console prints no `tiled material` line for it
+  tiles along that direction (the 96 px is per axis: the width for U, the height for V): it is left as it is, spread
+  over the run the same way, and when no other axis is tiled the Console prints no `tiled material` line for it
   (`PreTileAlbedos` leaves before the line). Not counted: how many registry models have a capped tiled material that
   also carries parts inside one tile.
+- **Two tiled materials of one picture share a cell only with the same run, to the bit** (`TileSpan.WindowKey`). With
+  whole repeats they shared whenever the repeats were equal, whatever the runs; now each
+  gets its own cell, which makes every cell of that atlas smaller and lays the atlas out anew (Unit Retexture images
+  over the old layout no longer fit). Two runs that differ by whole tiles give the same image and still get two
+  cells. One cell for both would need one shared range (the union of the runs, while the picture has the pixels for
+  it) in both materials' maps. Not counted: how many registry models have two tiled materials on one picture; the
+  Editor logs at hand held only the half-track's bakes. No Unity row bakes a shared cell of this kind: the unit tests
+  hold the key and the rule, and a test that reads the baker's source holds the call.
+- **A vertex at the end of a tiled run lies on its cell's border** (`TileSpan.Cell` clamps to 0..1 with no inset), where
+  the atlas mixes the cell's last row with the gap beside it. On the half-track's new bake the 60 track-strip vertices
+  that miss the source picture's colour by more than 0.10 (of 2,425; the largest miss 0.154) all lie at the top end of
+  the run, on the border. It was so with whole repeats too. Not looked at on screen.
+- **No bake of a capped tiled material, of one with one axis on its range and the other capped, of a district, a prop
+  or a projectile, or of a long range (13 to 16 tiles on a 769 px picture, the class the tiled rule was made for) was
+  compared old against new.** The three Console lines are held by a unit test (`AtlasTileRules.TiledLine`), the
+  rule and the pixel by the unit tests; the one model baked both ways has 1.85 tiles on one axis.
 - **Normal and roughness maps of a tiled material do not follow the colour picture** (static bake,
   `BuildSurfaceAtlases` puts each map into the cell once, whole, while the colour picture in that cell is a range or
   repeats). It was so before this change. No registry model was checked for it.
