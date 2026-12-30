@@ -36,9 +36,15 @@ namespace HumankindAssetFramework
         /// <summary>Which detection wears a hidden unit down. Both = whichever is higher in that territory.</summary>
         internal enum Kind { Regular = 0, Naval = 1, Both = 2 }
 
-        /// <summary>The default look of the Intelligence screen's pin and tooltip when a territory has naval detection.
-        /// {0} = the game's own text, {1} = the naval value. Colour and symbol are the game's own text markup.</summary>
-        internal const string DefaultPinFormat = "{0}  <c=6EC6FF>{1}[DetectionRange]</c>";
+        const string NavalColour = "<c=6EC6FF>", ColourEnd = "</c>";   // the game's own text markup
+
+        /// <summary>The look of the Intelligence screen's round pin when a territory has naval detection: {0} = the game's
+        /// own text, {1} = the naval value. Two lines: the pin is a circle 64 wide, and a text that does not fit in it
+        /// is cut by the game and closed with a dot.</summary>
+        internal const string DefaultPinText = "{0}\n" + NavalColour + "{1} [StealthDetection]" + ColourEnd;
+
+        /// <summary>The same for the pin's popup and the selected territory's line, which have the room for the word.</summary>
+        internal const string DefaultLabelText = "{0}   " + NavalColour + "Naval {1}" + ColourEnd;
 
         internal sealed class Config
         {
@@ -237,16 +243,45 @@ namespace HumankindAssetFramework
             (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// The pin's or tooltip's text: the game's own when there is no naval detection, else the format with
+        /// What the popup says about the second number, from the file's own settings: which hidden units each value
+        /// finds. English only: the game's language files are the game's.
+        /// </summary>
+        internal static string Explain(Config cfg)
+        {
+            string naval = Classes(cfg, Kind.Naval), both = Classes(cfg, Kind.Both), regular = Classes(cfg, Kind.Regular);
+            var sb = new System.Text.StringBuilder(NavalColour + "Naval" + ColourEnd + " detection finds ");
+            sb.Append(naval == null ? "no class of hidden units by itself." : "hidden " + naval + ".");
+            if (both != null) sb.Append(" The higher of the two values finds hidden ").Append(both).Append('.');
+            if (regular != null) sb.Append(" Regular detection finds hidden ").Append(regular).Append('.');
+            if (cfg.UnitRevealedBy.Count > 0) sb.Append(" Some units have a setting of their own.");
+            return sb.ToString();
+        }
+        [ProcessLived("three words of the popup, never written")]
+        static readonly string[] ClassNames = { "land units", "ships", "aircraft" };   // by UnitClass
+        static string Classes(Config cfg, Kind kind)
+        {
+            string all = null, last = null;
+            for (int c = 0; c < ClassNames.Length; c++)
+            {
+                if (cfg.RevealedBy[c] != kind) continue;
+                if (last != null) all = all == null ? last : all + ", " + last;
+                last = ClassNames[c];
+            }
+            return all == null ? last : all + " and " + last;
+        }
+
+        /// <summary>
+        /// The pin's or popup's text: the game's own when there is no naval detection, else the format with
         /// {0} = the game's text and {1} = the naval value. One pass by hand, not string.Format: the format is a
         /// person's config text, a stray brace must not throw on the UI thread, and a game text that itself holds
         /// "{1}" must not be filled in a second time. A format without {0} still gets the game's text in front, so
-        /// the regular value can never be configured away.
+        /// the regular value can never be configured away. zeroToo: a naval value of 0 is written as well (the popup and
+        /// the selected line, where the reader asked about this territory; a pin stays as the game drew it).
         /// </summary>
-        internal static string PinText(string format, string gameText, int navalRaw)
+        internal static string PinText(string format, string gameText, int navalRaw, bool zeroToo = false)
         {
             gameText = gameText ?? "";
-            if (navalRaw <= 0) return gameText;
+            if (navalRaw <= 0 && !zeroToo) return gameText;
             format = (format ?? "").Trim();
             if (format.Length == 0) return gameText;
             string naval = Shown(navalRaw);

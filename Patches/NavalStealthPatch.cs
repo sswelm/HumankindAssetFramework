@@ -728,11 +728,18 @@ namespace HumankindAssetFramework
         static int Cell(int territory, int empire, bool against)
         {
             var d = table;
-            if (d == null || d.Length < 2) return 0;
-            int e = d[0], t = d[1];
-            if (e <= 0 || t <= 0 || empire < 0 || empire >= e || territory < 0 || territory >= t || d.Length < 2 + 2 * t * e) return 0;
-            return d[2 + (against ? t * e : 0) + territory * e + empire];
+            return Holds(d, territory, empire) ? d[2 + (against ? d[1] * d[0] : 0) + territory * d[0] + empire] : 0;
         }
+        static bool Holds(int[] d, int territory, int empire)
+        {
+            if (d == null || d.Length < 2) return false;
+            int e = d[0], t = d[1];
+            return e > 0 && t > 0 && empire >= 0 && empire < e && territory >= 0 && territory < t && d.Length >= 2 + 2 * t * e;
+        }
+        /// <summary>True when the table has this territory for this empire: a 0 read from it is then a real 0.</summary>
+        internal static bool Knows(int territory, int empire) => Holds(table, territory, empire);
+        /// <summary>What the popup says about the second number, from the settings in force.</summary>
+        internal static string Explanation() { var cfg = config; return cfg == null ? "" : R.Explain(cfg); }
         /// <summary>This empire's own naval detection in the territory, raw. 0 = none, or not known yet.</summary>
         internal static int Own(int territory, int empire) => Cell(territory, empire, false);
         /// <summary>The best hostile naval detection against this empire in the territory, raw.</summary>
@@ -824,7 +831,7 @@ namespace HumankindAssetFramework
     {
         sealed class UiBind
         {
-            public readonly FieldInfo Snapshot, PinLabel, PinTerritory, HostileLabel, MyLabel, RequestTerritory, RequestEmpire, SelectedLabel, Local, AgainstPlayer, Selected;
+            public readonly FieldInfo Snapshot, PinLabel, PinTerritory, HostileLabel, MyLabel, AboutLabel, RequestTerritory, RequestEmpire, SelectedLabel, Local, AgainstPlayer, Selected;
             public readonly PropertyInfo Data, Text;
             public UiBind()
             {
@@ -838,11 +845,12 @@ namespace HumankindAssetFramework
                 Text = ScreenProperty(GameBinding.StealthPinLabel, "Text");
                 HostileLabel = ScreenField(GameBinding.StealthDetailsBrick, "hostileDetectionValueLabel");
                 MyLabel = ScreenField(GameBinding.StealthDetailsBrick, "myDetectionValueValueLabel");
+                AboutLabel = ScreenField(GameBinding.StealthDetailsBrick, "allDetectionDescription");
                 RequestTerritory = ScreenField(GameBinding.StealthDetailsRequest, "TerritoryIndex");
                 RequestEmpire = ScreenField(GameBinding.StealthDetailsRequest, "MajorEmpireIndex");
                 SelectedLabel = ScreenField(GameBinding.StealthSelectedTerritory, "territoryStealthDetectionLabel");
                 if (Text.PropertyType != typeof(string) || !Text.DeclaringType.IsAssignableFrom(HostileLabel.FieldType)
-                    || !Text.DeclaringType.IsAssignableFrom(MyLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(SelectedLabel.FieldType))
+                    || !Text.DeclaringType.IsAssignableFrom(MyLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(AboutLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(SelectedLabel.FieldType))
                     throw new InvalidOperationException("a detection label of the Intelligence screen is no longer a text label");
             }
             static FieldInfo ScreenField(Type t, string name) =>
@@ -868,14 +876,34 @@ namespace HumankindAssetFramework
             }
         }
 
-        static string Format => Plugin.NavalStealthPinFormat != null ? Plugin.NavalStealthPinFormat.Value : R.DefaultPinFormat;
+        static string PinFormat => Plugin.NavalStealthPinText != null ? Plugin.NavalStealthPinText.Value : R.DefaultPinText;
+        static string LabelFormat => Plugin.NavalStealthLabelText != null ? Plugin.NavalStealthLabelText.Value : R.DefaultLabelText;
 
-        static void Append(object label, int navalRaw)
+        static void Append(object label, string format, int navalRaw, bool zeroToo)
         {
-            if (label == null || navalRaw <= 0) return;
+            if (label == null) return;
             string text = ui.Text.GetValue(label, null) as string;
-            string with = R.PinText(Format, text, navalRaw);
+            string with = R.PinText(format, text, navalRaw, zeroToo);
             if (!string.Equals(text, with, StringComparison.Ordinal)) ui.Text.SetValue(label, with, null);
+        }
+
+        // What the popup asked about last. The game sends the popup's request to the simulation, CLEARS it when the answer
+        // is there, and only then fills the labels: by that time the request names no territory and no empire any more.
+        [MainThread("the popup's request")] [ProcessLived("the popup that asked last: the same few objects for the whole process")]
+        static object askedBy;
+        [MainThread("the popup's request")] [ProcessLived("the territory it asked about, written with askedBy on every request")]
+        static int askedTerritory = -1;
+        [MainThread("the popup's request")] [ProcessLived("the empire it asked for, written with askedBy on every request")]
+        static int askedEmpire = -1;
+
+        /// <summary>The popup has filled its request: remember what it is about.</summary>
+        internal static void Asked(object brick, object request)
+        {
+            askedBy = null;
+            if (request == null) return;
+            askedTerritory = (int)ui.RequestTerritory.GetValue(request);
+            askedEmpire = (int)ui.RequestEmpire.GetValue(request);
+            askedBy = brick;
         }
 
         /// <summary>The round pin of one territory: hostile detection or your own, whichever the screen's switch shows.</summary>
@@ -885,23 +913,26 @@ namespace HumankindAssetFramework
             if (data == null) return;
             int territory = (int)ui.PinTerritory.GetValue(pin), local = (int)ui.Local.GetValue(data);
             bool against = (bool)ui.AgainstPlayer.GetValue(data);
-            Append(ui.PinLabel.GetValue(pin), against ? NavalStealth.Against(territory, local) : NavalStealth.Own(territory, local));
+            Append(ui.PinLabel.GetValue(pin), PinFormat, against ? NavalStealth.Against(territory, local) : NavalStealth.Own(territory, local), false);
         }
 
-        /// <summary>The pin's tooltip: both values, for the territory and the empire the game asked about.</summary>
-        internal static void AfterDetails(object brick, object request)
+        /// <summary>The pin's popup: both values, for the territory and the empire it asked about, and what they are.</summary>
+        internal static void AfterDetails(object brick)
         {
-            if (request == null) return;
-            int territory = (int)ui.RequestTerritory.GetValue(request), local = (int)ui.RequestEmpire.GetValue(request);
-            Append(ui.HostileLabel.GetValue(brick), NavalStealth.Against(territory, local));
-            Append(ui.MyLabel.GetValue(brick), NavalStealth.Own(territory, local));
+            string format = LabelFormat;
+            if (!ReferenceEquals(brick, askedBy) || !NavalStealth.Knows(askedTerritory, askedEmpire) || string.IsNullOrWhiteSpace(format)) return;
+            Append(ui.HostileLabel.GetValue(brick), format, NavalStealth.Against(askedTerritory, askedEmpire), true);
+            Append(ui.MyLabel.GetValue(brick), format, NavalStealth.Own(askedTerritory, askedEmpire), true);
+            object about = ui.AboutLabel.GetValue(brick);
+            if (about != null) ui.Text.SetValue(about, ui.Text.GetValue(about, null) + "\n" + NavalStealth.Explanation(), null);
         }
 
         /// <summary>The selected territory's line in the forces list: your own detection there.</summary>
         internal static void AfterSelected(object panel, object data)
         {
             if (data == null) return;
-            Append(ui.SelectedLabel.GetValue(panel), NavalStealth.Own((int)ui.Selected.GetValue(data), (int)ui.Local.GetValue(data)));
+            int territory = (int)ui.Selected.GetValue(data), local = (int)ui.Local.GetValue(data);
+            if (NavalStealth.Knows(territory, local)) Append(ui.SelectedLabel.GetValue(panel), LabelFormat, NavalStealth.Own(territory, local), true);
         }
 
         /// <summary>The empire the screen's data was copied for: the player. -1 = no data yet.</summary>
@@ -1028,6 +1059,29 @@ namespace HumankindAssetFramework
         }
     }
 
+    [HarmonyPatch] internal static class Hk_NavalStealthPopupAsk
+    {
+        static MethodBase ask;
+        static bool Prepare()
+        {
+            if (!NavalStealthScreen.Prepare()) return false;
+            if (ask != null) return true;
+            ask = GameBinding.StealthDetailsBrick.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .SingleOrDefault(m => m.Name == "TryBindRequest" && m.GetParameters().Length == 4 && m.GetParameters()[3].ParameterType == GameBinding.StealthDetailsRequest);
+            if (ask == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: the request of the detection popup - it shows no naval values (the rule itself is not affected)");
+            return ask != null;
+        }
+        static MethodBase TargetMethod() => ask;
+
+        // __3 is the popup's request, just filled in
+        static void Postfix(object __instance, object __3)
+        {
+            if (!NavalStealth.Live) return;
+            try { NavalStealthScreen.Asked(__instance, __3); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:ask:" + ex.GetType().Name, "[NavalStealth] the detection popup's territory could not be read - it shows no naval values (first occurrence): " + ex); }
+        }
+    }
+
     [HarmonyPatch] internal static class Hk_NavalStealthLabels
     {
         static MethodBase details, selected;
@@ -1044,13 +1098,13 @@ namespace HumankindAssetFramework
         }
         static IEnumerable<MethodBase> TargetMethods() => new[] { details, selected };
 
-        // __0 is the tooltip's request, or the screen's data: a class instance either way
+        // __0 is the popup's request (already cleared by the game, see Asked), or the screen's data: a class instance either way
         static void Postfix(object __instance, object __0)
         {
             if (!NavalStealth.Live) return;
             try
             {
-                if (details.DeclaringType.IsInstanceOfType(__instance)) NavalStealthScreen.AfterDetails(__instance, __0);
+                if (details.DeclaringType.IsInstanceOfType(__instance)) NavalStealthScreen.AfterDetails(__instance);
                 else NavalStealthScreen.AfterSelected(__instance, __0);
             }
             catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval value failed - the game's own text stands (first occurrence): " + ex); }

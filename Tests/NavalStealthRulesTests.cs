@@ -304,12 +304,13 @@ namespace HumankindAssetFramework.Tests
         public void AValueIsShownRoundedUpLikeTheGames(int raw, string shown) => Assert.Equal(shown, R.Shown(raw));
 
         [Fact]
-        public void ThePinKeepsTheGamesTextAndGetsTheNavalValueBehindIt()
+        public void ThePinKeepsTheGamesTextAndGetsTheNavalValueUnderIt()
         {
-            Assert.Equal("4[StealthDetection]  <c=6EC6FF>2[DetectionRange]</c>", R.PinText(R.DefaultPinFormat, "4[StealthDetection]", 2000));
+            Assert.Equal("4 [StealthDetection]\n<c=6EC6FF>2 [StealthDetection]</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000));
+            Assert.Equal("4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000));
             Assert.Equal("4 / 3", R.PinText("{0} / {1}", "4", 2500));
             // no naval detection: the game's own text, untouched
-            Assert.Equal("4[StealthDetection]", R.PinText(R.DefaultPinFormat, "4[StealthDetection]", 0));
+            Assert.Equal("4[StealthDetection]", R.PinText(R.DefaultPinText, "4[StealthDetection]", 0));
             Assert.Equal("4", R.PinText("{0} / {1}", "4", -1));
             // an empty format switches the display off; a null game text is an empty one
             Assert.Equal("4", R.PinText("", "4", 2000));
@@ -318,6 +319,24 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("4 / 2", R.PinText("  {0} / {1}  ", "4", 2000));   // the format is trimmed
             Assert.Equal(" / 2", R.PinText("{0} / {1}", null, 2000));
         }
+
+        [Fact]
+        public void WhereTheReaderAskedAboutTheTerritoryANavalValueOfZeroIsShownToo()
+        {
+            Assert.Equal("4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", 0, true));
+            Assert.Equal("4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", -1, true));
+            Assert.Equal("4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000, true));
+            Assert.Equal("4", R.PinText("", "4", 0, true));   // an empty format still switches it off
+        }
+
+        [Theory]
+        [InlineData("regular", "naval", "regular", "", "<c=6EC6FF>Naval</c> detection finds hidden ships. Regular detection finds hidden land units and aircraft.")]
+        [InlineData("regular", "both", "naval", "", "<c=6EC6FF>Naval</c> detection finds hidden aircraft. The higher of the two values finds hidden ships. Regular detection finds hidden land units.")]
+        [InlineData("naval", "naval", "naval", "", "<c=6EC6FF>Naval</c> detection finds hidden land units, ships and aircraft.")]
+        [InlineData("regular", "regular", "regular", "\"NavalUnit_Submarine\": \"naval\"", "<c=6EC6FF>Naval</c> detection finds no class of hidden units by itself. Regular detection finds hidden land units, ships and aircraft. Some units have a setting of their own.")]
+        [InlineData("both", "both", "both", "", "<c=6EC6FF>Naval</c> detection finds no class of hidden units by itself. The higher of the two values finds hidden land units, ships and aircraft.")]
+        public void ThePopupSaysWhichValueFindsWhat(string land, string sea, string air, string units, string said) =>
+            Assert.Equal(said, R.Explain(Read("{ \"revealedBy\": { \"land\": \"" + land + "\", \"sea\": \"" + sea + "\", \"air\": \"" + air + "\", \"units\": { " + units + " } } }")));
 
         [Fact]
         public void AFormatCannotLoseTheRegularValueOrThrow()

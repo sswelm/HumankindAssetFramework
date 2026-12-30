@@ -698,7 +698,7 @@ namespace HumankindAssetFramework
             new Dep(ArmyCursorHint, nameof(ArmyCursorHint), "Refresh"),
             new Dep(StealthPinCore, nameof(StealthPinCore), "RefreshToggle", "toggleLabel", "territoryIndex"),
             new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text"),
-            new Dep(StealthDetailsBrick, nameof(StealthDetailsBrick), "BindRequestedData", "hostileDetectionValueLabel", "myDetectionValueValueLabel"),
+            new Dep(StealthDetailsBrick, nameof(StealthDetailsBrick), "BindRequestedData", "TryBindRequest", "hostileDetectionValueLabel", "myDetectionValueValueLabel", "allDetectionDescription"),
             new Dep(StealthDetailsRequest, nameof(StealthDetailsRequest), "TerritoryIndex", "MajorEmpireIndex"),
             new Dep(StealthSelectedTerritory, nameof(StealthSelectedTerritory), "RefreshSelectedTerritory", "territoryStealthDetectionLabel"),
             // the tech screen's links (TechLinkPatch.cs): a link between close cards keeps its elbow - every member its Bind resolves (GetLinkableRect is on the TechnologyItem row above)

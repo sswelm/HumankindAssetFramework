@@ -310,7 +310,7 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   the game).** The game wears every hidden army down with one detection value. With `haf_naval_stealth.json` there
   are two: the file says which value finds which units (per class: land, sea, air; and per unit: regular, naval, or
   the higher of both) and who gives naval detection (per class a share of the regular detection, per unit or district
-  a fixed value). The Intelligence screen shows the naval value behind the regular one. Not covered: the AI's
+  a fixed value). The Intelligence screen shows the naval value with the regular one. Not covered: the AI's
   planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
   when a submarine and a spy share a territory, and a bonus to naval detection alone
   ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).

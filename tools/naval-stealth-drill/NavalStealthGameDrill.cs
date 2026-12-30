@@ -24,9 +24,11 @@ using R = HumankindAssetFramework.NavalStealthRules;
 // change sets, the question for that status (answered here by "has any stealth left", which is when the game sets it),
 // and the formula that turns an infiltration's detection into experience (it is game data; the detection it is handed
 // is what is checked).
-// What it cannot show: the Intelligence screen's three hooks are applied to the real widgets' methods but no widget
-// is drawn. The screen's DATA is the game's own code: the round over the
-// snapshots, the copy of the detection values, and the hand-over that tells the screen to redraw.
+// What it cannot show: nothing is drawn. The Intelligence screen's DATA is the game's own code (the round over the
+// snapshots, the copy of the detection values, the hand-over that tells the screen to redraw), and so are the methods
+// that write the pin's, the popup's and the selected line's labels; the text each label is given is what is checked.
+// The popup goes the game's whole way: it fills its request, the answer comes, the game clears the request, the
+// labels are written. The game's language files are not there: a sentence is its English default.
 //
 //   <exe> <Humankind_Data/Managed> <a scratch folder>      HAF_DRILL_STAGE=nofile: the hooks applied WITHOUT a file
 static class NavalStealthGameDrill
@@ -429,9 +431,22 @@ static class NavalStealthGameDrill
     public static bool Yes(ref bool __result) { __result = true; return false; }
     public static bool HintArmy(ref object __result) { __result = presentationArmy; return false; }
     public static bool HintName(ref string __result) { __result = "there"; return false; }
-    public static bool HintStat(object value, ref string __result) { hint.Add((Raw(value) / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture)); __result = ""; return false; }
+    public static bool HintStat(object value, bool appendSymbol, ref string __result)
+    {
+        __result = (Raw(value) / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        hint.Add(__result);
+        if (appendSymbol) __result += " [StealthDetection]";
+        return false;
+    }
     public static bool HintTurns(int duration, ref string __result) { hint.Add(duration + " turns"); __result = ""; return false; }
-    public static bool HintText() => throw new HintDone();   // everything the hint says has been computed: the text itself needs the game's language files
+    static bool hinting; static object localizer;
+    public static bool HintText(ref object __result)
+    {
+        if (hinting) throw new HintDone();   // everything the hint says has been computed: the text itself needs the game's language files
+        __result = localizer;
+        return false;
+    }
+    public static bool English(string defaultValue, ref string __result) { __result = defaultValue; return false; }
     static HarmonyMethod Stub(string name) => new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(name));
     static void BuildHint(Harmony h)
     {
@@ -466,7 +481,96 @@ static class NavalStealthGameDrill
         h.Patch(Field(utils, "FormatUtils").FieldType.GetMethods(ALL).Single(m => m.Name == "FormatMilitaryStat" && m.GetParameters().Length == 3 && m.GetParameters()[1].ParameterType == tFixed), prefix: Stub(nameof(HintStat)));
         h.Patch(AccessTools.Method(Field(utils, "FormatUtils").FieldType, "FormatDuration", new[] { typeof(int), typeof(bool) }), prefix: Stub(nameof(HintTurns)));
         h.Patch(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string), typeof(int) }), prefix: Stub(nameof(HintText)));
+        h.Patch(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string) }), prefix: Stub(nameof(HintText)));
+        BuildLabels(h, utils);
     }
+
+    // ---- the three widgets that show a territory's detection: the game's objects, their labels empty, nothing drawn ----
+    static object pin, popup, selectedLine;
+    static object Bare(Type t) => FormatterServices.GetUninitializedObject(t);
+    static object Fill(object widget, params string[] members)
+    {
+        foreach (var m in members) Set(widget, m, Bare(Field(widget.GetType(), m).FieldType));
+        return widget;
+    }
+    static string Text(object widget, string label) { object l = Get(widget, label); return (string)l.GetType().GetProperty("Text").GetValue(l, null); }
+    static void BuildLabels(Harmony h, Type utils)
+    {
+        localizer = Activator.CreateInstance(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string) }).DeclaringType.GetNestedType("LocalizationWorker", ALL)
+                                             ?? firstpass.GetTypes().Single(t => t.Name == "LocalizationWorker"));
+        h.Patch(AccessTools.Method(localizer.GetType(), "Translate", new[] { typeof(string) }), prefix: Stub(nameof(English)));
+
+        pin = Fill(Bare(T("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core")), "toggleLabel", "toggleBackground", "toggle", "selectedShowable");
+        h.Patch(Field(utils, "GameUtils").FieldType.GetMethods(ALL).Single(m => m.Name == "FillEmpireGradient" && m.GetParameters().Length == 3), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.PropertyGetter(Get(pin, "toggleBackground").GetType(), "OuterBorderGradient"), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.PropertySetter(Get(pin, "toggle").GetType(), "State"), prefix: Stub(nameof(Skip)));
+        Fill(Get(pin, "toggle"), "UITransform");
+        h.Patch(AccessTools.PropertySetter(Get(Get(pin, "toggle"), "UITransform").GetType(), "InteractiveSelf"), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.Method(Get(pin, "selectedShowable").GetType(), "UpdateVisibility", new[] { typeof(bool), typeof(bool) }), prefix: Stub(nameof(Skip)));
+
+        popup = Fill(Bare(T("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick")), "hostileDetectionValueLabel", "hostileDetectionValueDescription", "myDetectionValueValueLabel", "allDetectionDescription");
+        Set(popup, "allDetectionItems", Array.CreateInstance(Field(popup.GetType(), "allDetectionItems").FieldType.GetElementType(), 0));
+        Set(popup, "requestsPool", Activator.CreateInstance(Field(popup.GetType(), "requestsPool").FieldType));
+
+        selectedLine = Fill(Bare(T("Amplitude.Mercury.UI.AllMilitaryForcesStealthLayerWindow_SelectedTerritory")), "territoryCityShield", "territoryCampShield", "territoryEmptyShield", "territoryNameLabel", "territoryStealthDetectionLabel");
+        foreach (var shield in new[] { "territoryCityShield", "territoryCampShield" }) Fill(Get(selectedLine, shield), "UITransform");
+        h.Patch(AccessTools.PropertySetter(Get(selectedLine, "territoryEmptyShield").GetType(), "VisibleSelf"), prefix: Stub(nameof(Skip)));
+    }
+    static object ScreenData() => snapshot.GetType().GetProperty("PresentationData").GetValue(snapshot, null);
+    // the round pin of a territory, for a regular value of 6: what its label says after the game refreshed it
+    static string Pin(int territory, bool against, int player)
+    {
+        object data = ScreenData();
+        int was = (int)Get(data, "LocalEmpireIndex");
+        Set(data, "ShowDetectionAgainstPlayer", against); Set(data, "LocalEmpireIndex", player);
+        Set(pin, "territoryIndex", territory);
+        object row = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthPerTerritoryInfo").GetNestedType("StealthTerritoryInfo", ALL));
+        Set(row, "DetectionForTerritory", FP(6000));
+        try { Call(pin, "RefreshToggle", row, -1); }
+        finally { Set(data, "LocalEmpireIndex", was); }
+        return Text(pin, "toggleLabel").Replace("\n", "/");
+    }
+    static string SelectedLine(int territory, int player)
+    {
+        object data = ScreenData();
+        int was = (int)Get(data, "LocalEmpireIndex"), selected = (int)Get(data, "SelectedTerritoryIndex");
+        Set(data, "LocalEmpireIndex", player); Set(data, "SelectedTerritoryIndex", territory);
+        object info = Activator.CreateInstance(T("Amplitude.Mercury.Interop.TerritoryInfo"));
+        Set(info, "TerritoryIndex", Convert.ChangeType(territory, Field(info.GetType(), "TerritoryIndex").FieldType));
+        try { Call(selectedLine, "RefreshSelectedTerritory", data, info); }
+        finally { Set(data, "LocalEmpireIndex", was); Set(data, "SelectedTerritoryIndex", selected); }
+        return Text(selectedLine, "territoryStealthDetectionLabel");
+    }
+    // the pin's popup, the game's whole way: asked for a territory, answered (regular: hostile 0, own 4), the request
+    // cleared by the game, the labels written. askedAgain: another popup object asks in between
+    static string about;
+    static string Popup(int territory, int player, bool otherPopupAsks = false)
+    {
+        object game = Field(tSnapshots, "GameSnapshot").GetValue(null);
+        object data = game.GetType().GetProperty("PresentationData").GetValue(game, null);
+        object local = Get(data, "LocalEmpireInfo");
+        Set(local, "EmpireIndex", Convert.ChangeType(player, Field(local.GetType(), "EmpireIndex").FieldType));
+        Set(data, "LocalEmpireInfo", local);
+        object target = Activator.CreateInstance(pin.GetType().GetNestedType("TooltipTarget", ALL));
+        Set(target, "TerritoryIndex", (short)territory);
+        object request = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthTerritoryDetectionDetailsRequest"));
+        if (!(bool)Call(popup, "TryBindRequest", "", target, null, request)) return "not asked";
+        if (otherPopupAsks)
+        {
+            Set(target, "TerritoryIndex", (short)2);
+            Call(Bare(popup.GetType()), "TryBindRequest", "", target, null, Activator.CreateInstance(request.GetType()));
+        }
+        Set(request, "HostileDetection", FP(0)); Set(request, "EmpireDetection", FP(4000));
+        object operation = Activator.CreateInstance(T("Amplitude.Mercury.UI.Tooltips.RequestTooltipAsyncOperation"), new object[] { new Action<object>(o => { }) });
+        Set(operation, "currentRequest", request);
+        MethodInfo completed = null;
+        for (var t = popup.GetType(); t != null && completed == null; t = t.BaseType) completed = t.GetMethod("OnRequestTooltipAsyncOperationCompleted", ALL | BindingFlags.DeclaredOnly);
+        completed.Invoke(popup, new[] { operation });
+        if ((int)Get(request, "TerritoryIndex") != -1) throw new InvalidOperationException("the game no longer clears the popup's request before it fills the labels: the drill's order is not the game's");
+        about = Text(popup, "allDetectionDescription");
+        return Text(popup, "hostileDetectionValueLabel") + " | " + Text(popup, "myDetectionValueValueLabel");
+    }
+    const string NoOther = "No other Empire is providing [StealthDetection] Detection.";
     // what the hint says when this army (with its 21 stealth) is given a move into that territory
     static string Hint(object army, int territory)
     {
@@ -478,8 +582,10 @@ static class NavalStealthGameDrill
         Set(info, "IsInvisible", true);
         Set(info, "StealthValue", FP(Value(army, "StealthValue")));
         fInfo.SetValue(presentationArmy, info);
+        hinting = true;
         try { hintClient.GetType().GetMethod("Refresh", ALL | BindingFlags.DeclaredOnly).Invoke(hintClient, new object[] { new System.Text.StringBuilder() }); }
         catch (TargetInvocationException ex) when (ex.InnerException is HintDone) { }
+        finally { hinting = false; }
         return hint.Count == 0 ? "-" : string.Join(" ", hint);
     }
     // into territory 0 (a scout, a destroyer, a buoy, a patrol plane), 2 (a scout) and 3 (a patrol plane)
@@ -664,13 +770,13 @@ static class NavalStealthGameDrill
               ""navalDetection"": { ""shareOfRegular"": { ""land"": 0, ""sea"": 1, ""air"": 0, ""districts"": 0 },
                                     ""units"": { ""NavalUnit_Hunter"": 9, ""AirUnit_Patrol"": 2, ""NavalUnit_Typo"": 1 }, ""districts"": { ""Extension_Buoy"": 2 } } }");
         int applied = 0;
-        foreach (var hook in new[] { typeof(Hk_NavalStealthRule), typeof(Hk_NavalStealthTable), typeof(Hk_NavalStealthPin), typeof(Hk_NavalStealthLabels), typeof(Hk_NavalStealthMoveHint) })
+        foreach (var hook in new[] { typeof(Hk_NavalStealthRule), typeof(Hk_NavalStealthTable), typeof(Hk_NavalStealthPin), typeof(Hk_NavalStealthPopupAsk), typeof(Hk_NavalStealthLabels), typeof(Hk_NavalStealthMoveHint) })
         {
             var patched = h.CreateClassProcessor(hook).Patch();
             applied += patched?.Count ?? 0;
             Console.WriteLine($"      {hook.Name}: {patched?.Count ?? 0} method(s)");
         }
-        Check("the five hook classes patched 9 + 2 + 1 + 2 + 1 methods of the game", applied == 15, applied.ToString());
+        Check("the six hook classes patched 9 + 2 + 1 + 1 + 2 + 1 methods of the game", applied == 16, applied.ToString());
         Check("eleven detection reads were rewritten, in nine methods", log.Any(l => l.Contains("hooked 11 detection reads in 9 methods")), string.Join(" / ", log));
         Check("no warning or error while hooking", !log.Any(l => l.StartsWith("Warning") || l.StartsWith("Error")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
 
@@ -689,6 +795,8 @@ static class NavalStealthGameDrill
             Check("no naval value is published, and the game's own copy for the screen still runs", copied && NavalStealth.Own(0, 1) == 0 && NavalStealth.Against(0, 0) == 0);
             hints = Hints();
             Check("... and the hint under the cursor is the game's", hints == HintsVanilla, hints);
+            string plain = $"{Pin(0, true, 0)}; {SelectedLine(0, 1)}; {Popup(0, 0)}; {about}";
+            Check("... and so are the pin, the selected territory's line and the popup", plain == "6 [StealthDetection]; 0; 0 | 4; " + NoOther, plain);
             return Finish();
         }
 
@@ -757,6 +865,21 @@ static class NavalStealthGameDrill
         hints = Hints();
         Check("the hint under the cursor, for a move into each territory: the submarine 7 and 3 turns, nothing where only a scout watches, 2 and 11 turns under the patrol plane; the spy as before; the mixed army the higher of both",
               hints == HintsNaval, hints);
+        // ---- what the labels say, written by the game's own methods ----
+        string said = $"{Pin(0, true, 0)}; {Pin(0, false, 1)}; {Pin(2, true, 0)}";
+        Check("the pin: the hostile naval 7 on a second line under the regular 6; with the switch the other way the player's own 7; and the game's text alone where only a scout watches",
+              said == "6 [StealthDetection]/<c=6EC6FF>7 [StealthDetection]</c>; 6 [StealthDetection]/<c=6EC6FF>7 [StealthDetection]</c>; 6 [StealthDetection]", said);
+        said = $"{SelectedLine(0, 1)}; {SelectedLine(2, 1)}";
+        Check("the selected territory's line: your own naval 7, and a 0 said where only a scout watches", said == "0   <c=6EC6FF>Naval 7</c>; 0   <c=6EC6FF>Naval 0</c>", said);
+        said = Popup(0, 0);
+        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7, your own 0", said == "0   <c=6EC6FF>Naval 7</c> | 4   <c=6EC6FF>Naval 0</c>", said);
+        Check("... and it says what the second number is, behind the game's own sentence",
+              about == NoOther + "\n<c=6EC6FF>Naval</c> detection finds hidden ships. Regular detection finds hidden land units and aircraft. Some units have a setting of their own.", about);
+        said = $"{Popup(0, 1)}; {Popup(2, 0)}";
+        Check("the popup for the empire that watches: your own naval 7, and 9 against it (the third empire's hunter); and for the territory where only a scout watches: 0 and 0",
+              said == "0   <c=6EC6FF>Naval 9</c> | 4   <c=6EC6FF>Naval 7</c>; 0   <c=6EC6FF>Naval 0</c> | 4   <c=6EC6FF>Naval 0</c>", said);
+        said = $"{Popup(99, 0)}; {about}; {Popup(0, 0, otherPopupAsks: true)}";
+        Check("a territory the table does not have, or a popup that was not the last to ask: the game's own text, no number made up", said == "0 | 4; " + NoOther + "; 0 | 4", said);
         Check("nothing happened (the next frame is the same world): the screen is not told", !Round(303));
         // the agreement that shields empire 0 from empire 2 ends: the regular best stays empire 1's 6, the naval best becomes 9
         Protect(0, 2, false);

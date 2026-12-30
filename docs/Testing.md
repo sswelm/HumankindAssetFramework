@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 69 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 75 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9118,7 +9118,7 @@ screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Two runs, 52 and 13 checks:
+game or without a Unity editor the step is a SKIP. Two runs, 58 and 14 checks:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are;
@@ -9154,6 +9154,12 @@ game or without a Unity editor the step is a SKIP. Two runs, 52 and 13 checks:
     it has the table and is told to redraw; a change of the naval value alone reaches it in the frame it happens in,
     and so does the next change right after; the change is said before the round's first screen copies; when nothing
     changed it is not told; after a session's reset the table is made again, also at the same frame number;
+  - **the labels**, written by the game's own methods on the game's own widget classes: the pin says the regular 6 and
+    under it the naval 7, for either side of the screen's switch, and the 6 alone where only a scout watches; the
+    selected territory's line says 7, and 0 for the scout's territory; the popup says hostile 7 and own 0 for one
+    empire, 9 and 7 for the other, 0 and 0 for the scout's territory, and which value finds what. The popup goes the
+    game's whole way: it fills its request, the answer comes, the game clears the request, then the labels are
+    written. For a territory the table does not have, or a popup that was not the last to ask, the game's text stands;
   - the one name in the file that is no unit is said once, after the definitions are there and not before;
 - **a game that changed is refused:** the turn pass's two reads are found for an army, then a squadron; the same
   method with the reads expected the other way round, with one more, or with one fewer, throws by name;
@@ -9161,9 +9167,9 @@ game or without a Unity editor the step is a SKIP. Two runs, 52 and 13 checks:
   leaves one warning, the rewritten methods give the control's numbers again, and a later success does not switch
   it back on;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
-  rewritten methods give the control's numbers, and nothing is published.
+  rewritten methods give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
-Planted faults, 2026-12-30: thirty-eight in the patch each failed a named check here (the rule returning the regular
+Planted faults, 2026-12-30: forty-six in the patch each failed a named check here (the rule returning the regular
 value, an inactive district counted, a protecting agreement ignored, a mixed army taking its first or its last
 unit's kind, units on air patrol left out, a unit's own line not read, the wrong argument passed as the army, the
 table ignoring diplomacy, live without a file, only an army's first unit giving, the detection factor left out, the
@@ -9172,7 +9178,10 @@ switching the feature off, a changed table not said or every publish said, the t
 back a frame, not made again after a reset, or made with the screen closed, either of its two hooks acting alone,
 missiles aboard keeping their own kind, a squadron on an airfield losing its kind, the names checked before the
 definitions are there, each of the two warnings and the infiltration left as the game has it, the naval value
-skipped where the regular one is 0, and six in the hint under the cursor), and twelve in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
+skipped where the regular one is 0, six in the hint under the cursor, and eight in the labels: the popup reading the
+request the game has cleared, using what another popup asked, a number for an unknown territory, hostile and own
+swapped, no explanation, the pin ignoring the switch or showing a 0, the selected line showing the hostile value), and
+sixteen in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
 gave the naval value was always its army's first unit, and no naval value above 0 stood under a detection factor.
 The scout now sails first and the second territory has a destroyer. The second review of the same day found two
 faults the drill had passed, because it called the plugin's table instead of the game's round and had no squadron
@@ -9180,6 +9189,12 @@ aboard a ship: a change of the naval value could stay unseen until something els
 scout could unmask a submarine through its missiles. In the third review the plant that left the "found next turn"
 warning unrewritten passed at first: that pass's own reads decide only where the regular value is 0 and the naval
 one is not, and no army stood that close to being found there.
+
+The first run in the game found two faults the drill could not have seen, because it only checked that the
+widgets' hooks were applied: the popup showed no naval value at all (the hook read the territory from the request the
+game had just cleared), and the pin's number ended in a dot (the text was wider than the circle, and the game cuts
+such a text). The popup is now run as the game runs it. What a label DRAWS is still not in the drill: that the pin's
+two lines fit was read from the widget's prefab and the label's code.
 
 Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 2
 microseconds, one for a spy 0.1, in a territory with two hostile armies of three units, one district and one patrol
