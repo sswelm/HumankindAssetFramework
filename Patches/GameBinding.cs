@@ -206,6 +206,10 @@ namespace HumankindAssetFramework
         internal static Type SimTerritoryReference      => CachedDerived("SimTerritoryReference", () => FieldOrPropType(MajorEmpireTerritory, "Territory"));               // Reference<Territory>
         internal static Type StealthCursorSnapshot      => Cached("Amplitude.Mercury.Interop.StealthCursorSnapshot");             // the Intelligence screen's data, copied from the simulation
         internal static Type StealthCursorData          => CachedDerived("StealthCursorData",    () => FieldOrPropType(StealthCursorSnapshot, "PresentationData"));
+        internal static Type StealthTerritoryRow        => Cached("Amplitude.Mercury.Interop.StealthPerTerritoryInfo");           // one territory's detection in that data: against the player, and the player's own
+        internal static Type StealthTerritoryValues     => CachedDerived("StealthTerritoryValues", () => FieldOrPropType(StealthTerritoryRow, "StealthDataAgainstLocalPlayer"));
+        internal static Type ArmyCursor                 => Cached("Amplitude.Mercury.Presentation.BaseArmyCursor");               // the cursor while an army is selected
+        internal static Type ArmyCursorHint             => Cached("Amplitude.Mercury.UI.MouseMarkersWindow+BaseArmyCursorClient");   // the text beside it ("will be discovered in N turns")
         internal static Type StealthPinCore             => Cached("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core");      // the round detection pin of one territory
         internal static Type StealthPinLabel            => CachedDerived("StealthPinLabel",      () => FieldOrPropType(StealthPinCore, "toggleLabel"));                   // Amplitude.UI.UILabel
         internal static Type StealthDetailsBrick        => Cached("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick");   // the pin's tooltip: hostile detection and your own
@@ -667,14 +671,14 @@ namespace HumankindAssetFramework
             new Dep(AgentAncillary, nameof(AgentAncillary), "GiveInfiltrationExperienceGainFor"),
             new Dep(MajorEmpireTerritory, nameof(MajorEmpireTerritory), "DetectionForTerritory", "DetectionFactorBonus", "ArmiesOnTerritory", "SquadronsOnTerritory", "DistrictsOnTerritory", "Territory"),
             new Dep(SimulationProperty, nameof(SimulationProperty), "Value", "FixedPointRawValue"),
-            new Dep(FixedPoint, nameof(FixedPoint), "FixedPointFromRawValue"),
-            new Dep(SimUnitCollection, nameof(SimUnitCollection), "Units", "Empire"),
+            new Dep(FixedPoint, nameof(FixedPoint), "FixedPointFromRawValue", "Raw"),
+            new Dep(SimUnitCollection, nameof(SimUnitCollection), "Units", "Empire", "GUID", "StealthValue"),
             new Dep(SimArmy, nameof(SimArmy)),
             new Dep(SimSquadron, nameof(SimSquadron), "AircraftCarrierArmy"),
             new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection"),
             new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection"),
             new Dep(SimTerritory, nameof(SimTerritory), "Index"),
-            new Dep(SimEmpire, nameof(SimEmpire), "Index"),
+            new Dep(SimEmpire, nameof(SimEmpire), "Index", "Armies"),
             new Dep(DiplomaticRelation, nameof(DiplomaticRelation), "GetEmpireEmbassy"),
             new Dep(DiplomaticAmbassy, nameof(DiplomaticAmbassy), "CurrentAbilities"),
             new Dep(DiplomaticAbility, nameof(DiplomaticAbility), "ProtectAgainstDetection"),
@@ -688,6 +692,10 @@ namespace HumankindAssetFramework
             new Dep(SimTerritoryReference, nameof(SimTerritoryReference), "Entity"),
             new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize", "Enabled"),
             new Dep(StealthCursorData, nameof(StealthCursorData), "LocalEmpireIndex", "ShowDetectionAgainstPlayer", "SelectedTerritoryIndex"),
+            new Dep(StealthTerritoryRow, nameof(StealthTerritoryRow), "StealthDataAgainstLocalPlayer"),
+            new Dep(StealthTerritoryValues, nameof(StealthTerritoryValues), "DetectionForTerritory"),
+            new Dep(ArmyCursor, nameof(ArmyCursor), "EntityGUID"),
+            new Dep(ArmyCursorHint, nameof(ArmyCursorHint), "Refresh"),
             new Dep(StealthPinCore, nameof(StealthPinCore), "RefreshToggle", "toggleLabel", "territoryIndex"),
             new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text"),
             new Dep(StealthDetailsBrick, nameof(StealthDetailsBrick), "BindRequestedData", "hostileDetectionValueLabel", "myDetectionValueValueLabel"),

@@ -311,7 +311,7 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   are two: the file says which value finds which units (per class: land, sea, air; and per unit: regular, naval, or
   the higher of both) and who gives naval detection (per class a share of the regular detection, per unit or district
   a fixed value). The Intelligence screen shows the naval value behind the regular one. Not covered: the AI's
-  planning, the move hint under the cursor, the breakdown lines of the stealth tooltip, the stealth-activity warning
+  planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
   when a submarine and a spy share a territory, and a bonus to naval detection alone
   ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table

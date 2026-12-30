@@ -19,8 +19,9 @@ Without the file nothing changes: the hooks are in place and the game's own code
    `<Humankind>/BepInEx/config/haf_naval_stealth.json`.
 2. Change it to taste. As it comes it is a starting point for the ENC mod: hidden ships are found by the naval
    value only, every ship gives as much naval detection as it gives regular detection today, and the Sonar Buoy
-   keeps its 2. What changes at once: land units, aircraft and every other district (the Airfield) no longer find
-   hidden ships. Give them a share or a value of their own if they should. For another mod, put in that mod's own
+   keeps its 2. What changes at once: land units (embarked ones too), aircraft and every other district no
+   longer find hidden ships. That is the Airfield, and the harbours and military districts that ENC's Computer
+   Modem bonus gives 1 detection. Give them a share or a value of their own if they should. For another mod, put in that mod's own
    names.
 3. Start the game. `BepInEx/LogOutput.log` has one `[NavalStealth]` line about the file, and after it the line
    `hooked 11 detection reads in 9 methods`. For the example the first one reads:
@@ -83,7 +84,8 @@ again.
   gives as much naval detection as it gives regular detection, with no further line in the file. A bonus the regular
   value gets (veterancy, a technology) carries over.
 - **`units`** and **`districts`** are the single level: a fixed naval value for one name, in place of the share.
-  A fixed value does not move with bonuses on that unit's own regular value (veterancy); the empire's detection
+  A fixed value does not move with bonuses on that unit's or district's own regular value (veterancy, or a
+  technology that gives districts more detection); the empire's detection
   bonus still multiplies the territory's total (below). It also works for a unit with no regular detection at all
   (a patrol plane that only hunts submarines).
 
@@ -166,6 +168,10 @@ value hides the naval value on the screen (the rule itself is not affected).
 The numbers a hidden army's own panel shows (stealth lost or gained per turn, turns until it is found) come from the
 rule itself, so by the code they are right for either kind.
 
+The hint under the cursor when you give a hidden army a move ("... will be discovered in N turns") counts with the
+value that finds that army: for a submarine there is no hint where only a scout watches, and there is one where only
+sonar does. Its numbers were checked on the game's own code for that hint; the hint itself has not been seen on the screen.
+
 ## Turning it off
 
 Delete or rename `haf_naval_stealth.json`, or set `[Stealth] NavalStealthDetection = false` in the plugin's config,
@@ -184,9 +190,6 @@ It changes the simulation. Every player needs the same HAF build, the same `haf_
   detection watches, the owner gets no warning, although a spy in the same territory is being found.
 - **The AI** still plans where its hidden ships go by the regular value. Its ships are found by the naval value all
   the same.
-- **The hint under the cursor** when you give a hidden army a move ("will be discovered in N turns") still quotes the
-  regular value. By the code, the army's own panel and the Intelligence screen's preview of stealth lost and turns
-  left are right.
 - **The breakdown lines** inside the stealth tooltip (which unit or district the detection comes from) list the
   regular value's sources. By the code, the total beside them is right.
 - **The preview of what one of your own units would add** to a territory's detection when you move it there counts
@@ -217,7 +220,7 @@ feature switches off for that launch, with one warning (`switched OFF for this l
 Cost: while the file is not in use, one extra call per read. In use, a read for a ship walks every hostile army,
 patrol unit and district in the territory: about 2 microseconds in the drill's small territory (measured once,
 2026-12-30); nothing was measured in the game. The values for the screen are computed only while it is open or an
-army is selected, and only when something happened in the simulation: 4.5 microseconds for the drill's nine
+army is selected, and only when something happened in the simulation: 4.8 microseconds for the drill's twelve
 empire-and-territory pairs.
 
 Adding a real simulation property was tried first, and works: the engine finds properties by name in tables a

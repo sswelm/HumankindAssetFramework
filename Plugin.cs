@@ -245,6 +245,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval detection per territory, computed on the simulation thread in front of the game's copy for the Intelligence screen; and the check of the file's names (2026-12-29)
                 typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval value behind the regular one; display only, main thread (2026-12-29)
                 typeof(Hk_NavalStealthLabels),   // STEALTH: the same in the pin's tooltip and in the selected territory's line; display only, main thread (2026-12-29)
+                typeof(Hk_NavalStealthMoveHint), // STEALTH: the hint under the cursor when a hidden army is given a move ("will be discovered in N turns") counts with the value that finds that army; display only, main thread (2026-12-30)
         };
 
         private void Awake()
