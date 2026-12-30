@@ -8,8 +8,7 @@ static class BakerSource
     public static string StaticBake() => Read("UniversalBaker.StaticBake.cs");
     public static string AnimatedBake() => Read("UniversalBaker.AnimatedBake.cs");
 
-    // For assertions that count or locate text across both bakes: what they share, the animated bake, the static bake. The
-    // static bake stays last: EmpireFlagGlbTests looks for the last resize of an atlas and the static mask behind it.
+    // For assertions that count or locate text across the shared code and both bake paths.
     public static string ReadBoth() => Main() + Environment.NewLine + AnimatedBake() + Environment.NewLine + StaticBake();
 
     static string Read(string file)

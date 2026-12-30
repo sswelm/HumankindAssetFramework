@@ -59,22 +59,34 @@ public class AnimatedBakeStagesTests
     static HashSet<string> Fields() => new HashSet<string>(FieldLines().SelectMany(field => field.Declaration.Variables).Select(variable => variable.Identifier.ValueText));
     static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
-    static void AssertCode(string expected, SyntaxNode actual)
+    static void AssertCode(string expected, SyntaxNode actual) => AssertTokens(SyntaxFactory.ParseStatement(expected), actual);
+
+    static void AssertTokens(SyntaxNode expected, SyntaxNode actual)
     {
         Assert.NotNull(actual);
-        Assert.Equal(SyntaxFactory.ParseStatement(expected).DescendantTokens().Select(token => token.Text), actual.DescendantTokens().Select(token => token.Text));
+        Assert.Equal(expected.DescendantTokens().Select(token => token.Text), actual.DescendantTokens().Select(token => token.Text));
     }
 
     [Fact]
     public void BuildAnimatedInner_alone_makes_the_bake_and_nothing_of_it_is_shared()
     {
-        var baker = Assert.Single(Parse(Path.Combine(EditorDir(), "UniversalBaker.cs"), unityEditor: true).GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>(), declaration => declaration.Identifier.ValueText == "UniversalBaker");
-        var entry = Assert.Single(baker.Members.OfType<MethodDeclarationSyntax>(), method => method.Identifier.ValueText == "BuildAnimatedInner");
-        AssertCode("{ return new AnimatedBake(cfg).Run(); }", entry.Body);
-        // the entry is private, and BuildAnimated hands it to the transaction that restores a failed bake's old outputs
-        Assert.Equal(new[] { SyntaxKind.StaticKeyword }, entry.Modifiers.Select(modifier => modifier.Kind()));
-        var starts = baker.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == "BuildAnimatedInner").ToArray();
-        Assert.Equal("Transact(cfg, commit, BuildAnimatedInner)", Assert.Single(starts).Ancestors().OfType<InvocationExpressionSyntax>().First().ToString());
+        foreach (bool unityEditor in new[] { true, false })
+        {
+            var root = Parse(Path.Combine(EditorDir(), "UniversalBaker.cs"), unityEditor).GetRoot();
+            var baker = Assert.Single(root.DescendantNodes().OfType<ClassDeclarationSyntax>(), declaration => declaration.Identifier.ValueText == "UniversalBaker");
+            var methods = baker.Members.OfType<MethodDeclarationSyntax>().ToArray();
+            var entry = Assert.Single(methods, method => method.Identifier.ValueText == "BuildAnimatedInner");
+            AssertCode("{ return new AnimatedBake(cfg).Run(); }", entry.Body);
+            Assert.Equal(new[] { SyntaxKind.StaticKeyword }, entry.Modifiers.Select(modifier => modifier.Kind()));
+
+            // Both public overloads return through the transaction that restores a failed bake's old outputs.
+            var overloads = methods.Where(method => method.Identifier.ValueText == "BuildAnimated")
+                .OrderBy(method => method.ParameterList.Parameters.Count);
+            Assert.Collection(overloads,
+                method => AssertForwardsBake(method, "BuildAnimated(cfg, null)"),
+                method => AssertForwardsBake(method, "Transact(cfg, commit, BuildAnimatedInner)"));
+            Assert.Single(root.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == "BuildAnimatedInner"));
+        }
         // UniversalBaker is spread over files: no other file of it may start the entry, which would skip that transaction
         Assert.Empty(Directory.EnumerateFiles(EditorDir(), "*.cs", SearchOption.AllDirectories).Where(file => Path.GetFileName(file) != "UniversalBaker.cs" && File.ReadAllText(file).Contains("BuildAnimatedInner"))
             .SelectMany(file => new[] { true, false }.SelectMany(unityEditor => Parse(file, unityEditor).GetRoot().DescendantTokens()))
@@ -106,6 +118,19 @@ public class AnimatedBakeStagesTests
         var changed = bake.Members.OfType<MethodDeclarationSyntax>().SelectMany(method => method.DescendantNodes().OfType<ExpressionSyntax>().Where(node => StartsAtCfg(node) && IsWritten(node))
             .Select(node => method.Identifier.ValueText + ": " + node.Parent));
         Assert.Equal(new[] { "ConvertForDeploy: cfg.modelFile = conv" }, changed);
+    }
+
+    static void AssertForwardsBake(MethodDeclarationSyntax method, string expected)
+    {
+        var finalReturn = method.Body?.Statements.LastOrDefault() as ReturnStatementSyntax;
+        AssertTokens(SyntaxFactory.ParseExpression(expected), method.ExpressionBody?.Expression ?? finalReturn?.Expression);
+        if (finalReturn != null)
+        {
+            var earlyReturns = method.Body.DescendantNodes(node => !(node is LocalFunctionStatementSyntax) && !(node is AnonymousFunctionExpressionSyntax))
+                .OfType<ReturnStatementSyntax>().Where(statement => statement != finalReturn);
+            Assert.All(earlyReturns, statement => Assert.True((statement.Expression as InvocationExpressionSyntax)?.Expression.ToString() == "Fail",
+                $"BuildAnimated returns before the transaction at line {Line(statement)}"));
+        }
     }
 
     static bool StartsAtCfg(ExpressionSyntax expression)
@@ -163,7 +188,8 @@ public class AnimatedBakeStagesTests
         }
         Assert.Empty(methods.Where(method => method.AttributeLists.Count > 0).Select(method => method.Identifier.ValueText));   // [Conditional] compiles a call away
         Assert.Empty(methods.Where(method => method.Identifier.ValueText != "Run").SelectMany(method => method.DescendantNodes().OfType<IdentifierNameSyntax>())
-            .Where(name => (Stages.Contains(name.Identifier.ValueText) || name.Identifier.ValueText == "Run" || name.Identifier.ValueText == "BuildAnimatedInner") && NamesTheBakesOwn(name))
+            .Where(name => name.Identifier.ValueText is "BuildAnimated" or "BuildAnimatedInner"
+                || (Stages.Contains(name.Identifier.ValueText) || name.Identifier.ValueText == "Run") && NamesTheBakesOwn(name))
             .Select(name => name.Identifier.ValueText + " at line " + Line(name)));
         var reached = ReachedFrom(byName["Run"], byName);
         Assert.Empty(byName.Keys.Where(name => name != "Run" && !reached.Contains(name)));
@@ -259,9 +285,8 @@ public class AnimatedBakeStagesTests
             var opening = byName[first].Body.Statements.FirstOrDefault(statement => Own(statement).Any(identifier => identifier.Identifier.ValueText == field)
                 || ReachedFrom(statement, byName).Any(method => mentions[method].Any(mention => mention.name == field)));
             var said = opening == null ? new IdentifierNameSyntax[0] : Own(opening).Where(identifier => identifier.Identifier.ValueText == field).ToArray();
-            bool sets = (opening is ExpressionStatementSyntax || opening is LocalDeclarationStatementSyntax) && said.Length == 1 && IsSet(said[0])
-                && !ReachedFrom(opening, byName).Any(method => mentions[method].Any(mention => mention.name == field))
-                && (Whole(said[0]).Parent is ArgumentSyntax || Whole(said[0]).Parent.Parent == opening);
+            bool sets = said.Length == 1 && IsSetAtTopLevel(said[0], opening)
+                && !ReachedFrom(opening, byName).Any(method => mentions[method].Any(mention => mention.name == field));
             if (!sets) wrong.Add($"{field}: the first statement of {first} that names it (line {(opening == null ? 0 : Line(opening))}) does not set it at the stage's top level");
             string setBy = string.Join(",", Stages.Where(stage => ofStage[stage].Any(mention => mention.name == field && mention.sets)));
             if (setBy != first) setAgain.Add(field + ": " + setBy);
@@ -289,11 +314,24 @@ public class AnimatedBakeStagesTests
             || target.Parent.IsKind(SyntaxKind.PostIncrementExpression) || target.Parent.IsKind(SyntaxKind.PostDecrementExpression);
     }
 
-    // written without being read: `x = ...`, `this.x = ...`, or handed over as `out x`
-    static bool IsSet(IdentifierNameSyntax identifier)
+    // The first write must run on every fall-through path through this statement. An out argument in a lambda,
+    // conditional expression or conditional access can leave the field at its default even at the stage's top level.
+    static bool IsSetAtTopLevel(IdentifierNameSyntax identifier, StatementSyntax statement)
     {
         SyntaxNode target = Whole(identifier);
-        return (target.Parent is AssignmentExpressionSyntax assignment && assignment.Left == target && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
-            || (target.Parent is ArgumentSyntax argument && argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword));
+        if (target.Parent is AssignmentExpressionSyntax assignment)
+            return assignment.Left == target && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                && statement is ExpressionStatementSyntax expression && expression.Expression == assignment;
+
+        if (target.Parent is not ArgumentSyntax argument || !argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+            || argument.Parent?.Parent is not InvocationExpressionSyntax call)
+            return false;
+
+        if (statement is LocalDeclarationStatementSyntax local)
+            return local.Declaration.Variables.Any(variable => variable.Initializer?.Value == call);
+
+        return statement is ExpressionStatementSyntax expressionStatement
+            && (expressionStatement.Expression == call || expressionStatement.Expression is AssignmentExpressionSyntax outer
+                && outer.IsKind(SyntaxKind.SimpleAssignmentExpression) && outer.Right == call);
     }
 }

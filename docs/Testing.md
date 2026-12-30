@@ -9023,16 +9023,21 @@ the unit tests, the six below among them.
 - *The Bake Tests' feature rows* (`BakeFeatureTest.RunTier1Section`, in the same two projects): 48 passed, 0 failed on
   both sides, the text the same.
 - *What the compiler does not see* (`Tests/AnimatedBakeStagesTests.cs`, six tests that read the file as C# syntax): the
-  entry makes one run, and only the transaction that restores a failed bake's old files starts it; `Run()` starts the 22
-  stages in order; every stage and helper is reached and none starts another stage; a stage ends the bake only by
+  entry makes one run, both public overloads route through the transaction that restores a failed bake's old files,
+  and the stages cannot call the animated entry points again; `Run()` starts the 22 stages in order; every stage and
+  helper is reached and none starts another stage; a stage ends the bake only by
   `Fail`, as often as the table says; no local takes a field's name; and every field is set by a stage before another
-  reads it - a compiler error while they were locals - with the five that more than one stage writes listed.
+  reads it - a compiler error while they were locals - with the five that more than one stage writes listed. A first
+  write through `out` must be a direct call in the opening statement so a conditional or deferred call cannot skip it.
 - *Planted faults*, each on a copy, the tests green on the unplanted file first: 33 of 33 fail a test by name, and 7
   harmless edits pass all six (`plants.py` names each and holds its exact edit).
 - *Review.* One independent reader compared the move line by line and found no change in behaviour. What it found was
   in the comments (among them one that said every GUID is checked: the atlas's is not, before and after) and in the
   tests (a run started from another file of the class, writes by `|=`, `??=`, `++` or a tuple, harmless edits refused);
   corrected, and the last six planted faults are its cases.
+- *PR #430 follow-up.* The original guards accepted six planted faults involving re-entry through `BuildAnimated`, a
+  skipped transaction, a conditional `out` write, or a missing static atlas resize. The revised guards reject all six
+  and accept a formatting change and a validation failure before the transaction. The 5,514 unit tests passed.
 
 **Limits.**
 
