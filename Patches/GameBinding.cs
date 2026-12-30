@@ -192,18 +192,24 @@ namespace HumankindAssetFramework
         internal static Type SimUnit                    => Cached("Amplitude.Mercury.Simulation.Unit");
         internal static Type SimDistrict                => Cached("Amplitude.Mercury.Simulation.District");
         internal static Type SimTerritory               => Cached("Amplitude.Mercury.Simulation.Territory");
+        internal static Type SimSettlement              => Cached("Amplitude.Mercury.Simulation.Settlement");                     // a city: the infrastructure it has built gives detection in its territories
         internal static Type SimEmpire                  => Cached("Amplitude.Mercury.Simulation.Empire");
         internal static Type DiplomaticRelation         => Cached("Amplitude.Mercury.Simulation.DiplomaticRelation");
         internal static Type DiplomaticAmbassy          => Cached("Amplitude.Mercury.Simulation.DiplomaticAmbassy");
         internal static Type DiplomaticAbility          => Cached("Amplitude.Mercury.Data.Simulation.DiplomaticAbility");         // ProtectAgainstDetection: an agreement that switches an empire's detection off against a partner
         internal static Type SimulationDistrictDefinition => Cached("Amplitude.Mercury.Data.Simulation.DistrictDefinition");
         internal static Type ConstructibleDefinition    => Cached("Amplitude.Mercury.Data.Simulation.ConstructibleDefinition");   // the database that holds every unit and district definition (the name check)
+        internal static Type SettlementImprovementDefinition => Cached("Amplitude.Mercury.Data.Simulation.SettlementImprovementDefinition");   // an infrastructure
         internal static Type SimUnitList                => CachedDerived("SimUnitList",          () => FieldOrPropType(SimUnitCollection, "Units"));                       // ReferenceCollection<Unit>
         internal static Type SimArmyReference           => CachedDerived("SimArmyReference",     () => FieldOrPropType(SimSquadron, "AircraftCarrierArmy"));               // Reference<Army>: the ship a squadron is aboard
         internal static Type SimEmpireReference         => CachedDerived("SimEmpireReference",   () => FieldOrPropType(SimUnitCollection, "Empire"));                      // Reference<Empire>
         internal static Type SimArmyList                => CachedDerived("SimArmyList",          () => FieldOrPropType(MajorEmpireTerritory, "ArmiesOnTerritory"));        // ReferenceCollection<Army>
         internal static Type SimDistrictList            => CachedDerived("SimDistrictList",      () => FieldOrPropType(MajorEmpireTerritory, "DistrictsOnTerritory"));     // ReferenceCollection<District>
         internal static Type SimTerritoryReference      => CachedDerived("SimTerritoryReference", () => FieldOrPropType(MajorEmpireTerritory, "Territory"));               // Reference<Territory>
+        internal static Type SimDistrictReference       => CachedDerived("SimDistrictReference", () => FieldOrPropType(SimTerritory, "AdministrativeDistrict"));          // Reference<District>: the territory's centre
+        internal static Type SimSettlementReference     => CachedDerived("SimSettlementReference", () => FieldOrPropType(SimDistrict, "Settlement"));                     // Reference<Settlement>
+        internal static Type SimImprovementList         => CachedDerived("SimImprovementList",   () => FieldOrPropType(SimSettlement, "SettlementImprovements"));         // ListOfStruct<SettlementImprovement>: one row per family
+        internal static Type SimImprovementRow          => CachedDerived("SimImprovementRow",    () => ElementType(FieldOrPropType(SimImprovementList, "Data")));   // SettlementImprovement: what is built of one family
         internal static Type StealthCursorSnapshot      => Cached("Amplitude.Mercury.Interop.StealthCursorSnapshot");             // the Intelligence screen's data, copied from the simulation
         internal static Type StealthCursorData          => CachedDerived("StealthCursorData",    () => FieldOrPropType(StealthCursorSnapshot, "PresentationData"));
         internal static Type StealthTerritoryRow        => Cached("Amplitude.Mercury.Interop.StealthPerTerritoryInfo");           // one territory's detection in that data: against the player, and the player's own
@@ -676,20 +682,26 @@ namespace HumankindAssetFramework
             new Dep(SimArmy, nameof(SimArmy)),
             new Dep(SimSquadron, nameof(SimSquadron), "AircraftCarrierArmy"),
             new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection"),
-            new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection"),
-            new Dep(SimTerritory, nameof(SimTerritory), "Index"),
+            new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection", "Settlement"),
+            new Dep(SimTerritory, nameof(SimTerritory), "Index", "AdministrativeDistrict"),
+            new Dep(SimSettlement, nameof(SimSettlement), "Empire", "SettlementImprovements"),
             new Dep(SimEmpire, nameof(SimEmpire), "Index", "Armies"),
             new Dep(DiplomaticRelation, nameof(DiplomaticRelation), "GetEmpireEmbassy"),
             new Dep(DiplomaticAmbassy, nameof(DiplomaticAmbassy), "CurrentAbilities"),
             new Dep(DiplomaticAbility, nameof(DiplomaticAbility), "ProtectAgainstDetection"),
             new Dep(SimulationDistrictDefinition, nameof(SimulationDistrictDefinition), "Name"),
             new Dep(ConstructibleDefinition, nameof(ConstructibleDefinition)),
+            new Dep(SettlementImprovementDefinition, nameof(SettlementImprovementDefinition), "Name"),
             new Dep(SimUnitList, nameof(SimUnitList), "Count"),
             new Dep(SimArmyList, nameof(SimArmyList), "Count"),
             new Dep(SimDistrictList, nameof(SimDistrictList), "Count"),
             new Dep(SimArmyReference, nameof(SimArmyReference), "Entity"),
             new Dep(SimEmpireReference, nameof(SimEmpireReference), "Entity"),
             new Dep(SimTerritoryReference, nameof(SimTerritoryReference), "Entity"),
+            new Dep(SimDistrictReference, nameof(SimDistrictReference), "Entity"),
+            new Dep(SimSettlementReference, nameof(SimSettlementReference), "Entity"),
+            new Dep(SimImprovementList, nameof(SimImprovementList), "Data", "Length"),
+            new Dep(SimImprovementRow, nameof(SimImprovementRow), "BuiltImprovements"),
             new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize", "Enabled"),
             new Dep(StealthCursorData, nameof(StealthCursorData), "LocalEmpireIndex", "ShowDetectionAgainstPlayer", "SelectedTerritoryIndex"),
             new Dep(StealthTerritoryRow, nameof(StealthTerritoryRow), "StealthDataAgainstLocalPlayer"),

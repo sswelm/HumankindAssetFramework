@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "comment": "Copy to <Humankind>/BepInEx/config/haf_naval_stealth.json. See docs/Naval-Stealth-Detection.md. A starting point for the ENC mod: hidden ships are found by the naval value only, every ship gives as much naval detection as it gives regular detection today, and the Sonar Buoy keeps its 2. Land units, aircraft and other districts (the Airfield) no longer find hidden ships unless you give them a share or a value here. Setting names are lower case exactly as written.",
+  "comment": "Copy to <Humankind>/BepInEx/config/haf_naval_stealth.json. See docs/Naval-Stealth-Detection.md. A starting point for the ENC mod: hidden ships are found by naval detection only, hidden aircraft by air detection only, everything else by land detection (the game's own). Ships and aircraft give as much of their own kind as they give regular detection today, the Sonar Buoy keeps its 2, and the radar station, the airfields, the anti-air units and the missile ships get air detection. Setting names are lower case exactly as written.",
 
   "revealedBy": {
-    "comment": "Which detection wears a hidden unit down: \"regular\", \"naval\" or \"both\" (the higher of the two). Per class, then per unit name in \"units\", for example \"NavalUnit_Era6_Common_StealthCorvettes\": \"regular\".",
-    "land": "regular",
+    "comment": "Which detection wears a hidden unit down: \"land\" (the game's own value), \"naval\", \"air\", or a list such as [\"land\", \"air\"] (the highest of them). Per class, then per unit name in \"units\", for example \"NavalUnit_Era6_Common_StealthCorvettes\": \"land\".",
+    "land": "land",
     "sea": "naval",
-    "air": "regular",
+    "air": "air",
     "units": {
     }
   },
 
   "navalDetection": {
-    "comment": "Who gives naval detection. shareOfRegular: how much of the regular stealth detection a thing already has also counts as naval (1 = all of it, 0 = none). units / districts: a fixed naval value for one name, in place of the share, for example \"NavalUnit_Era6_Common_Destroyer\": 5.",
+    "comment": "Who gives naval detection. shareOfRegular: how much of the regular stealth detection a thing already has also counts as naval (1 = all of it, 0 = none). units / districts: a fixed value for one name, in place of the share. infrastructure: a fixed value that every territory of the city that built it gets on top.",
     "shareOfRegular": {
       "land": 0,
       "sea": 1,
@@ -23,6 +23,31 @@
     },
     "districts": {
       "Extension_Base_SonarBuoy": 2
+    },
+    "infrastructure": {
+    }
+  },
+
+  "airDetection": {
+    "comment": "Who gives air detection, in the same four ways.",
+    "shareOfRegular": {
+      "land": 0,
+      "sea": 0,
+      "air": 1,
+      "districts": 0
+    },
+    "units": {
+      "LandUnit_Era6_Common_AntiAirDefence": 2,
+      "LandUnit_Era6_Common_AntiAirGuns": 1,
+      "NavalUnit_Era6_Common_MissileDestroyers": 2,
+      "NavalUnit_Era6_Common_MissileCruisers": 2
+    },
+    "districts": {
+      "Extension_Base_MountainTopRadarStation": 4,
+      "Extension_Base_Airfield": 1,
+      "Extension_Base_EnchInsularAirfield": 1
+    },
+    "infrastructure": {
     }
   }
 }

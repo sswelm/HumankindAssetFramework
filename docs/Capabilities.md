@@ -306,13 +306,14 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   facing north, so from behind they are upside down. HAF keeps each one on its tile and upright on the screen at any
   heading. On by default with free rotation; `TurnYieldIconsWithMap = false` in the config leaves them as the game
   draws them ([Camera-Rotation → The yield icons](Camera-Rotation.md#the-yield-icons)).
-- **Ships can have a detection value of their own (2026-12-29; run on the game's own stealth code, not yet seen in
-  the game).** The game wears every hidden army down with one detection value. With `haf_naval_stealth.json` there
-  are two: the file says which value finds which units (per class: land, sea, air; and per unit: regular, naval, or
-  the higher of both) and who gives naval detection (per class a share of the regular detection, per unit or district
-  a fixed value). The Intelligence screen shows the naval value with the regular one. Not covered: the AI's
+- **Ships and aircraft can have a detection value of their own (2026-12-30; run on the game's own stealth code, the
+  rule not yet seen in the game).** The game wears every hidden army down with one detection value. With
+  `haf_naval_stealth.json` there are three (land, naval, air): the file says which finds which units (per class: land,
+  sea, air; and per unit: one of them, or the highest of several) and who gives the naval and the air one (per class a
+  share of the regular detection, per unit, district or infrastructure a fixed value). The Intelligence screen shows both with the regular one. Not covered: an air strike at its target (the game
+  checks a hidden aircraft only in the territory where it is based), the AI's
   planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
-  when a submarine and a spy share a territory, and a bonus to naval detection alone
+  when a submarine and a spy share a territory, and a bonus to naval or air detection alone
   ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.
@@ -339,7 +340,7 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   [Editor Tools → Tech Requires All](Editor-Tools.md#utilities-diagnostics--safety).
   *Naval stealth detection (2026-12-29).* Inert until `haf_naval_stealth.json` exists. With the file, which
   detection value wears a hidden army down depends on its units, so in multiplayer every player needs the same file.
-  Unlike the list it leaves nothing in a save: the naval value is computed when it is asked for, and a save made with
+  Unlike the list it leaves nothing in a save: the naval and air values are computed when they are asked for, and a save made with
   the file loads as a vanilla game without it. See [Naval-Stealth-Detection](Naval-Stealth-Detection.md).
 - **Game updates fail loud, not silent.** HAF binds to the game's types by name via reflection (the cost of no source
   access), so a game update *could* rename one. Rather than misbehave silently, a startup **compatibility report**

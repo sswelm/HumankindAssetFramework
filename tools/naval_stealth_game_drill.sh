@@ -4,16 +4,17 @@
 # (three empires, four territories, three tiles; destroyers, scouts, sonar buoys, a patrol plane; hidden submarines,
 # spies and squadrons), and the game's own stealth methods are called: first unhooked, as the control (a submarine
 # and a spy lose the same detection a turn), then with the hooks applied as the plugin applies them and
-# haf_naval_stealth.json in place - the submarine loses the naval value, the spy the regular one, a submarine where
+# haf_naval_stealth.json in place - the submarine loses the naval value, a stealth plane the air one, the spy the regular one, a submarine where
 # only a scout watches regains stealth, a unit's own line beats its class, a mixed army gets the higher, another
 # empire may lead the naval value, a protecting agreement and an inactive district count as the game counts them,
 # missiles aboard a submarine are found like their ship, the screen's own data copy carries every change of the
 # naval value in the frame it happens in, a wrong name in the file is said once, the two warnings of a new turn and
 # the detection an infiltration is rated by follow the same value, so does the hint under the cursor for a move, a fixed value works where the regular one is 0,
+# the infrastructure of a city adds its values in each of the city's territories, for the empire that has the city,
 # and a failure reported after going live switches the whole feature off. A second run, in a process of its own,
 # applies the hooks WITHOUT a file: all nine rewritten methods must give the unhooked numbers.
 # What is not the game's code: the drill's descriptors (a unit's detection and stealth pool, a copy of the game's
-# formula for a territory's detection: the game's data bundles are not loaded), the unit and district definitions,
+# formula for a territory's detection: the game's data bundles are not loaded), the unit, district and infrastructure definitions,
 # the three-tile world, and five stubs (an entity registering with the sandbox, the refresh callback, the invisible
 # status a stealth change sets, the question for it, and the formula that turns an infiltration's detection into
 # experience). What it cannot show: the Intelligence screen's hooks are applied to the real widgets' methods but no
@@ -29,7 +30,7 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=58      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=66      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=14
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"

@@ -1,14 +1,14 @@
-// NavalStealthPatch.cs — a second detection value, "naval stealth detection", that wears hidden ships down (2026-12-29).
+// NavalStealthPatch.cs — two added detection values, naval and air, that wear hidden ships and aircraft down (2026-12-29, air 2026-12-30).
 //
 // The game has ONE detection value per empire and territory, and every hidden army or squadron in a territory loses
 // that many stealth points a turn to the highest hostile one (StealthAncillary, decompiled 2026-12-29). A submarine is
-// found by a spy catcher exactly as fast as by a destroyer. haf_naval_stealth.json in BepInEx/config adds a second
-// value; the rules and the file's format are in NavalStealthRules.cs, this file is the glue. Without the file every
+// found by a spy catcher exactly as fast as by a destroyer. haf_naval_stealth.json in BepInEx/config adds a naval and
+// an air value; the rules and the file's format are in NavalStealthRules.cs, this file is the glue. Without the file every
 // hook here is inert and the game's own code runs.
 //
-// NOTHING is added to the game's data or to a save: the naval value is not a simulation property. It is computed when
-// it is asked for, from what the simulation holds at that moment (who stands in the territory, the regular detection
-// each has, the file). Adding a property was tried first and works (the engine finds properties by name in tables a
+// NOTHING is added to the game's data or to a save: the added values are not simulation properties. They are computed when
+// they are asked for, from what the simulation holds at that moment (who stands in the territory, the regular detection
+// each has, what its city has built, the file). Adding a property was tried first and works (the engine finds properties by name in tables a
 // plugin can extend), but a data asset that NAMES a property the engine does not know stops the game's descriptor
 // compile with an exception, so the mod's data could never have used it without this plugin installed.
 //
@@ -17,14 +17,14 @@
 //      two warnings, infiltration experience. Each read is `best.DetectionForTerritory.Value`; the transpiler puts a
 //      branch in front of it. While the feature is not live the branch falls through to the game's own two
 //      instructions. When it is live the value comes from RawAgainst(best, the army): the regular value, the naval
-//      value, or the higher of the two, by the army's units.
+//      one, the air one, or the highest of those that find it, by the army's units.
 //   2. THE TABLE (simulation thread, once per simulation frame while the screen's data is being copied). Every
-//      empire's naval detection in every territory, and the best hostile one against every empire, in one int array
+//      empire's naval and air detection in every territory, and the best hostile one against every empire, in one int array
 //      that is replaced whole. It is made BEFORE the game copies its own numbers for the screen, never after: the
 //      game copies once per frame, and a frame passes only when something happened, so a table made afterwards (or
 //      held back by a timer) would stay unseen until the next event.
 //   3. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
-//      naval value from that table behind the game's own text. Display only.
+//      two values from that table behind the game's own text. Display only.
 //
 // All-or-none: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
 // expected reads switches the whole feature off with one warning. A game that renames a member never gets half a rule.
@@ -56,7 +56,7 @@ namespace HumankindAssetFramework
         /// <summary>
         /// Read by the rewritten game methods themselves, at every detection read: false = the game's own two
         /// instructions run and nothing of this file is called. True only after the file was read, at least one
-        /// unit can be worn down by the naval value, and EVERY target method was rewritten.
+        /// unit can be worn down by an added value, and EVERY target method was rewritten.
         /// </summary>
         public static volatile bool Live;
         /// <summary>What the rewritten methods call in front of each read (a call, so no member of this class is looked up by name).</summary>
@@ -84,11 +84,11 @@ namespace HumankindAssetFramework
         // main-thread calls this simulation-thread code must never make.
         [ProcessLived("unit definition -> its name, class and line of the file; a data reload leaves the old definitions' entries behind, a few hundred small records")]
         static readonly ConcurrentDictionary<object, Facts> unitFacts = new ConcurrentDictionary<object, Facts>(ByReference.Instance);
-        [ProcessLived("district definition -> its name; as unitFacts")]
-        static readonly ConcurrentDictionary<object, string> districtNames = new ConcurrentDictionary<object, string>(ByReference.Instance);
+        [ProcessLived("district or infrastructure definition -> its name; as unitFacts")]
+        static readonly ConcurrentDictionary<object, string> definitionNames = new ConcurrentDictionary<object, string>(ByReference.Instance);
 
-        // [0] = empires, [1] = territories, then own[t * E + e], then against[t * E + e], then the HIDDEN ARMIES the naval
-        // value has a say in, three numbers each: the two halves of the army's id, and its kind. Replaced whole by the
+        // [0] = empires, [1] = territories, then for naval and then for air: own[t * E + e], against[t * E + e]; then the
+        // HIDDEN ARMIES an added value has a say in, three numbers each: the two halves of the army's id, and its kind. Replaced whole by the
         // simulation thread, read by the main thread; a new session zeroes the old one (no empires = no values).
         [SessionScoped]
         static volatile int[] table;
@@ -107,7 +107,10 @@ namespace HumankindAssetFramework
             public readonly Func<object, object> Units, EmpireReference, EmpireEntity, UnitDefinition, UnitSpawnType, UnitName,
                                                  Armies, Squadrons, Districts, TerritoryReference, TerritoryEntity,
                                                  DistrictDefinition, DistrictStatus, DistrictName, Relations, Abilities,
-                                                 CarrierReference, ArmyEntity, EmpireArmies, Id;
+                                                 CarrierReference, ArmyEntity, EmpireArmies, Id,
+                                                 CentreReference, DistrictEntity, CityReference, CityEntity, CityEmpire, CityImprovements, InfrastructureName;
+            public readonly Func<object, int> ImprovementCount;
+            public readonly Func<object, int, object> Improvement;   // (the city's list, i) -> what is built of family i, first to last
             public readonly Func<object, int> StealthLeft;
             public readonly List UnitList, ArmyList, DistrictList;
             public readonly Func<object, int> TerritoryIndex;
@@ -116,7 +119,7 @@ namespace HumankindAssetFramework
             public readonly ulong Protect;
             public readonly FieldInfo Ancillary, AllTerritories, MajorEmpires;
             public readonly MethodInfo GetDatabase;
-            public readonly Type Constructible, UnitDefinitionType, DistrictDefinitionType;
+            public readonly Type Constructible, UnitDefinitionType, DistrictDefinitionType, InfrastructureType;
 
             /// <summary>Count and item of one closed ReferenceCollection type.</summary>
             public sealed class List
@@ -144,6 +147,7 @@ namespace HumankindAssetFramework
                 MajorEmpire = Need(GameBinding.MajorEmpire, "MajorEmpire");
                 UnitDefinitionType = Need(GameBinding.SimulationUnitDefinition, "UnitDefinition");
                 DistrictDefinitionType = Need(GameBinding.SimulationDistrictDefinition, "DistrictDefinition");
+                InfrastructureType = Need(GameBinding.SettlementImprovementDefinition, "SettlementImprovementDefinition");
                 Constructible = Need(GameBinding.ConstructibleDefinition, "ConstructibleDefinition");
 
                 Detection = NavalField(met, "DetectionForTerritory");
@@ -179,6 +183,19 @@ namespace HumankindAssetFramework
                 DistrictStatus = ReadValue(district, "DistrictStatus");
                 DistrictDetection = ReadNumber(district, "StealthDetection.FixedPointRawValue");
                 DistrictName = ReadValue(DistrictDefinitionType, "Name");
+                // a territory -> its administrative district -> the city -> what the city has built
+                Type city = Need(GameBinding.SimSettlement, "Settlement"), built = Need(GameBinding.SimImprovementList, "Settlement.SettlementImprovements");
+                CentreReference = ReadValue(territory, "AdministrativeDistrict");
+                DistrictEntity = ReadValue(Need(GameBinding.SimDistrictReference, "Reference<District>"), "Entity");
+                CityReference = ReadValue(district, "Settlement");
+                CityEntity = ReadValue(Need(GameBinding.SimSettlementReference, "Reference<Settlement>"), "Entity");
+                CityEmpire = ReadValue(city, "Empire");
+                if (NavalField(city, "Empire").FieldType != GameBinding.SimEmpireReference)
+                    throw new InvalidOperationException("Settlement.Empire is no longer a Reference<Empire>");
+                CityImprovements = ReadValue(city, "SettlementImprovements");
+                ImprovementCount = ReadNumber(built, "Length");
+                Improvement = ListOfFamily(built);
+                InfrastructureName = ReadValue(InfrastructureType, "Name");
                 Relations = ReadValue(MajorEmpire, "DiplomaticRelationByOtherEmpireIndex");
                 Abilities = ReadValue(ambassy, "CurrentAbilities");
                 Embassy = IntCall(AccessTools.Method(relation, "GetEmpireEmbassy", new[] { typeof(int) }) ?? throw new InvalidOperationException("DiplomaticRelation.GetEmpireEmbassy(int) not found"));
@@ -238,6 +255,30 @@ namespace HumankindAssetFramework
                 FastMember.Getter<int>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read as a number");
             static Func<object, object> ReadValue(Type t, string path) =>
                 FastMember.Getter<object>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read");
+
+            /// <summary>(list, i) -> list.Data[i].BuiltImprovements, a list of definitions. The rows are structs: emitted
+            /// so that none is copied into an object, by reflection where emitting is not possible.</summary>
+            static Func<object, int, object> ListOfFamily(Type list)
+            {
+                FieldInfo data = NavalField(list, "Data");
+                Type row = data.FieldType.GetElementType() ?? throw new InvalidOperationException(list.Name + ".Data is no longer an array");
+                FieldInfo built = NavalField(row, "BuiltImprovements");
+                if (!typeof(IList).IsAssignableFrom(built.FieldType)) throw new InvalidOperationException(row.Name + ".BuiltImprovements is no longer a list");
+                try
+                {
+                    var dm = new DynamicMethod("haf_built_improvements", typeof(object), new[] { typeof(object), typeof(int) }, typeof(NavalStealth).Module, true);
+                    var il = dm.GetILGenerator();
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Castclass, list);
+                    il.Emit(OpCodes.Ldfld, data);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Ldelema, row);
+                    il.Emit(OpCodes.Ldfld, built);
+                    il.Emit(OpCodes.Ret);
+                    return (Func<object, int, object>)dm.CreateDelegate(typeof(Func<object, int, object>));
+                }
+                catch { return (o, i) => built.GetValue(((Array)data.GetValue(o)).GetValue(i)); }
+            }
 
             /// <summary>instance.Method(int) as a delegate: emitted, or MethodInfo.Invoke where emitting is not possible.</summary>
             static Func<object, int, object> IntCall(MethodInfo m)
@@ -302,22 +343,23 @@ namespace HumankindAssetFramework
                 }
                 var cfg = R.Parse(File.ReadAllText(path), out string problem);
                 if (cfg == null) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} is not used and the game's own stealth rule runs: {problem}"); return; }
-                if (!cfg.AnyNavalTarget)
+                if (!cfg.AnyTarget)
                 {
                     Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: every unit is revealed by the regular detection, so the game's own rule runs.");
                     return;
                 }
                 config = cfg;
                 wanted = true;
-                Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: revealed by - land {Word(cfg.RevealedBy[0])}, sea {Word(cfg.RevealedBy[1])}, air {Word(cfg.RevealedBy[2])}" +
-                                   $", {cfg.UnitRevealedBy.Count} unit line(s); naval detection given - {cfg.UnitFixed.Count} unit and {cfg.DistrictFixed.Count} district value(s), " +
+                Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: revealed by - land {R.Word(cfg.RevealedBy[0])}, sea {R.Word(cfg.RevealedBy[1])}, air {R.Word(cfg.RevealedBy[2])}" +
+                                   $", {cfg.UnitRevealedBy.Count} unit line(s); own values - {Lines("naval", cfg.Naval)}, {Lines("air", cfg.Air)}; " +
                                    $"the rest a share of the regular detection. Changes the simulation: in multiplayer every player needs the same file.");
-                if (!cfg.AnyNavalGiver)
-                    Plugin.Log.LogWarning($"[NavalStealth] {R.FileName}: nothing gives naval detection (every share is 0 and no unit or district has a value), so a unit found by the naval value alone is never found.");
+                string orphan = cfg.FoundByNothing;
+                if (orphan != null)
+                    Plugin.Log.LogWarning($"[NavalStealth] {R.FileName}: nothing gives {orphan} detection (every share is 0 and no unit, district or infrastructure has a value), so a unit found by the {orphan} value alone is never found.");
             }
             catch (Exception ex) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} could not be read: " + ex); }
         }
-        static string Word(R.Kind k) => k == R.Kind.Regular ? "regular" : k == R.Kind.Naval ? "naval" : "both";
+        static string Lines(string value, R.Giver g) => $"{value} {g.UnitFixed.Count} unit(s), {g.DistrictFixed.Count} district(s), {g.InfrastructureFixed.Count} infrastructure(s)";
 
         internal static MethodBase[] Targets => bind?.Targets ?? new MethodBase[0];
         internal static bool Bound => bind != null;
@@ -476,8 +518,8 @@ namespace HumankindAssetFramework
         /// <summary>
         /// The detection that wears this hidden army or squadron down in the territory of <paramref name="best"/>,
         /// as the game's raw fixed point. Called from the rewritten game methods, only while Live.
-        /// <paramref name="best"/> is the hostile empire's record the game picked by the REGULAR value; the naval
-        /// value is found over the same hostile empires, which may be led by another one.
+        /// <paramref name="best"/> is the hostile empire's record the game picked by the REGULAR value; the naval and the
+        /// air value are found over the same hostile empires, each of which may be led by another one.
         /// </summary>
         public static int RawAgainst(object best, object collection)
         {
@@ -488,16 +530,17 @@ namespace HumankindAssetFramework
                 var cfg = config;
                 if (cfg == null || collection == null) return regular;
                 var kind = KindOf(b, cfg, collection);
-                if (kind == R.Kind.Regular) return regular;
+                if (kind == R.Kind.Land) return regular;
                 object observer = b.EmpireEntity(b.EmpireReference(collection));
                 if (observer == null || !b.MajorEmpire.IsInstanceOfType(observer)) return regular;
                 object territory = b.TerritoryEntity(b.TerritoryReference(best));
                 if (territory == null) return regular;
-                return R.Against(kind, regular, BestAgainst(b, cfg, observer, territory));
+                var added = BestAgainst(b, cfg, observer, territory);
+                return R.Against(kind, regular, added.Naval, added.Air);
             }
             catch (Exception ex)
             {
-                Plugin.LogOnceWarning("navalstealth:rule:" + ex.GetType().Name, "[NavalStealth] the naval rule failed - the regular detection is used for this read (first occurrence): " + ex);
+                Plugin.LogOnceWarning("navalstealth:rule:" + ex.GetType().Name, "[NavalStealth] the naval and air rule failed - the regular detection is used for this read (first occurrence): " + ex);
                 return regular;
             }
         }
@@ -513,10 +556,10 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// The kind of a whole army or squadron: the one its units share, or Both when they differ. A squadron ABOARD A
+        /// The kind of a whole army or squadron: every value that finds one of its units. A squadron ABOARD A
         /// SHIP has its ship's kind, whatever its own units are: the game strips a carrier of its stealth the moment the
-        /// squadron on board is found, so missiles found by the regular value would give away the submarine that
-        /// carries them to a land scout. Off the ship (on an airfield) it is an air unit again.
+        /// squadron on board is found, so missiles found by another value would give away the submarine that
+        /// carries them to a scout or a radar. Off the ship (on an airfield) it is an air unit again.
         /// </summary>
         static R.Kind KindOf(Bind b, R.Config cfg, object collection)
         {
@@ -534,33 +577,75 @@ namespace HumankindAssetFramework
                 var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
                 if (f == null) continue;
                 kind = R.Merge(kind, f.RevealedBy);
-                if (kind == R.Kind.Both) break;
+                if (kind == R.All) break;
             }
-            return kind ?? R.Kind.Regular;
+            return kind ?? R.Kind.Land;
         }
 
-        static int UnitGives(Bind b, R.Config cfg, object unit)
+        /// <summary>The two added values of one thing, raw.</summary>
+        struct Pair
+        {
+            public int Naval, Air;
+            public int this[int value] => value == R.NavalValue ? Naval : Air;
+            public void Raise(int naval, int air) { if (naval > Naval) Naval = naval; if (air > Air) Air = air; }
+        }
+
+        static void RaiseByUnit(Bind b, R.Config cfg, object unit, ref Pair best)
         {
             var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
-            return f == null ? 0 : R.UnitGives(cfg, f.Name, f.Class, b.UnitDetection(unit));
+            if (f == null) return;
+            int regular = b.UnitDetection(unit);
+            best.Raise(R.UnitGives(cfg.Naval, f.Name, f.Class, regular), R.UnitGives(cfg.Air, f.Name, f.Class, regular));
         }
 
-        /// <summary>One empire's naval detection in one territory, from who stands there right now.</summary>
-        static int NavalOf(Bind b, R.Config cfg, object empireTerritory)
+        /// <summary>What the infrastructure of a territory's city gives, and to which empire. Empire -1 = nothing.</summary>
+        struct City { public int Empire; public long Naval, Air; }
+
+        /// <summary>
+        /// The city a territory belongs to gives every one of its territories the sum of what its infrastructure has in
+        /// the file, each built one counted: the game keeps the effects of an earlier step when the next is built. An
+        /// infrastructure has no place on the map, so there is no best one to choose and no damage to look at.
+        /// </summary>
+        static City CityOf(Bind b, R.Config cfg, object territory)
         {
-            if (empireTerritory == null) return 0;
-            int army = 0, squadron = 0, district = 0;
+            var city = new City { Empire = -1 };
+            if (territory == null || !cfg.AnyInfrastructure) return city;
+            object reference = b.CentreReference(territory), centre = reference == null ? null : b.DistrictEntity(reference);
+            object settlement = centre == null ? null : b.CityEntity(b.CityReference(centre));
+            object empire = settlement == null ? null : b.EmpireEntity(b.CityEmpire(settlement));
+            object families = empire == null ? null : b.CityImprovements(settlement);
+            for (int i = 0, n = families == null ? 0 : b.ImprovementCount(families); i < n; i++)
+            {
+                var built = b.Improvement(families, i) as IList;
+                for (int k = 0, m = built?.Count ?? 0; k < m; k++)
+                {
+                    if (built[k] == null) continue;
+                    string name = definitionNames.GetOrAdd(built[k], x => b.InfrastructureName(x)?.ToString() ?? "");
+                    city.Naval += R.InfrastructureGives(cfg.Naval, name);
+                    city.Air += R.InfrastructureGives(cfg.Air, name);
+                }
+            }
+            if (city.Naval != 0 || city.Air != 0) city.Empire = b.EmpireIndex(empire);
+            return city;
+        }
+
+        /// <summary>One empire's naval and air detection in one territory, from who stands there and what is built there right now.</summary>
+        static Pair GivenBy(Bind b, R.Config cfg, object empireTerritory, int empire, City city)
+        {
+            var given = new Pair();
+            if (empireTerritory == null) return given;
+            Pair army = given, squadron = given, district = given;
             object armies = b.Armies(empireTerritory);
             for (int i = 0, n = armies == null ? 0 : b.ArmyList.Count(armies); i < n; i++)
             {
                 object a = b.ArmyList.Item(armies, i);
                 object units = a == null ? null : b.Units(a);
                 for (int u = 0, m = units == null ? 0 : b.UnitList.Count(units); u < m; u++)
-                    army = Math.Max(army, UnitGives(b, cfg, b.UnitList.Item(units, u)));
+                    RaiseByUnit(b, cfg, b.UnitList.Item(units, u), ref army);
             }
             object squadrons = b.Squadrons(empireTerritory);   // the units on patrol over the territory
             for (int i = 0, n = squadrons == null ? 0 : b.UnitList.Count(squadrons); i < n; i++)
-                squadron = Math.Max(squadron, UnitGives(b, cfg, b.UnitList.Item(squadrons, i)));
+                RaiseByUnit(b, cfg, b.UnitList.Item(squadrons, i), ref squadron);
             object districts = b.Districts(empireTerritory);
             for (int i = 0, n = districts == null ? 0 : b.DistrictList.Count(districts); i < n; i++)
             {
@@ -568,10 +653,15 @@ namespace HumankindAssetFramework
                 // the game counts a district's detection only while its status is None (not inactive, not damaged)
                 if (d == null || Convert.ToInt32(b.DistrictStatus(d)) != 0) continue;
                 object definition = b.DistrictDefinition(d);
-                string name = definition == null ? null : districtNames.GetOrAdd(definition, x => b.DistrictName(x)?.ToString() ?? "");
-                district = Math.Max(district, R.DistrictGives(cfg, name, b.DistrictDetection(d)));
+                string name = definition == null ? null : definitionNames.GetOrAdd(definition, x => b.DistrictName(x)?.ToString() ?? "");
+                int regular = b.DistrictDetection(d);
+                district.Raise(R.DistrictGives(cfg.Naval, name, regular), R.DistrictGives(cfg.Air, name, regular));
             }
-            return army + squadron + district == 0 ? 0 : R.Territory(army, squadron, district, b.Factor(empireTerritory));
+            bool its = city.Empire == empire;
+            int factor = b.Factor(empireTerritory);
+            given.Naval = R.Territory(army.Naval, squadron.Naval, district.Naval, its ? city.Naval : 0, factor);
+            given.Air = R.Territory(army.Air, squadron.Air, district.Air, its ? city.Air : 0, factor);
+            return given;
         }
 
         /// <summary>The game's own test in GetBestStealthDetection: empire i's detection counts against the observer.</summary>
@@ -585,29 +675,34 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// The best hostile naval value against the observer in one territory. The records are taken from the very
-        /// array the game's GetBestStealthDetection reads, [territory x empires + empire], and walked like it.
+        /// The best hostile naval and the best hostile air value against the observer in one territory. The records are
+        /// taken from the very array the game's GetBestStealthDetection reads, [territory x empires + empire], and walked like it.
         /// </summary>
-        static int BestAgainst(Bind b, R.Config cfg, object observer, object territory)
+        static Pair BestAgainst(Bind b, R.Config cfg, object observer, object territory)
         {
+            var best = new Pair();
             object ancillary = b.Ancillary.GetValue(null);
             var all = ancillary == null ? null : b.AllTerritories.GetValue(ancillary) as object[];
             int empires = (b.MajorEmpires.GetValue(null) as object[])?.Length ?? 0;
             int first = b.TerritoryIndex(territory) * empires;
-            if (all == null || empires == 0 || first < 0 || first + empires > all.Length) return 0;
-            int observerIndex = b.EmpireIndex(observer), best = 0;
+            if (all == null || empires == 0 || first < 0 || first + empires > all.Length) return best;
+            int observerIndex = b.EmpireIndex(observer);
+            var city = CityOf(b, cfg, territory);
             for (int i = 0; i < empires; i++)
-                if (CanDetect(b, observer, observerIndex, i)) best = Math.Max(best, NavalOf(b, cfg, all[first + i]));
+            {
+                if (!CanDetect(b, observer, observerIndex, i)) continue;
+                var given = GivenBy(b, cfg, all[first + i], i, city);
+                best.Raise(given.Naval, given.Air);
+            }
             return best;
         }
 
         // ---- the table, simulation thread ----
 
         /// <summary>
-        /// Every empire's naval detection in every territory, the best hostile one against every empire, and the hidden
-        /// armies the naval value has a say in, for the main thread. Once per simulation frame: within one frame nothing
-        /// in the simulation has changed. A table
-        /// that a new session zeroed is made again whatever the frame is.
+        /// Every empire's naval and air detection in every territory, the best hostile ones against every empire, and the
+        /// hidden armies an added value has a say in, for the main thread. Once per simulation frame: within one frame nothing
+        /// in the simulation has changed. A table that a new session zeroed is made again whatever the frame is.
         /// </summary>
         internal static void Publish(int frame)
         {
@@ -626,7 +721,7 @@ namespace HumankindAssetFramework
                 if (all == null || e == 0 || all.Length % e != 0) { table = null; return; }
                 int t = all.Length / e;
                 var hidden = HiddenArmies(b, cfg, majors);
-                int cells = 2 + 2 * t * e;
+                int cells = Cells(e, t);
                 var data = new int[cells + hidden.Count];
                 hidden.CopyTo(data, cells);
                 data[0] = e; data[1] = t;
@@ -636,29 +731,32 @@ namespace HumankindAssetFramework
                         can[o * e + i] = majors[o] != null && CanDetect(b, majors[o], o, i);
                 for (int ti = 0; ti < t; ti++)
                 {
-                    int own = 2 + ti * e, against = own + t * e;
-                    bool any = false;
-                    for (int i = 0; i < e; i++) any |= (data[own + i] = NavalOf(b, cfg, all[ti * e + i])) != 0;
-                    if (!any) continue;
-                    for (int o = 0; o < e; o++)
+                    object first = all[ti * e];
+                    var city = first == null ? new City { Empire = -1 } : CityOf(b, cfg, b.TerritoryEntity(b.TerritoryReference(first)));
+                    for (int i = 0; i < e; i++)
                     {
-                        int best = 0;
-                        for (int i = 0; i < e; i++)
-                            if (can[o * e + i] && data[own + i] > best) best = data[own + i];
-                        data[against + o] = best;
+                        var given = GivenBy(b, cfg, all[ti * e + i], i, city);
+                        for (int v = 0; v < R.Added; v++) data[At(e, t, v, false, ti, i)] = given[v];
+                    }
+                    for (int v = 0; v < R.Added; v++)
+                    {
+                        int own = At(e, t, v, false, ti, 0), against = At(e, t, v, true, ti, 0);
+                        for (int o = 0; o < e; o++)
+                            for (int i = 0; i < e; i++)
+                                if (can[o * e + i] && data[own + i] > data[against + o]) data[against + o] = data[own + i];
                     }
                 }
                 var before = table;
                 table = data;
                 // The screen redraws its pins only when the game's own stealth data moved, and that follows the
-                // REGULAR value: a destroyer joining a scout changes the naval value alone. Say it the game's way,
+                // REGULAR value: a destroyer joining a scout may change the naval value alone. Say it the game's way,
                 // before the game asks (the hook runs in front of its copy).
                 if (!Same(before, data)) b.Dirtyfy.Invoke(ancillary, null);
             }
             catch (Exception ex)
             {
                 table = null;   // never the last session's numbers against this one's map
-                Plugin.LogOnceWarning("navalstealth:table:" + ex.GetType().Name, "[NavalStealth] the naval values for the Intelligence screen could not be computed (first occurrence): " + ex);
+                Plugin.LogOnceWarning("navalstealth:table:" + ex.GetType().Name, "[NavalStealth] the naval and air values for the Intelligence screen could not be computed (first occurrence): " + ex);
             }
         }
 
@@ -677,7 +775,7 @@ namespace HumankindAssetFramework
                     object army = b.ArmyList.Item(armies, i);
                     if (army == null || b.StealthLeft(army) <= 0) continue;
                     var kind = KindOf(b, cfg, army);
-                    if (kind == R.Kind.Regular) continue;
+                    if (kind == R.Kind.Land) continue;
                     ulong id = Convert.ToUInt64(b.Id(army));
                     found.Add(unchecked((int)(id >> 32))); found.Add(unchecked((int)id)); found.Add((int)kind);
                 }
@@ -693,7 +791,7 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// Names in the file that are no unit or district of this game: said once per launch, they have no effect.
+        /// Names in the file that are no unit, district or infrastructure of this game: said once per launch, they have no effect.
         /// Asked for at every synchronization of a running session until the game's definitions are there, so the
         /// line does not wait for someone to open the Intelligence screen. Simulation thread.
         /// </summary>
@@ -707,61 +805,71 @@ namespace HumankindAssetFramework
                 if (!(b.GetDatabase.Invoke(null, new object[] { b.Constructible }) is IEnumerable database)) return;
                 var units = new HashSet<string>(StringComparer.Ordinal);
                 var districts = new HashSet<string>(StringComparer.Ordinal);
+                var infrastructures = new HashSet<string>(StringComparer.Ordinal);
                 foreach (object definition in database)
                 {
                     if (definition == null) continue;
                     if (b.UnitDefinitionType.IsInstanceOfType(definition)) units.Add(b.UnitName(definition)?.ToString() ?? "");
                     else if (b.DistrictDefinitionType.IsInstanceOfType(definition)) districts.Add(b.DistrictName(definition)?.ToString() ?? "");
+                    else if (b.InfrastructureType.IsInstanceOfType(definition)) infrastructures.Add(b.InfrastructureName(definition)?.ToString() ?? "");
                 }
-                if (units.Count == 0 || districts.Count == 0) return;   // not loaded, or not the database expected: say nothing rather than call every name wrong
+                if (units.Count == 0 || districts.Count == 0 || infrastructures.Count == 0) return;   // not loaded, or not the database expected: say nothing rather than call every name wrong
                 censusDone = true;
-                var unknownUnits = cfg.UnitRevealedBy.Keys.Concat(cfg.UnitFixed.Keys).Where(n => !units.Contains(n)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
-                var unknownDistricts = cfg.DistrictFixed.Keys.Where(n => !districts.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-                if (unknownUnits.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownUnits.Length} unit name(s) in {R.FileName} are not units of this game (no effect): {string.Join(", ", unknownUnits)}");
-                if (unknownDistricts.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownDistricts.Length} district name(s) in {R.FileName} are not districts of this game (no effect): {string.Join(", ", unknownDistricts)}");
+                SayUnknown("unit", "units", units, cfg.UnitRevealedBy.Keys, cfg.Naval.UnitFixed.Keys, cfg.Air.UnitFixed.Keys);
+                SayUnknown("district", "districts", districts, cfg.Naval.DistrictFixed.Keys, cfg.Air.DistrictFixed.Keys);
+                SayUnknown("infrastructure", "infrastructure", infrastructures, cfg.Naval.InfrastructureFixed.Keys, cfg.Air.InfrastructureFixed.Keys);
             }
             catch (Exception ex) { censusDone = true; Plugin.Log.LogWarning("[NavalStealth] the names in " + R.FileName + " could not be checked against the game: " + ex.Message); }
         }
 
+        static void SayUnknown(string one, string many, HashSet<string> known, params IEnumerable<string>[] lists)
+        {
+            var unknown = lists.SelectMany(x => x).Where(n => !known.Contains(n)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            if (unknown.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknown.Length} {one} name(s) in {R.FileName} are not {many} of this game (no effect): {string.Join(", ", unknown)}");
+        }
+
         // ---- the table's readers, any thread ----
 
-        static int Cell(int territory, int empire, bool against)
+        static int Cells(int empires, int territories) => 2 + 2 * R.Added * territories * empires;   // where the hidden armies start
+        static int At(int empires, int territories, int value, bool against, int territory, int empire) =>
+            2 + (2 * value + (against ? 1 : 0)) * territories * empires + territory * empires + empire;
+        static int Cell(int value, int territory, int empire, bool against)
         {
             var d = table;
-            return Holds(d, territory, empire) ? d[2 + (against ? d[1] * d[0] : 0) + territory * d[0] + empire] : 0;
+            return Holds(d, territory, empire) ? d[At(d[0], d[1], value, against, territory, empire)] : 0;
         }
         static bool Holds(int[] d, int territory, int empire)
         {
             if (d == null || d.Length < 2) return false;
             int e = d[0], t = d[1];
-            return e > 0 && t > 0 && empire >= 0 && empire < e && territory >= 0 && territory < t && d.Length >= 2 + 2 * t * e;
+            return e > 0 && t > 0 && empire >= 0 && empire < e && territory >= 0 && territory < t && d.Length >= Cells(e, t);
         }
         /// <summary>True when the table has this territory for this empire: a 0 read from it is then a real 0.</summary>
         internal static bool Knows(int territory, int empire) => Holds(table, territory, empire);
-        /// <summary>What the popup says about the second number, from the settings in force.</summary>
+        /// <summary>What the popup says about the numbers, from the settings in force.</summary>
         internal static string Explanation() { var cfg = config; return cfg == null ? "" : R.Explain(cfg); }
-        /// <summary>This empire's own naval detection in the territory, raw. 0 = none, or not known yet.</summary>
-        internal static int Own(int territory, int empire) => Cell(territory, empire, false);
-        /// <summary>The best hostile naval detection against this empire in the territory, raw.</summary>
-        internal static int Against(int territory, int empire) => Cell(territory, empire, true);
+        /// <summary>This empire's own naval (0) or air (1) detection in the territory, raw. 0 = none, or not known yet.</summary>
+        internal static int Own(int value, int territory, int empire) => Cell(value, territory, empire, false);
+        /// <summary>The best hostile naval (0) or air (1) detection against this empire in the territory, raw.</summary>
+        internal static int Against(int value, int territory, int empire) => Cell(value, territory, empire, true);
         /// <summary>Which value finds this hidden army. An army that is not in the table is found by the regular one.</summary>
         static R.Kind KindOfHidden(int[] d, ulong id)
         {
-            if (d == null || d.Length < 2) return R.Kind.Regular;
+            if (d == null || d.Length < 2) return R.Kind.Land;
             int high = unchecked((int)(id >> 32)), low = unchecked((int)id);
-            for (int i = 2 + 2 * d[0] * d[1]; i + 2 < d.Length; i += 3)
+            for (int i = Cells(d[0], d[1]); i + 2 < d.Length; i += 3)
                 if (d[i] == high && d[i + 1] == low) return (R.Kind)d[i + 2];
-            return R.Kind.Regular;
+            return R.Kind.Land;
         }
         /// <summary>The detection that would wear this hidden army down in that territory, raw: what the hint under the cursor counts with.</summary>
         internal static int AgainstArmy(int regularRaw, int territory, int empire, ulong army)
         {
             var kind = KindOfHidden(table, army);
-            return kind == R.Kind.Regular ? regularRaw : R.Against(kind, regularRaw, Against(territory, empire));
+            return kind == R.Kind.Land ? regularRaw : R.Against(kind, regularRaw, Against(R.NavalValue, territory, empire), Against(R.AirValue, territory, empire));
         }
 
         // ---- test seams ----
-        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); districtNames.Clear(); table = null; publishedFrame = -1; }
+        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); definitionNames.Clear(); table = null; publishedFrame = -1; }
     }
 
     [HarmonyPatch] internal static class Hk_NavalStealthRule
@@ -798,7 +906,7 @@ namespace HumankindAssetFramework
             sync = GameBinding.StealthCursorSnapshot != null && GameBinding.StealthCursorData != null
                  ? AccessTools.Method(GameBinding.StealthCursorSnapshot, "Synchronize", new[] { GameBinding.StealthCursorData, typeof(int) }) : null;
             if (Ready) return true;
-            Plugin.Log.LogWarning("[NavalStealth] NOT found: Snapshots.Synchronize, StealthCursorSnapshot.Synchronize or .Enabled, or Sandbox.Frame - the Intelligence screen shows no naval values (the rule itself is not affected)");
+            Plugin.Log.LogWarning("[NavalStealth] NOT found: Snapshots.Synchronize, StealthCursorSnapshot.Synchronize or .Enabled, or Sandbox.Frame - the Intelligence screen shows no naval and air values (the rule itself is not affected)");
             return false;
         }
         static IEnumerable<MethodBase> TargetMethods() => new[] { all, sync };
@@ -820,12 +928,12 @@ namespace HumankindAssetFramework
                 }
                 NavalStealth.Publish((int)frame.GetValue(null));
             }
-            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:sync:" + ex.GetType().Name, "[NavalStealth] the naval values for the Intelligence screen could not be computed (first occurrence): " + ex); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:sync:" + ex.GetType().Name, "[NavalStealth] the naval and air values for the Intelligence screen could not be computed (first occurrence): " + ex); }
         }
     }
 
-    // The Intelligence screen: three widgets show a territory's detection, and each gets the naval value behind the
-    // game's own text. Presentation only, MAIN thread. The game writes each label afresh on every refresh, so the
+    // The Intelligence screen: three widgets show a territory's detection, and each gets the naval and the air value
+    // behind the game's own text. Presentation only, MAIN thread. The game writes each label afresh on every refresh, so the
     // value is appended once per refresh and never piles up.
     internal static class NavalStealthScreen
     {
@@ -862,7 +970,7 @@ namespace HumankindAssetFramework
         [MainThread("the Intelligence screen's refresh")] [ProcessLived("the screen's members, resolved once")]
         static UiBind ui;
 
-        /// <summary>Main thread, at hook time. False = the screen shows no naval values (said once).</summary>
+        /// <summary>Main thread, at hook time. False = the screen shows no naval and air values (said once).</summary>
         internal static bool Prepare()
         {
             if (ui != null) return true;
@@ -871,7 +979,7 @@ namespace HumankindAssetFramework
             catch (Exception ex)
             {
                 if (Plugin.Once("navalstealth:screen"))
-                    Plugin.Log.LogWarning("[NavalStealth] the Intelligence screen and the move hint show no naval values - the rule itself is not affected: " + ex.Message);
+                    Plugin.Log.LogWarning("[NavalStealth] the Intelligence screen and the move hint show no naval and air values - the rule itself is not affected: " + ex.Message);
                 return false;
             }
         }
@@ -879,11 +987,14 @@ namespace HumankindAssetFramework
         static string PinFormat => Plugin.NavalStealthPinText != null ? Plugin.NavalStealthPinText.Value : R.DefaultPinText;
         static string LabelFormat => Plugin.NavalStealthLabelText != null ? Plugin.NavalStealthLabelText.Value : R.DefaultLabelText;
 
-        static void Append(object label, string format, int navalRaw, bool zeroToo)
+        // the added values of one territory behind the text of one label: against the empire, or its own
+        static void Append(object label, string format, bool against, int territory, int empire, bool zeroToo)
         {
             if (label == null) return;
+            int naval = against ? NavalStealth.Against(R.NavalValue, territory, empire) : NavalStealth.Own(R.NavalValue, territory, empire);
+            int air = against ? NavalStealth.Against(R.AirValue, territory, empire) : NavalStealth.Own(R.AirValue, territory, empire);
             string text = ui.Text.GetValue(label, null) as string;
-            string with = R.PinText(format, text, navalRaw, zeroToo);
+            string with = R.PinText(format, text, naval, air, zeroToo);
             if (!string.Equals(text, with, StringComparison.Ordinal)) ui.Text.SetValue(label, with, null);
         }
 
@@ -913,16 +1024,16 @@ namespace HumankindAssetFramework
             if (data == null) return;
             int territory = (int)ui.PinTerritory.GetValue(pin), local = (int)ui.Local.GetValue(data);
             bool against = (bool)ui.AgainstPlayer.GetValue(data);
-            Append(ui.PinLabel.GetValue(pin), PinFormat, against ? NavalStealth.Against(territory, local) : NavalStealth.Own(territory, local), false);
+            Append(ui.PinLabel.GetValue(pin), PinFormat, against, territory, local, false);
         }
 
-        /// <summary>The pin's popup: both values, for the territory and the empire it asked about, and what they are.</summary>
+        /// <summary>The pin's popup: the three values, for the territory and the empire it asked about, and what they are.</summary>
         internal static void AfterDetails(object brick)
         {
             string format = LabelFormat;
             if (!ReferenceEquals(brick, askedBy) || !NavalStealth.Knows(askedTerritory, askedEmpire) || string.IsNullOrWhiteSpace(format)) return;
-            Append(ui.HostileLabel.GetValue(brick), format, NavalStealth.Against(askedTerritory, askedEmpire), true);
-            Append(ui.MyLabel.GetValue(brick), format, NavalStealth.Own(askedTerritory, askedEmpire), true);
+            Append(ui.HostileLabel.GetValue(brick), format, true, askedTerritory, askedEmpire, true);
+            Append(ui.MyLabel.GetValue(brick), format, false, askedTerritory, askedEmpire, true);
             object about = ui.AboutLabel.GetValue(brick);
             if (about != null) ui.Text.SetValue(about, ui.Text.GetValue(about, null) + "\n" + NavalStealth.Explanation(), null);
         }
@@ -932,7 +1043,7 @@ namespace HumankindAssetFramework
         {
             if (data == null) return;
             int territory = (int)ui.Selected.GetValue(data), local = (int)ui.Local.GetValue(data);
-            if (NavalStealth.Knows(territory, local)) Append(ui.SelectedLabel.GetValue(panel), LabelFormat, NavalStealth.Own(territory, local), true);
+            if (NavalStealth.Knows(territory, local)) Append(ui.SelectedLabel.GetValue(panel), LabelFormat, false, territory, local, true);
         }
 
         /// <summary>The empire the screen's data was copied for: the player. -1 = no data yet.</summary>
@@ -981,7 +1092,7 @@ namespace HumankindAssetFramework
         static void Off(Exception ex)
         {
             if (Plugin.Once("navalstealth:hint"))
-                Plugin.Log.LogWarning("[NavalStealth] the hint under the cursor for a hidden army's move quotes the regular detection for ships too - the rule itself is not affected: " + ex.Message);
+                Plugin.Log.LogWarning("[NavalStealth] the hint under the cursor for a hidden army's move quotes the regular detection for ships and aircraft too - the rule itself is not affected: " + ex.Message);
         }
 
         // the one read `rows[territory].StealthDataAgainstLocalPlayer.DetectionForTerritory`, its territory, and the cursor
@@ -1024,14 +1135,14 @@ namespace HumankindAssetFramework
             return code;
         }
 
-        /// <summary>The hint's detection for the selected army: the game's own number unless the naval value has a say in it.</summary>
+        /// <summary>The hint's detection for the selected army: the game's own number unless an added value has a say in it.</summary>
         public static int Value(int regularRaw, int territory, object cursor)
         {
             if (!NavalStealth.Live || cursor == null) return regularRaw;
             try { return NavalStealth.AgainstArmy(regularRaw, territory, NavalStealthScreen.LocalEmpire(), Convert.ToUInt64(cursorArmy(cursor))); }
             catch (Exception ex)
             {
-                Plugin.LogOnceWarning("navalstealth:hint:" + ex.GetType().Name, "[NavalStealth] the move hint's naval value failed - the regular detection is shown (first occurrence): " + ex);
+                Plugin.LogOnceWarning("navalstealth:hint:" + ex.GetType().Name, "[NavalStealth] the move hint's naval or air value failed - the regular detection is shown (first occurrence): " + ex);
                 return regularRaw;
             }
         }
@@ -1045,7 +1156,7 @@ namespace HumankindAssetFramework
             if (!NavalStealthScreen.Prepare()) return false;
             if (pin != null) return true;
             pin = AccessTools.Method(GameBinding.StealthPinCore, "RefreshToggle");
-            if (pin == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: TerritoryStealthDetectionPin_Core.RefreshToggle - the Intelligence screen's pins show no naval values (the rule itself is not affected)");
+            if (pin == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: TerritoryStealthDetectionPin_Core.RefreshToggle - the Intelligence screen's pins show no naval and air values (the rule itself is not affected)");
             return pin != null;
         }
         static MethodBase TargetMethod() => pin;
@@ -1055,7 +1166,7 @@ namespace HumankindAssetFramework
         {
             if (!NavalStealth.Live) return;
             try { NavalStealthScreen.AfterPin(__instance); }
-            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:pin:" + ex.GetType().Name, "[NavalStealth] showing the naval value on a pin failed - the game's own text stands (first occurrence): " + ex); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:pin:" + ex.GetType().Name, "[NavalStealth] showing the naval and air values on a pin failed - the game's own text stands (first occurrence): " + ex); }
         }
     }
 
@@ -1068,7 +1179,7 @@ namespace HumankindAssetFramework
             if (ask != null) return true;
             ask = GameBinding.StealthDetailsBrick.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly)
                 .SingleOrDefault(m => m.Name == "TryBindRequest" && m.GetParameters().Length == 4 && m.GetParameters()[3].ParameterType == GameBinding.StealthDetailsRequest);
-            if (ask == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: the request of the detection popup - it shows no naval values (the rule itself is not affected)");
+            if (ask == null) Plugin.Log.LogWarning("[NavalStealth] NOT found: the request of the detection popup - it shows no naval and air values (the rule itself is not affected)");
             return ask != null;
         }
         static MethodBase TargetMethod() => ask;
@@ -1078,7 +1189,7 @@ namespace HumankindAssetFramework
         {
             if (!NavalStealth.Live) return;
             try { NavalStealthScreen.Asked(__instance, __3); }
-            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:ask:" + ex.GetType().Name, "[NavalStealth] the detection popup's territory could not be read - it shows no naval values (first occurrence): " + ex); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:ask:" + ex.GetType().Name, "[NavalStealth] the detection popup's territory could not be read - it shows no naval and air values (first occurrence): " + ex); }
         }
     }
 
@@ -1093,7 +1204,7 @@ namespace HumankindAssetFramework
             details = AccessTools.DeclaredMethod(GameBinding.StealthDetailsBrick, "BindRequestedData", new[] { GameBinding.StealthDetailsRequest });
             selected = AccessTools.DeclaredMethod(GameBinding.StealthSelectedTerritory, "RefreshSelectedTerritory");
             if (details != null && selected != null) return true;
-            Plugin.Log.LogWarning("[NavalStealth] NOT found: the refresh of the detection tooltip or of the selected territory's line - they show no naval values (the rule itself is not affected)");
+            Plugin.Log.LogWarning("[NavalStealth] NOT found: the refresh of the detection tooltip or of the selected territory's line - they show no naval and air values (the rule itself is not affected)");
             return false;
         }
         static IEnumerable<MethodBase> TargetMethods() => new[] { details, selected };
@@ -1107,7 +1218,7 @@ namespace HumankindAssetFramework
                 if (details.DeclaringType.IsInstanceOfType(__instance)) NavalStealthScreen.AfterDetails(__instance);
                 else NavalStealthScreen.AfterSelected(__instance, __0);
             }
-            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval value failed - the game's own text stands (first occurrence): " + ex); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval and air values failed - the game's own text stands (first occurrence): " + ex); }
         }
     }
 }

@@ -10,17 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Ships can have a detection value of their own (2026-12-29; of it only the pin and its popup have been seen in the game).** The game wears every
+- **Ships and aircraft can have a detection value of their own (2026-12-30; of it only the pin and its popup have been
+  seen in the game, with the naval value alone).** The game wears every
   hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer
-  does. With `haf_naval_stealth.json` in `BepInEx/config` there is a second value, naval stealth detection. The file
-  has two halves, each at two levels: which value finds a hidden unit (`regular`, `naval` or `both`, per class -
-  land, sea, air - and per unit name), and who gives naval detection (per class a share of the regular detection a
-  unit or district already has, per name a fixed value). The Intelligence screen shows the naval value with the
+  does. With `haf_naval_stealth.json` in `BepInEx/config` there are three values: land (the game's own), naval and air.
+  The file says which value finds a hidden unit (`land`, `naval`, `air`, or a list of them of which the highest counts;
+  per class - land, sea, air - and per unit name), and who gives naval and who gives air detection: per class a share of
+  the regular detection a unit or district already has, per unit or district name a fixed value, and per infrastructure
+  name a fixed value that every territory of the city that built it gets on top. A hidden aircraft is checked by the
+  game in the territory where it is based, not where it strikes; that stays so. The Intelligence screen shows the naval and air values with the
   regular one: on a second line of a territory's pin, in its popup, which also says where each value comes from and
   which units it finds, and in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText`
   and `NavalStealthLabelText`. The hint under the cursor for a hidden army's move ("will be discovered in
-  N turns") counts with the value that finds that army. Nothing is added to the game's data or to a save: the value is computed
-  when it is asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
+  N turns") counts with the value that finds that army. Nothing is added to the game's data or to a save: the values are computed
+  when they are asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
   detection here" for a hidden army (aircraft and missiles aboard a ship are found the way the ship is, because the
   game unmasks a ship whose squadron is found); without the file the branch falls through to the game's own instructions, and
   a game that changed one of the nine methods switches the whole feature off with one warning, at start-up or
@@ -28,7 +31,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   names the setting. It changes the simulation: in multiplayer every player needs the same file and the same
   switch. Not covered: the AI's planning for its hidden ships, the breakdown lines
   of the stealth tooltip, the stealth-activity warning when a submarine and a spy share a territory, and a bonus to
-  naval detection alone.
+  naval or air detection alone.
   The push gate runs it on the game's own stealth code (`tools/naval_stealth_game_drill.sh`). See
   [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md).
 - **Vehicle Lab checks the 90° yaw before offering it** (2026-12-29, PR #424). The shortcut requires axis-aligned
