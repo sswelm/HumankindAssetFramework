@@ -51,6 +51,20 @@ namespace HumankindAssetFramework
             public readonly Dictionary<string, int> UnitFixed = new Dictionary<string, int>(StringComparer.Ordinal);
             public readonly Dictionary<string, int> DistrictFixed = new Dictionary<string, int>(StringComparer.Ordinal);
 
+            /// <summary>True when something in the file can give naval detection at all. False with a class found by the
+            /// naval value means those units are never found: worth a warning, since no error would ever show it.</summary>
+            public bool AnyNavalGiver
+            {
+                get
+                {
+                    if (DistrictShare > 0) return true;
+                    foreach (int s in Share) if (s > 0) return true;
+                    foreach (int v in UnitFixed.Values) if (v > 0) return true;
+                    foreach (int v in DistrictFixed.Values) if (v > 0) return true;
+                    return false;
+                }
+            }
+
             /// <summary>False when no unit can ever be worn down by the naval value: every read is then the game's own.</summary>
             public bool AnyNavalTarget
             {
@@ -67,17 +81,19 @@ namespace HumankindAssetFramework
         static readonly string[] ClassKeys = { "land", "sea", "air" };
 
         /// <summary>
-        /// The file's settings. A file that cannot be used is NULL plus a <paramref name="problem"/> that says why,
-        /// never an exception and never a half-read file: one wrong value switches the whole feature off, because a
-        /// rule that silently ignored the line someone just wrote would be the worse failure.
-        /// <paramref name="notes"/> gets what was read but looks like a mistake (an unknown key).
+        /// The file's settings. A file that cannot be used is NULL plus a <paramref name="problem"/> that names the
+        /// setting, never an exception and never a half-read file. One wrong value OR one name that is no setting
+        /// switches the whole feature off: a setting in another spelling or letter case ("Sea", "revealdBy") that
+        /// was read past would leave its default in force, and the simulation would run by a rule nobody wrote.
+        /// A "comment" is allowed in every object. A setting written twice counts as its last (the JSON reader's
+        /// rule); numbers are read to three decimals.
         /// </summary>
-        internal static Config Parse(string json, out string problem, List<string> notes = null)
+        internal static Config Parse(string json, out string problem)
         {
             problem = "";
             JObject root;
             try { root = JObject.Parse(json ?? ""); }
-            catch (Exception ex) { problem = "not valid JSON: " + ex.Message; return null; }
+            catch (Exception ex) { problem = "not a JSON object: " + ex.Message; return null; }
             var cfg = new Config();
             foreach (var p in root.Properties())
             {
@@ -99,12 +115,13 @@ namespace HumankindAssetFramework
                                 foreach (var u in units.Properties())
                                 {
                                     string name = u.Name.Trim();
-                                    if (name.Length == 0) continue;
+                                    if (name == "comment") continue;
+                                    if (name.Length == 0) { problem = "revealedBy.units has a line with no unit name"; return null; }
                                     if (!TryKind(u.Value, out Kind k)) { problem = $"revealedBy.units.{name}: {Shown(u.Value)} is not \"regular\", \"naval\" or \"both\""; return null; }
                                     cfg.UnitRevealedBy[name] = k;
                                 }
                             }
-                            else if (q.Name != "comment") notes?.Add($"revealedBy.{q.Name} is not a setting (known: land, sea, air, units)");
+                            else if (q.Name != "comment") { problem = $"revealedBy.{q.Name} is not a setting (the settings are land, sea, air and units, in lower case)"; return null; }
                         }
                         break;
                     case "navalDetection":
@@ -118,7 +135,7 @@ namespace HumankindAssetFramework
                                 {
                                     if (s.Name == "comment") continue;
                                     int c = Array.IndexOf(ClassKeys, s.Name);
-                                    if (c < 0 && s.Name != "districts") { notes?.Add($"navalDetection.shareOfRegular.{s.Name} is not a setting (known: land, sea, air, districts)"); continue; }
+                                    if (c < 0 && s.Name != "districts") { problem = $"navalDetection.shareOfRegular.{s.Name} is not a setting (the settings are land, sea, air and districts, in lower case)"; return null; }
                                     if (!TryThousandths(s.Value, MaxShare, out int v)) { problem = $"navalDetection.shareOfRegular.{s.Name}: {Shown(s.Value)} is not a number from 0 to {MaxShare / One}"; return null; }
                                     if (c >= 0) cfg.Share[c] = v; else cfg.DistrictShare = v;
                                 }
@@ -130,24 +147,25 @@ namespace HumankindAssetFramework
                                 foreach (var u in fixedValues.Properties())
                                 {
                                     string name = u.Name.Trim();
-                                    if (name.Length == 0) continue;
+                                    if (name == "comment") continue;
+                                    if (name.Length == 0) { problem = $"navalDetection.{q.Name} has a line with no name"; return null; }
                                     if (!TryThousandths(u.Value, MaxFixed, out int v)) { problem = $"navalDetection.{q.Name}.{name}: {Shown(u.Value)} is not a number from 0 to {MaxFixed / One}"; return null; }
                                     into[name] = v;
                                 }
                             }
-                            else if (q.Name != "comment") notes?.Add($"navalDetection.{q.Name} is not a setting (known: shareOfRegular, units, districts)");
+                            else if (q.Name != "comment") { problem = $"navalDetection.{q.Name} is not a setting (the settings are shareOfRegular, units and districts)"; return null; }
                         }
                         break;
                     default:
-                        notes?.Add($"\"{p.Name}\" is not a setting (known: revealedBy, navalDetection)");
-                        break;
+                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy and navalDetection)";
+                        return null;
                 }
             }
             return cfg;
         }
 
         internal const int MaxShare = 100 * One;       // a share of 100 = a hundred times the regular value
-        internal const int MaxFixed = 10000 * One;     // far above any stealth pool in the game; keeps every sum inside an int
+        internal const int MaxFixed = 10000 * One;     // far above any stealth pool in the game; three of them still add up inside an int
 
         static string Shown(JToken t) => t == null ? "nothing" : t.Type == JTokenType.String ? "\"" + (string)t + "\"" : t.ToString(Newtonsoft.Json.Formatting.None);
 
@@ -243,19 +261,6 @@ namespace HumankindAssetFramework
                 i += 2;
             }
             return sb.ToString();
-        }
-
-        /// <summary>
-        /// The highest hostile naval detection against one empire in one territory, from the per-empire values.
-        /// <paramref name="canDetect"/>(i) is the game's own test for "empire i's detection counts against the
-        /// observer" (not the observer itself, no protecting agreement).
-        /// </summary>
-        internal static int BestAgainst(int empires, Func<int, bool> canDetect, Func<int, int> navalOf)
-        {
-            int best = 0;
-            for (int i = 0; i < empires; i++)
-                if (canDetect(i)) best = Math.Max(best, navalOf(i));
-            return best;
         }
     }
 }

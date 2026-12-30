@@ -12,9 +12,9 @@ namespace HumankindAssetFramework.Tests
     {
         const string Full = @"{
             ""version"": 1,
-            ""revealedBy"": { ""land"": ""regular"", ""sea"": ""naval"", ""air"": ""both"",
-                              ""units"": { ""NavalUnit_StealthCorvette"": ""regular"", "" LandUnit_Frogmen "": ""Naval"" } },
-            ""navalDetection"": { ""shareOfRegular"": { ""land"": 0, ""sea"": 1, ""air"": 0.5, ""districts"": 0.25 },
+            ""revealedBy"": { ""land"": ""both"", ""sea"": ""regular"", ""air"": ""naval"",
+                              ""units"": { ""NavalUnit_Submarine"": ""naval"", "" LandUnit_Frogmen "": "" Naval "" } },
+            ""navalDetection"": { ""shareOfRegular"": { ""land"": 0.75, ""sea"": 2, ""air"": 0.5, ""districts"": 0.25 },
                                   ""units"": { ""NavalUnit_Destroyer"": 5, ""AirUnit_Patrol"": 2.5 },
                                   ""districts"": { ""Extension_SonarBuoy"": 3 } } }";
 
@@ -45,10 +45,12 @@ namespace HumankindAssetFramework.Tests
         public void EveryLevelOfTheFileIsRead()
         {
             var cfg = Read(Full);
-            Assert.Equal(new[] { R.Kind.Regular, R.Kind.Naval, R.Kind.Both }, cfg.RevealedBy);
-            Assert.Equal(R.Kind.Regular, cfg.UnitRevealedBy["NavalUnit_StealthCorvette"]);
-            Assert.Equal(R.Kind.Naval, cfg.UnitRevealedBy["LandUnit_Frogmen"]);   // the name is trimmed, the word is case-blind
-            Assert.Equal(new[] { 0, 1000, 500 }, cfg.Share);
+            // every value here differs from its default: a parser that skipped a line would be seen
+            Assert.Equal(new[] { R.Kind.Both, R.Kind.Regular, R.Kind.Naval }, cfg.RevealedBy);
+            Assert.Equal(2, cfg.UnitRevealedBy.Count);
+            Assert.Equal(R.Kind.Naval, cfg.UnitRevealedBy["NavalUnit_Submarine"]);
+            Assert.Equal(R.Kind.Naval, cfg.UnitRevealedBy["LandUnit_Frogmen"]);   // the name is trimmed, the word is trimmed and case-blind
+            Assert.Equal(new[] { 750, 2000, 500 }, cfg.Share);
             Assert.Equal(250, cfg.DistrictShare);
             Assert.Equal(5000, cfg.UnitFixed["NavalUnit_Destroyer"]);
             Assert.Equal(2500, cfg.UnitFixed["AirUnit_Patrol"]);
@@ -64,10 +66,34 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(1100, cfg.UnitFixed["A"]);
             Assert.Equal(1, cfg.UnitFixed["B"]);
             Assert.Equal(0, cfg.UnitFixed["C"]);
+            // three decimals, a half rounded away from zero (truncation or round-to-even would give 0 and 2 here)
+            var half = Read(@"{ ""navalDetection"": { ""units"": { ""A"": 0.0005, ""B"": 0.0025, ""C"": 2.9999 } } }");
+            Assert.Equal(1, half.UnitFixed["A"]);
+            Assert.Equal(3, half.UnitFixed["B"]);
+            Assert.Equal(3000, half.UnitFixed["C"]);
+            // the limits themselves are accepted: a share of 100, a value of 10000
+            var top = Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 100, ""districts"": 100.0 }, ""units"": { ""A"": 10000 }, ""districts"": { ""B"": 1e4 } } }");
+            Assert.Equal(100000, top.Share[(int)R.UnitClass.Sea]);
+            Assert.Equal(100000, top.DistrictShare);
+            Assert.Equal(10000000, top.UnitFixed["A"]);
+            Assert.Equal(10000000, top.DistrictFixed["B"]);
         }
 
         [Theory]
-        [InlineData("not json", "not valid JSON")]
+        [InlineData("not json", "not a JSON object")]
+        [InlineData("", "not a JSON object")]            // an empty file is an error; an empty OBJECT is the defaults
+        [InlineData("   ", "not a JSON object")]
+        [InlineData(null, "not a JSON object")]
+        [InlineData("[]", "not a JSON object")]
+        [InlineData(@"{ ""revealedBy"": { ""sea"": null } }", "revealedBy.sea: null is not")]
+        [InlineData(@"{ ""revealedBy"": { ""units"": { "" "": ""naval"" } } }", "revealedBy.units has a line with no unit name")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": 1 } }", "navalDetection.shareOfRegular is not an object")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": true } } }", "navalDetection.shareOfRegular.sea: true is not")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 1e30 } } }", "navalDetection.shareOfRegular.sea:")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 100.001 } } }", "navalDetection.shareOfRegular.sea: 100.001 is not")]
+        [InlineData(@"{ ""navalDetection"": { ""units"": [] } }", "navalDetection.units is not an object")]
+        [InlineData(@"{ ""navalDetection"": { ""units"": { """": 3 } } }", "navalDetection.units has a line with no name")]
+        [InlineData(@"{ ""navalDetection"": { ""units"": { ""Destroyer"": ""5"" } } }", "navalDetection.units.Destroyer: \"5\" is not a number")]
         [InlineData(@"{ ""revealedBy"": 3 }", "\"revealedBy\" is not an object")]
         [InlineData(@"{ ""revealedBy"": { ""sea"": ""sonar"" } }", "revealedBy.sea: \"sonar\" is not")]
         [InlineData(@"{ ""revealedBy"": { ""sea"": 1 } }", "revealedBy.sea: 1 is not")]
@@ -88,20 +114,56 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains(says, problem);
         }
 
-        [Fact]
-        public void AnUnknownKeyIsReadPastAndNamed()
+        // A name that is no setting is never read past: its default would stay in force and the game would run by a
+        // rule nobody wrote ("Sea": "regular" would leave ships found by the naval value).
+        [Theory]
+        [InlineData(@"{ ""revealdBy"": {} }", "\"revealdBy\" is not a setting")]
+        [InlineData(@"{ ""RevealedBy"": { ""sea"": ""regular"" } }", "\"RevealedBy\" is not a setting")]
+        [InlineData(@"{ ""revealedBy"": { ""Sea"": ""regular"" } }", "revealedBy.Sea is not a setting")]
+        [InlineData(@"{ ""revealedBy"": { ""see"": ""regular"" } }", "revealedBy.see is not a setting")]
+        [InlineData(@"{ ""revealedBy"": { ""Units"": {} } }", "revealedBy.Units is not a setting")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""ships"": 1 } } }", "navalDetection.shareOfRegular.ships is not a setting")]
+        [InlineData(@"{ ""navalDetection"": { ""unit"": {} } }", "navalDetection.unit is not a setting")]
+        [InlineData(@"{ ""navalDetection"": { ""ShareOfRegular"": {} } }", "navalDetection.ShareOfRegular is not a setting")]
+        public void ANameThatIsNoSettingSwitchesTheWholeFileOffAndIsNamed(string json, string says)
         {
-            var notes = new List<string>();
-            var cfg = R.Parse(@"{ ""revealdBy"": {}, ""comment"": ""mine"", ""revealedBy"": { ""see"": ""naval"", ""comment"": 1 },
-                                 ""navalDetection"": { ""shareOfRegular"": { ""ships"": 1, ""comment"": 1 }, ""unit"": {}, ""comment"": 1 } }", out string problem, notes);
-            Assert.NotNull(cfg);
-            Assert.Equal("", problem);
-            Assert.Equal(4, notes.Count);
-            Assert.Contains(notes, n => n.StartsWith("\"revealdBy\" is not a setting"));
-            Assert.Contains(notes, n => n.StartsWith("revealedBy.see is not a setting"));
-            Assert.Contains(notes, n => n.StartsWith("navalDetection.shareOfRegular.ships is not a setting"));
-            Assert.Contains(notes, n => n.StartsWith("navalDetection.unit is not a setting"));
-            Assert.Equal(R.Kind.Naval, cfg.RevealedBy[(int)R.UnitClass.Sea]);   // the misspelt line changed nothing
+            var cfg = R.Parse(json, out string problem);
+            Assert.Null(cfg);
+            Assert.Contains(says, problem);
+        }
+
+        [Fact]
+        public void ACommentIsAllowedInEveryObjectAndAVersionIsReadPast()
+        {
+            var cfg = Read(@"{ ""version"": 7, ""comment"": ""mine"",
+                ""revealedBy"": { ""comment"": 1, ""land"": ""naval"", ""units"": { ""comment"": ""my subs"", ""Sub"": ""both"" } },
+                ""navalDetection"": { ""comment"": null, ""shareOfRegular"": { ""comment"": [], ""sea"": 0.5 },
+                                      ""units"": { ""comment"": ""x"", ""Destroyer"": 4 }, ""districts"": { ""comment"": ""y"" } } }");
+            Assert.Equal(R.Kind.Naval, cfg.RevealedBy[(int)R.UnitClass.Land]);
+            Assert.Equal(R.Kind.Both, Assert.Single(cfg.UnitRevealedBy).Value);   // "comment" is not a unit
+            Assert.Equal(500, cfg.Share[(int)R.UnitClass.Sea]);
+            Assert.Equal(4000, Assert.Single(cfg.UnitFixed).Value);
+            Assert.Empty(cfg.DistrictFixed);
+        }
+
+        [Fact]
+        public void ASettingWrittenTwiceCountsAsItsLast()
+        {
+            // the JSON reader's rule, said in the guide: a second block REPLACES the first, it is not merged into it
+            var cfg = Read(@"{ ""revealedBy"": { ""sea"": ""regular"", ""units"": { ""Sub"": ""naval"" } }, ""revealedBy"": { ""air"": ""naval"" } }");
+            Assert.Equal(new[] { R.Kind.Regular, R.Kind.Naval, R.Kind.Naval }, cfg.RevealedBy);
+            Assert.Empty(cfg.UnitRevealedBy);
+        }
+
+        [Fact]
+        public void AFileInWhichNothingGivesNavalDetectionIsNoticed()
+        {
+            Assert.True(Read("{}").AnyNavalGiver);                                                              // ships give it by default
+            Assert.False(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 } } }").AnyNavalGiver);
+            Assert.True(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0, ""districts"": 0.1 } } }").AnyNavalGiver);
+            Assert.True(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""units"": { ""Destroyer"": 3 } } }").AnyNavalGiver);
+            Assert.True(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""districts"": { ""Buoy"": 2 } } }").AnyNavalGiver);
+            Assert.False(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""units"": { ""Destroyer"": 0 } } }").AnyNavalGiver);
         }
 
         [Fact]
@@ -119,17 +181,18 @@ namespace HumankindAssetFramework.Tests
             string root = AppDomain.CurrentDomain.BaseDirectory;
             while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "HumankindAssetFramework.csproj"))) root = System.IO.Path.GetDirectoryName(root);
             Assert.True(root != null, "the repository root was not found above the test binaries");
-            var notes = new List<string>();
-            var cfg = R.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(root, "docs", "haf_naval_stealth.example.json")), out string problem, notes);
-            Assert.True(cfg != null, problem);
-            Assert.Empty(notes);
+            var cfg = R.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(root, "docs", "haf_naval_stealth.example.json")), out string problem);
+            Assert.True(cfg != null, problem);   // a name in it that is no setting would switch the file off
             // the starting point the guide promises: ships found by the naval value, ships give their regular value, the buoy its 2
             Assert.Equal(new[] { R.Kind.Regular, R.Kind.Naval, R.Kind.Regular }, cfg.RevealedBy);
             Assert.Equal(new[] { 0, 1000, 0 }, cfg.Share);
             Assert.Equal(0, cfg.DistrictShare);
             Assert.Empty(cfg.UnitRevealedBy);
             Assert.Empty(cfg.UnitFixed);
-            Assert.Equal(2000, Assert.Single(cfg.DistrictFixed).Value);
+            var buoy = Assert.Single(cfg.DistrictFixed);
+            Assert.Equal("Extension_Base_SonarBuoy", buoy.Key);
+            Assert.Equal(2000, buoy.Value);
+            Assert.True(cfg.AnyNavalTarget && cfg.AnyNavalGiver);
         }
 
         // ---- who is worn down by what ----
@@ -149,14 +212,15 @@ namespace HumankindAssetFramework.Tests
         public void AUnitsOwnLineBeatsItsClass()
         {
             var cfg = Read(Full);
+            // the file: land both, sea regular, air naval; a submarine and the frogmen naval by their own lines
+            Assert.Equal(R.Kind.Regular, R.RevealedBy(cfg, "NavalUnit_Frigate", R.UnitClass.Sea));
             Assert.Equal(R.Kind.Naval, R.RevealedBy(cfg, "NavalUnit_Submarine", R.UnitClass.Sea));
-            Assert.Equal(R.Kind.Regular, R.RevealedBy(cfg, "NavalUnit_StealthCorvette", R.UnitClass.Sea));
             Assert.Equal(R.Kind.Naval, R.RevealedBy(cfg, "LandUnit_Frogmen", R.UnitClass.Land));
-            Assert.Equal(R.Kind.Regular, R.RevealedBy(cfg, "LandUnit_Spies", R.UnitClass.Land));
-            Assert.Equal(R.Kind.Both, R.RevealedBy(cfg, "AirUnit_StealthBomber", R.UnitClass.Air));
-            Assert.Equal(R.Kind.Regular, R.RevealedBy(cfg, null, R.UnitClass.Land));
+            Assert.Equal(R.Kind.Both, R.RevealedBy(cfg, "LandUnit_Spies", R.UnitClass.Land));
+            Assert.Equal(R.Kind.Naval, R.RevealedBy(cfg, "AirUnit_StealthBomber", R.UnitClass.Air));
+            Assert.Equal(R.Kind.Both, R.RevealedBy(cfg, null, R.UnitClass.Land));
             // a name is matched exactly: another case is another unit
-            Assert.Equal(R.Kind.Naval, R.RevealedBy(cfg, "navalunit_stealthcorvette", R.UnitClass.Sea));
+            Assert.Equal(R.Kind.Regular, R.RevealedBy(cfg, "navalunit_submarine", R.UnitClass.Sea));
         }
 
         [Fact]
@@ -169,6 +233,8 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(R.Kind.Both, R.Merge(R.Kind.Regular, R.Kind.Naval));
             Assert.Equal(R.Kind.Both, R.Merge(R.Kind.Both, R.Kind.Regular));
             Assert.Equal(R.Kind.Both, R.Merge(R.Kind.Both, R.Kind.Both));
+            Assert.Equal(R.Kind.Both, R.Merge(R.Kind.Naval, R.Kind.Both));
+            Assert.Equal(R.Kind.Both, R.Merge(null, R.Kind.Both));
         }
 
         // kinds: 0 regular, 1 naval, 2 both
@@ -188,9 +254,12 @@ namespace HumankindAssetFramework.Tests
         public void AUnitGivesItsOwnFixedValueElseItsClasssShareOfItsRegularDetection()
         {
             var cfg = Read(Full);
-            Assert.Equal(3000, R.UnitGives(cfg, "NavalUnit_Frigate", R.UnitClass.Sea, 3000));       // sea: the whole of it
-            Assert.Equal(0, R.UnitGives(cfg, "LandUnit_Scout", R.UnitClass.Land, 3000));            // land: none
+            Assert.Equal(6000, R.UnitGives(cfg, "NavalUnit_Frigate", R.UnitClass.Sea, 3000));       // sea: twice its regular value
+            Assert.Equal(2250, R.UnitGives(cfg, "LandUnit_Scout", R.UnitClass.Land, 3000));         // land: three quarters
             Assert.Equal(1500, R.UnitGives(cfg, "AirUnit_Fighter", R.UnitClass.Air, 3000));         // air: half
+            Assert.Equal(0, R.UnitGives(Read("{}"), "LandUnit_Scout", R.UnitClass.Land, 3000));     // by default only ships give
+            Assert.Equal(3000, R.UnitGives(Read("{}"), "NavalUnit_Frigate", R.UnitClass.Sea, 3000));
+            Assert.Equal(2000, R.UnitGives(cfg, null, R.UnitClass.Sea, 1000));                      // a unit with no name is its class
             Assert.Equal(5000, R.UnitGives(cfg, "NavalUnit_Destroyer", R.UnitClass.Sea, 3000));     // its own value replaces the share
             Assert.Equal(5000, R.UnitGives(cfg, "NavalUnit_Destroyer", R.UnitClass.Sea, 0));        // ... also when it has no regular detection
             Assert.Equal(2500, R.UnitGives(cfg, "AirUnit_Patrol", R.UnitClass.Air, 9000));
@@ -204,6 +273,9 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(500, R.DistrictGives(cfg, "Extension_Airfield", 2000));
             Assert.Equal(3000, R.DistrictGives(cfg, "Extension_SonarBuoy", 2000));
             Assert.Equal(0, R.DistrictGives(Read("{}"), "Extension_SonarBuoy", 2000));   // by default a district gives none
+            Assert.Equal(500, R.DistrictGives(cfg, null, 2000));
+            Assert.Equal(0, R.DistrictGives(cfg, "Extension_Airfield", -2000));          // a negative regular value gives nothing
+            Assert.Equal(0, R.Territory(-3000, 0, 1000, 1000));                          // ... and a territory's value is never below 0
         }
 
         [Fact]
@@ -217,16 +289,6 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(3999, R.Times(3333, 1200));                 // 3999.6 truncates: (long)3333 * 1200 / 1000
             Assert.Equal(int.MaxValue / 1000 * 1000, R.Times(int.MaxValue / 1000 * 1000, 1000));
             Assert.Equal(0, R.Territory(0, 0, 0, 5000));
-        }
-
-        [Fact]
-        public void TheBestHostileValueSkipsWhoMayNotDetect()
-        {
-            int[] naval = { 9000, 2000, 5000, 0 };
-            Assert.Equal(5000, R.BestAgainst(4, i => i != 0, i => naval[i]));             // the observer itself is 0
-            Assert.Equal(2000, R.BestAgainst(4, i => i == 1 || i == 3, i => naval[i]));   // 2 is a protecting partner
-            Assert.Equal(0, R.BestAgainst(4, i => false, i => naval[i]));
-            Assert.Equal(0, R.BestAgainst(0, i => true, i => naval[i]));
         }
 
         // ---- what the Intelligence screen shows ----
@@ -252,6 +314,8 @@ namespace HumankindAssetFramework.Tests
             // an empty format switches the display off; a null game text is an empty one
             Assert.Equal("4", R.PinText("", "4", 2000));
             Assert.Equal("4", R.PinText(null, "4", 2000));
+            Assert.Equal("4", R.PinText("   ", "4", 2000));
+            Assert.Equal("4 / 2", R.PinText("  {0} / {1}  ", "4", 2000));   // the format is trimmed
             Assert.Equal(" / 2", R.PinText("{0} / {1}", null, 2000));
         }
 

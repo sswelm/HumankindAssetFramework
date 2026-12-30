@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # The naval stealth hooks (Patches/NavalStealthPatch.cs) against the installed game's own code, without launching the
 # game. The game's property engine is started for real, a small world is put in it through the game's own allocator
-# (three empires, three territories, a destroyer, a scout, a sonar buoy, a patrol plane, a submarine, a spy), and the
-# game's own stealth methods are called: first unhooked, as the control (the submarine and the spy lose the same
-# detection a turn), then with the hooks applied as the plugin applies them and haf_naval_stealth.json in place - the
-# submarine loses the naval value, the spy the regular one, a unit's own line beats its class, a mixed army gets the
-# higher, another empire may lead the naval value, a protecting agreement and an inactive district count as the game
-# counts them. A second run, in a process of its own, applies the hooks WITHOUT a file: every rewritten method must
-# give the unhooked numbers.
+# (three empires, three territories, two tiles; destroyers, scouts, sonar buoys, a patrol plane; hidden submarines,
+# spies and squadrons), and the game's own stealth methods are called: first unhooked, as the control (a submarine
+# and a spy lose the same detection a turn), then with the hooks applied as the plugin applies them and
+# haf_naval_stealth.json in place - the submarine loses the naval value, the spy the regular one, a submarine where
+# only a scout watches regains stealth, a unit's own line beats its class, a mixed army gets the higher, another
+# empire may lead the naval value, a protecting agreement and an inactive district count as the game counts them,
+# and a failure reported after going live switches the whole feature off. A second run, in a process of its own,
+# applies the hooks WITHOUT a file: the six rewritten methods the drill runs must give the unhooked numbers.
 # What is not the game's code: the drill's descriptors (a unit's detection and stealth pool, a copy of the game's
 # formula for a territory's detection: the game's data bundles are not loaded), the unit and district definitions,
-# the one-tile world, and three stubs (an entity registering with the sandbox, the refresh callback, the invisible
+# the two-tile world, and three stubs (an entity registering with the sandbox, the refresh callback, the invisible
 # status). What it cannot show: the two warning passes and the infiltration experience are rewritten and compiled
 # but not run; the Intelligence screen's hooks are applied to the real widgets' methods but no widget is drawn.
 #
@@ -24,7 +25,7 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=28      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=36      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=9
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"

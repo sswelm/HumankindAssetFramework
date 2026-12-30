@@ -26,7 +26,10 @@
 // All-or-none: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
 // expected reads switches the whole feature off with one warning. A game that renames a member never gets half a rule.
 //
-// Not covered, said: the AI still plans its ships' retreats by the regular value; the hint under the cursor when a
+// Not covered, said: the stealth-activity warning to a territory's owner is decided for ONE foreign hidden army (the
+// game picks the one with the least stealth before it looks at detection), so with a submarine and a spy both there
+// and only a scout watching, the owner gets no warning although the spy is being found; the AI still plans its
+// ships' retreats by the regular value; the hint under the cursor when a
 // hidden army is given a move ("will be discovered in N turns") and the breakdown lines inside the stealth tooltip
 // still quote the regular value (the totals beside them are right); a battle's own tile detection (DetectionRange)
 // is another mechanic and is untouched.
@@ -61,7 +64,13 @@ namespace HumankindAssetFramework
         static volatile R.Config config;      // read once per process, replaced whole, never mutated
         static volatile Bind bind;            // resolved on the main thread before anything is patched; read-only afterwards
         static volatile bool wanted;          // the file asks for the feature; Live follows once every method is rewritten
-        static int rewritten, targets, reads;
+        static volatile bool failed;          // a rewrite failed, now or on a later re-patch: the feature is off for this launch
+        static bool hookedSaid;
+        // Harmony runs a transpiler again whenever ANYTHING patches its method again (HAF's own table hook does, on
+        // the turn pass), so runs cannot be counted: the methods themselves are remembered.
+        [Locked("the transpiler runs wherever a later patch is applied from")]
+        [ProcessLived("the target methods whose rewrite has run without a failure")]
+        static readonly HashSet<MethodBase> rewrittenMethods = new HashSet<MethodBase>();
 
         sealed class Facts { public string Name = ""; public R.UnitClass Class; public R.Kind RevealedBy; }
         sealed class ByReference : IEqualityComparer<object>
@@ -96,9 +105,11 @@ namespace HumankindAssetFramework
             public readonly MethodBase[] Targets;
             public readonly Func<object, int> Regular, Factor, UnitDetection, DistrictDetection, EmpireIndex;
             public readonly Func<object, object> Units, EmpireReference, EmpireEntity, UnitDefinition, UnitSpawnType, UnitName,
-                                                 Armies, Squadrons, Districts, TerritoryReference, TerritoryEntity, PerEmpire,
+                                                 Armies, Squadrons, Districts, TerritoryReference, TerritoryEntity,
                                                  DistrictDefinition, DistrictStatus, DistrictName, Relations, Abilities;
-            public readonly List UnitList, ArmyList, DistrictList, PerEmpireList;
+            public readonly List UnitList, ArmyList, DistrictList;
+            public readonly Func<object, int> TerritoryIndex;
+            public readonly MethodInfo Dirtyfy;
             public readonly Func<object, int, object> Embassy;
             public readonly ulong Protect;
             public readonly FieldInfo Ancillary, AllTerritories, MajorEmpires;
@@ -147,7 +158,7 @@ namespace HumankindAssetFramework
                 Districts = ReadValue(met, "DistrictsOnTerritory");
                 TerritoryReference = ReadValue(met, "Territory");
                 TerritoryEntity = ReadValue(Need(GameBinding.SimTerritoryReference, "Reference<Territory>"), "Entity");
-                PerEmpire = ReadValue(territory, "MajorEmpireTerritoryPerEmpireIndex");
+                TerritoryIndex = ReadNumber(territory, "Index");
                 Units = ReadValue(UnitCollection, "Units");
                 EmpireReference = ReadValue(UnitCollection, "Empire");
                 EmpireEntity = ReadValue(Need(GameBinding.SimEmpireReference, "Reference<Empire>"), "Entity");
@@ -169,13 +180,13 @@ namespace HumankindAssetFramework
                 UnitList = new List(Need(GameBinding.SimUnitList, "ReferenceCollection<Unit>"));
                 ArmyList = new List(Need(GameBinding.SimArmyList, "ReferenceCollection<Army>"));
                 DistrictList = new List(Need(GameBinding.SimDistrictList, "ReferenceCollection<District>"));
-                PerEmpireList = new List(Need(GameBinding.SimEmpireTerritoryList, "ReferenceCollection<MajorEmpireTerritory>"));
                 if (NavalField(met, "SquadronsOnTerritory").FieldType != GameBinding.SimUnitList)
                     throw new InvalidOperationException("MajorEmpireTerritory.SquadronsOnTerritory no longer lists units");
 
                 Ancillary = NavalField(sandbox, "StealthAncillary");
                 MajorEmpires = NavalField(sandbox, "MajorEmpires");
                 AllTerritories = NavalField(ancillary, "majorEmpireTerritories");
+                Dirtyfy = NavalMethod(ancillary, "Dirtyfy");
                 GetDatabase = GameBinding.Databases == null ? null : AccessTools.Method(GameBinding.Databases, "GetDatabase", new[] { typeof(Type) });
 
                 Type army = Need(GameBinding.SimArmy, "Army"), squadron = Need(GameBinding.SimSquadron, "Squadron");
@@ -258,23 +269,29 @@ namespace HumankindAssetFramework
                 Plugin.Log.LogWarning($"[NavalStealth] NOT hooked, naval stealth detection is off and the game's own stealth rule runs: {ex.Message}");
                 return false;
             }
-            targets = b.Targets.Length;
             bind = b;
             LoadConfig();
             return true;
         }
 
+        // Every outcome says one line, BEFORE the "hooked" line: the log then always answers "was my file read?".
         static void LoadConfig()
         {
             try
             {
-                if (Plugin.NavalStealthOn != null && !Plugin.NavalStealthOn.Value) return;
+                if (Plugin.NavalStealthOn != null && !Plugin.NavalStealthOn.Value)
+                {
+                    Plugin.Log.LogInfo($"[NavalStealth] [Stealth] NavalStealthDetection is false: {R.FileName} is not read and the game's own stealth rule runs.");
+                    return;
+                }
                 var path = Path.Combine(Paths.ConfigPath, R.FileName);
-                if (!File.Exists(path)) return;
-                var notes = new List<string>();
-                var cfg = R.Parse(File.ReadAllText(path), out string problem, notes);
-                if (cfg == null) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} is not used: {problem}"); return; }
-                foreach (var n in notes) Plugin.Log.LogWarning($"[NavalStealth] {R.FileName}: {n}");
+                if (!File.Exists(path))
+                {
+                    Plugin.Log.LogInfo($"[NavalStealth] no {R.FileName} in BepInEx/config: the game's own stealth rule runs.");
+                    return;
+                }
+                var cfg = R.Parse(File.ReadAllText(path), out string problem);
+                if (cfg == null) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} is not used and the game's own stealth rule runs: {problem}"); return; }
                 if (!cfg.AnyNavalTarget)
                 {
                     Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: every unit is revealed by the regular detection, so the game's own rule runs.");
@@ -285,6 +302,8 @@ namespace HumankindAssetFramework
                 Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: revealed by - land {Word(cfg.RevealedBy[0])}, sea {Word(cfg.RevealedBy[1])}, air {Word(cfg.RevealedBy[2])}" +
                                    $", {cfg.UnitRevealedBy.Count} unit line(s); naval detection given - {cfg.UnitFixed.Count} unit and {cfg.DistrictFixed.Count} district value(s), " +
                                    $"the rest a share of the regular detection. Changes the simulation: in multiplayer every player needs the same file.");
+                if (!cfg.AnyNavalGiver)
+                    Plugin.Log.LogWarning($"[NavalStealth] {R.FileName}: nothing gives naval detection (every share is 0 and no unit or district has a value), so a unit found by the naval value alone is never found.");
             }
             catch (Exception ex) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} could not be read: " + ex); }
         }
@@ -371,6 +390,46 @@ namespace HumankindAssetFramework
         /// </summary>
         internal static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
         {
+            try { return RewriteOne(instructions, original, generator); }
+            catch (Exception ex)
+            {
+                // also on a LATER re-patch by anyone (another plugin's transpiler in front of ours): one method that
+                // is not rewritten means the others must not act either. Every read branches on IsLive, so off is whole.
+                SwitchOff($"{original?.Name} could not be rewritten: {ex.Message}");
+                throw;
+            }
+        }
+
+        static void SwitchOff(string why)
+        {
+            failed = true;
+            Live = false;
+            if (Plugin.Once("navalstealth:off"))
+                Plugin.Log.LogWarning("[NavalStealth] switched OFF for this launch, the game's own stealth rule runs: " + why);
+        }
+
+        /// <summary>
+        /// Harmony's cleanup of the rule's hook class: after each method and once at the end, with the exception if
+        /// patching failed. Only here does the feature go live: every target rewritten, nothing failed, and Harmony
+        /// itself through with the class (a rewrite that ran but could not be installed never counts).
+        /// </summary>
+        internal static void Settle(Exception problem)
+        {
+            if (problem != null) { SwitchOff("patching failed: " + problem.Message); return; }
+            var b = bind;
+            if (b == null || failed) return;
+            lock (rewrittenMethods)
+                foreach (var m in b.Targets) if (!rewrittenMethods.Contains(m)) return;
+            if (!hookedSaid)
+            {
+                hookedSaid = true;
+                Plugin.Log.LogInfo($"[NavalStealth] hooked {b.Subjects.Sum(x => x.Length)} detection reads in {b.Targets.Length} methods of the stealth rule (inert without {R.FileName})");
+            }
+            if (wanted) Live = true;
+        }
+
+        static IEnumerable<CodeInstruction> RewriteOne(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
+        {
             var b = bind ?? throw new InvalidOperationException("naval stealth detection is not bound");
             int which = Array.IndexOf(b.Targets, original);
             if (which < 0) throw new InvalidOperationException(original.Name + " is not a naval stealth target");
@@ -397,12 +456,7 @@ namespace HumankindAssetFramework
                     new CodeInstruction(OpCodes.Br, done),
                 });
             }
-            System.Threading.Interlocked.Add(ref reads, sites.Count);
-            if (System.Threading.Interlocked.Increment(ref rewritten) == targets)
-            {
-                Plugin.Log.LogInfo($"[NavalStealth] hooked {reads} detection reads in {targets} methods of the stealth rule (inert without {R.FileName})");
-                if (wanted) Live = true;
-            }
+            lock (rewrittenMethods) rewrittenMethods.Add(original);
             return code;
         }
 
@@ -509,12 +563,21 @@ namespace HumankindAssetFramework
             return embassy != null && (Convert.ToUInt64(b.Abilities(embassy)) & b.Protect) == 0;
         }
 
+        /// <summary>
+        /// The best hostile naval value against the observer in one territory. The records are taken from the very
+        /// array the game's GetBestStealthDetection reads, [territory x empires + empire], and walked like it.
+        /// </summary>
         static int BestAgainst(Bind b, R.Config cfg, object observer, object territory)
         {
-            object perEmpire = b.PerEmpire(territory);
-            int empires = perEmpire == null ? 0 : b.PerEmpireList.Count(perEmpire);
-            int observerIndex = b.EmpireIndex(observer);
-            return R.BestAgainst(empires, i => CanDetect(b, observer, observerIndex, i), i => NavalOf(b, cfg, b.PerEmpireList.Item(perEmpire, i)));
+            object ancillary = b.Ancillary.GetValue(null);
+            var all = ancillary == null ? null : b.AllTerritories.GetValue(ancillary) as object[];
+            int empires = (b.MajorEmpires.GetValue(null) as object[])?.Length ?? 0;
+            int first = b.TerritoryIndex(territory) * empires;
+            if (all == null || empires == 0 || first < 0 || first + empires > all.Length) return 0;
+            int observerIndex = b.EmpireIndex(observer), best = 0;
+            for (int i = 0; i < empires; i++)
+                if (CanDetect(b, observer, observerIndex, i)) best = Math.Max(best, NavalOf(b, cfg, all[first + i]));
+            return best;
         }
 
         // ---- the table, simulation thread ----
@@ -536,7 +599,7 @@ namespace HumankindAssetFramework
                 var majors = b.MajorEmpires.GetValue(null) as object[];
                 var all = ancillary == null ? null : b.AllTerritories.GetValue(ancillary) as object[];
                 int e = majors?.Length ?? 0;
-                if (all == null || e == 0 || all.Length % e != 0) return;
+                if (all == null || e == 0 || all.Length % e != 0) { table = null; return; }
                 int t = all.Length / e;
                 var data = new int[2 + 2 * t * e];
                 data[0] = e; data[1] = t;
@@ -558,13 +621,25 @@ namespace HumankindAssetFramework
                         data[against + o] = best;
                     }
                 }
+                var before = table;
                 table = data;
+                // The screen redraws its pins only when the game's own stealth data moved, and that follows the
+                // REGULAR value: a destroyer joining a scout changes the naval value alone. Say it the game's way.
+                if (!Same(before, data)) b.Dirtyfy.Invoke(ancillary, null);
                 if (!censusDone) { censusDone = true; Census(b, cfg); }
             }
             catch (Exception ex)
             {
+                table = null;   // never the last session's numbers against this one's map
                 Plugin.LogOnceWarning("navalstealth:table:" + ex.GetType().Name, "[NavalStealth] the naval values for the Intelligence screen could not be computed (first occurrence): " + ex);
             }
+        }
+
+        static bool Same(int[] a, int[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
         }
 
         /// <summary>Names in the file that are no unit or district of this game: said once, they have no effect.</summary>
@@ -613,6 +688,8 @@ namespace HumankindAssetFramework
     {
         static bool Prepare() => NavalStealth.Prepare();
         static IEnumerable<MethodBase> TargetMethods() => NavalStealth.Targets;
+        // Harmony calls this after each method and once when it is through with the class; the exception is null on success
+        static void Cleanup(Exception exception) => NavalStealth.Settle(exception);
 
         static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
         {
@@ -637,8 +714,9 @@ namespace HumankindAssetFramework
             return false;
         }
         static IEnumerable<MethodBase> TargetMethods() => new[] { turn, sync };
-        // both run on the simulation thread; a turn start always publishes, the screen's own refresh at most twice a second
-        static void Postfix(MethodBase __originalMethod) => NavalStealth.Publish(force: ReferenceEquals(__originalMethod, turn));
+        // both run on the simulation thread; a turn start (the instance is the stealth rule itself, not the screen's
+        // snapshot) always publishes, the screen's own refresh at most twice a second
+        static void Postfix(object __instance) => NavalStealth.Publish(force: __instance != null && turn.DeclaringType.IsInstanceOfType(__instance));
     }
 
     // The Intelligence screen: three widgets show a territory's detection, and each gets the naval value behind the
@@ -768,12 +846,12 @@ namespace HumankindAssetFramework
         static IEnumerable<MethodBase> TargetMethods() => new[] { details, selected };
 
         // __0 is the tooltip's request, or the screen's data: a class instance either way
-        static void Postfix(MethodBase __originalMethod, object __instance, object __0)
+        static void Postfix(object __instance, object __0)
         {
             if (!NavalStealth.Live) return;
             try
             {
-                if (ReferenceEquals(__originalMethod, details)) NavalStealthScreen.AfterDetails(__instance, __0);
+                if (details.DeclaringType.IsInstanceOfType(__instance)) NavalStealthScreen.AfterDetails(__instance, __0);
                 else NavalStealthScreen.AfterSelected(__instance, __0);
             }
             catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval value failed - the game's own text stands (first occurrence): " + ex); }

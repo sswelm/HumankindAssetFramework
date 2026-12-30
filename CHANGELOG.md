@@ -20,9 +20,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   line `[Stealth] NavalStealthPinFormat`. Nothing is added to the game's data or to a save: the value is computed
   when it is asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
   detection here" for a hidden army; without the file the branch falls through to the game's own instructions, and
-  a game that changed one of the nine methods switches the whole feature off with one warning. It changes the
-  simulation: in multiplayer every player needs the same file. Not covered: the AI's planning for its hidden ships,
-  the move hint under the cursor, the breakdown lines of the stealth tooltip, and a bonus to naval detection alone.
+  a game that changed one of the nine methods switches the whole feature off with one warning, at start-up or
+  later. One mistake in the file (a wrong value, a name that is no setting) switches the whole file off and the log
+  names the setting. It changes the simulation: in multiplayer every player needs the same file and the same
+  switch. Not covered: the AI's planning for its hidden ships, the move hint under the cursor, the breakdown lines
+  of the stealth tooltip, the stealth-activity warning when a submarine and a spy share a territory, and a bonus to
+  naval detection alone.
   The push gate runs it on the game's own stealth code (`tools/naval_stealth_game_drill.sh`). See
   [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md).
 - **Vehicle Lab checks the 90° yaw before offering it** (2026-12-29, PR #424). The shortcut requires axis-aligned

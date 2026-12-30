@@ -587,9 +587,10 @@ push_step run_lane "tech card image game drill (the tech screen's card image hoo
 # methods compile on the game's runtime, and that the game's own turn pass then takes the naval value from a submarine
 # and the regular one from a spy. The game's property engine is started for real and its own stealth methods are
 # called on a small world built through its allocator; the control is the same code unhooked (both lose the same).
-# A second process applies the hooks with no file: every rewritten method must give the unhooked numbers. Thirteen
-# planted faults in the patch on 2026-12-30 each failed a named check (two only after the fixture was widened: the
-# naval giver was always its army's first unit, and no naval value stood under a detection factor). ON UNITY'S
+# A second process applies the hooks with no file: the six rewritten methods the drill runs must give the unhooked
+# numbers. Nineteen planted faults in the patch on 2026-12-30 each failed a named check (two only after the fixture
+# was widened: the naval giver was always its army's first unit, and no naval value stood under a detection
+# factor). Not run, only rewritten and compiled: the two warning passes and the infiltration experience. ON UNITY'S
 # 64-BIT MONO ONLY (the engine scans every simulation type and .NET Framework cannot load one of them), so it SKIPs
 # when either the game or the Unity editor is missing. After the card image drill on the same lane: both build the
 # plugin, and never at once.

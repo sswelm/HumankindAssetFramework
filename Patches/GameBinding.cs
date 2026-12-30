@@ -203,7 +203,6 @@ namespace HumankindAssetFramework
         internal static Type SimArmyList                => CachedDerived("SimArmyList",          () => FieldOrPropType(MajorEmpireTerritory, "ArmiesOnTerritory"));        // ReferenceCollection<Army>
         internal static Type SimDistrictList            => CachedDerived("SimDistrictList",      () => FieldOrPropType(MajorEmpireTerritory, "DistrictsOnTerritory"));     // ReferenceCollection<District>
         internal static Type SimTerritoryReference      => CachedDerived("SimTerritoryReference", () => FieldOrPropType(MajorEmpireTerritory, "Territory"));               // Reference<Territory>
-        internal static Type SimEmpireTerritoryList     => CachedDerived("SimEmpireTerritoryList", () => FieldOrPropType(SimTerritory, "MajorEmpireTerritoryPerEmpireIndex"));   // ReferenceCollection<MajorEmpireTerritory>
         internal static Type StealthCursorSnapshot      => Cached("Amplitude.Mercury.Interop.StealthCursorSnapshot");             // the Intelligence screen's data, copied from the simulation
         internal static Type StealthCursorData          => CachedDerived("StealthCursorData",    () => FieldOrPropType(StealthCursorSnapshot, "PresentationData"));
         internal static Type StealthPinCore             => Cached("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core");      // the round detection pin of one territory
@@ -663,7 +662,7 @@ namespace HumankindAssetFramework
             // naval stealth detection (NavalStealthPatch.cs): the methods it rewrites, every member its Bind resolves, and the three widgets it writes
             new Dep(StealthAncillary, nameof(StealthAncillary), "GetUnitCollectionStealthRegenFromSpecificTerritory", "GetNumberOfTurnBeforeStealthDepleted", "GetNumberOfTurnBeforeStealthReplenished",
                 "GetStealthRegenFailureFlag", "GetTurnBeforeExhaustingStealth", "NewTurnBegin_UpdateStealth", "NewTurnBegin_SendNotificationForStealthActivity",
-                "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon", "majorEmpireTerritories"),
+                "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon", "majorEmpireTerritories", "Dirtyfy"),
             new Dep(AgentAncillary, nameof(AgentAncillary), "GiveInfiltrationExperienceGainFor"),
             new Dep(MajorEmpireTerritory, nameof(MajorEmpireTerritory), "DetectionForTerritory", "DetectionFactorBonus", "ArmiesOnTerritory", "SquadronsOnTerritory", "DistrictsOnTerritory", "Territory"),
             new Dep(SimulationProperty, nameof(SimulationProperty), "Value", "FixedPointRawValue"),
@@ -673,7 +672,7 @@ namespace HumankindAssetFramework
             new Dep(SimSquadron, nameof(SimSquadron)),
             new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection"),
             new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection"),
-            new Dep(SimTerritory, nameof(SimTerritory), "MajorEmpireTerritoryPerEmpireIndex"),
+            new Dep(SimTerritory, nameof(SimTerritory), "Index"),
             new Dep(SimEmpire, nameof(SimEmpire), "Index"),
             new Dep(DiplomaticRelation, nameof(DiplomaticRelation), "GetEmpireEmbassy"),
             new Dep(DiplomaticAmbassy, nameof(DiplomaticAmbassy), "CurrentAbilities"),
@@ -683,7 +682,6 @@ namespace HumankindAssetFramework
             new Dep(SimUnitList, nameof(SimUnitList), "Count"),
             new Dep(SimArmyList, nameof(SimArmyList), "Count"),
             new Dep(SimDistrictList, nameof(SimDistrictList), "Count"),
-            new Dep(SimEmpireTerritoryList, nameof(SimEmpireTerritoryList), "Count"),
             new Dep(SimEmpireReference, nameof(SimEmpireReference), "Entity"),
             new Dep(SimTerritoryReference, nameof(SimTerritoryReference), "Entity"),
             new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize"),

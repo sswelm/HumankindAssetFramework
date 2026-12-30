@@ -147,7 +147,7 @@ static class NavalStealthGameDrill
     static object[] empires = new object[E], territories = new object[TERRITORIES], records = new object[TERRITORIES * E];
     static readonly Dictionary<string, object> definitions = new Dictionary<string, object>();
     static object[,] embassy = new object[E, E];   // [of, toward]
-    static object subArmy, spyArmy, corvetteArmy, mixedArmy, buoy;
+    static object subArmy, spyArmy, corvetteArmy, mixedArmy, buoy, farSub, farSpy, seaplanes, bombers;
     static readonly List<object> hiddenUnits = new List<object>();
 
     static object Definition(string type, string name)
@@ -164,14 +164,26 @@ static class NavalStealthGameDrill
         Tag(u, descriptor);
         return u;
     }
-    static object Army(int empire, params object[] units)
+    static object Army(int empire, params object[] units) => Collection("Army", "Armies", empire, 0, units);
+    static object Squadron(int empire, params object[] units) => Collection("Squadron", "Squadrons", empire, 0, units);
+    static object Collection(string type, string list, int empire, int tile, object[] units)
     {
-        object a = New("Army");
+        object a = New(type);
         foreach (var u in units) AddTo(a, "Units", u);
         Point(a, "Empire", empires[empire]);
-        Set(a, "WorldPosition", Activator.CreateInstance(Field(a.GetType(), "WorldPosition").FieldType));   // column 0, row 0: the fixture's one tile
-        AddTo(empires[empire], "Armies", a);
+        Set(a, "WorldPosition", Tile(Field(a.GetType(), "WorldPosition").FieldType, tile));
+        AddTo(empires[empire], list, a);
         return a;
+    }
+    // A world position on row 0: its tile index is its column (the game's width x row + column).
+    static object Tile(Type worldPosition, int column)
+    {
+        object position = Activator.CreateInstance(worldPosition);
+        var fHex = Field(worldPosition, "hexagonPosition");
+        object hex = fHex.GetValue(position);
+        Field(hex.GetType(), "Column").SetValue(hex, Convert.ChangeType(column, Field(hex.GetType(), "Column").FieldType));
+        fHex.SetValue(position, hex);
+        return position;
     }
     static object Hidden(string definitionType, string definitionName, string descriptor)
     {
@@ -240,24 +252,28 @@ static class NavalStealthGameDrill
         }
         ancillary = FormatterServices.GetUninitializedObject(tAncillary);
         Set(ancillary, "majorEmpireTerritories", CastArray(records, T(SIM + "MajorEmpireTerritory")));
+        Set(ancillary, "mutex", new object());   // the lock of the game's own Dirtyfy (no constructor ran)
         Field(sandbox, "StealthAncillary").SetValue(null, ancillary);
 
-        // one tile, in territory 0; no district on it
+        // two tiles: tile 0 in territory 0, tile 1 in territory 2; no district on either
         var tWorld = T(SIM + "World");
         object world = FormatterServices.GetUninitializedObject(tWorld);
         var fTiles = Field(tWorld, "TileInfo");
         object tiles = Activator.CreateInstance(fTiles.FieldType);
         var tTile = fTiles.FieldType.GetGenericArguments()[0];
-        var tileData = Array.CreateInstance(tTile, 1);
-        object tile = Activator.CreateInstance(tTile);
-        Field(tTile, "TerritoryIndex").SetValue(tile, (short)0);
-        tileData.SetValue(tile, 0);
+        var tileData = Array.CreateInstance(tTile, 2);
+        for (int i = 0; i < 2; i++)
+        {
+            object tile = Activator.CreateInstance(tTile);
+            Field(tTile, "TerritoryIndex").SetValue(tile, (short)(i == 0 ? 0 : 2));
+            tileData.SetValue(tile, i);
+        }
         Field(fTiles.FieldType, "Data").SetValue(tiles, tileData);
         fTiles.SetValue(world, tiles);
         Field(sandbox, "World").SetValue(null, world);
         var maps = tWorld.GetNestedType("Maps", ALL);
         var fDistricts = Field(maps, "DistrictMap");
-        fDistricts.SetValue(null, Array.CreateInstance(fDistricts.FieldType.GetElementType(), 1));
+        fDistricts.SetValue(null, Array.CreateInstance(fDistricts.FieldType.GetElementType(), 2));
 
         // TERRITORY 0 - empire 1: a scout (regular 5) with a destroyer (regular 3), a sonar buoy (regular 1), a patrol plane.
         // The scout is the army's FIRST unit (the engine keeps a list in the order of the ids): the ship that gives the
@@ -271,16 +287,27 @@ static class NavalStealthGameDrill
         AddTo(records[0 * E + 1], "SquadronsOnTerritory", Unit("AirUnitDefinition", "AirUnit_Patrol", "U_Patrol"));
         // ... empire 2: a hunter (regular 1; naval 9 by the file)
         AddTo(records[0 * E + 2], "ArmiesOnTerritory", Army(2, Unit("NavalUnitDefinition", "NavalUnit_Hunter", "U_Hunter")));
-        // TERRITORY 1 - empire 1, with a 1.5 detection factor: a scout and a destroyer
+        // TERRITORY 1 - empire 1, with a 1.5 detection factor: a scout and a destroyer, and a second buoy
+        // (a value fixed in the file stands under the empire's factor like any other)
         AddTo(records[1 * E + 1], "ArmiesOnTerritory", Army(1, Unit("LandUnitDefinition", "LandUnit_Scout", "U_Scout"), Unit("NavalUnitDefinition", "NavalUnit_Destroyer", "U_Destroyer")));
+        object buoy2 = New("District");
+        Set(buoy2, "DistrictDefinition", Definition(ConcreteDistrictDefinition(), "Extension_Buoy"));
+        Tag(buoy2, "D_Buoy"); Tag(buoy2, "GameEffect_DistrictStatus_None");
+        AddTo(records[1 * E + 1], "DistrictsOnTerritory", buoy2);
         // TERRITORY 2 - empire 1: a scout alone
         AddTo(records[2 * E + 1], "ArmiesOnTerritory", Army(1, Unit("LandUnitDefinition", "LandUnit_Scout", "U_Scout")));
 
-        // empire 0's hidden armies, all on the one tile (territory 0)
+        // empire 0's hidden armies on tile 0 (territory 0)
         subArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"));
         spyArmy = Army(0, Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy"));
         corvetteArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Corvette", "U_Sub"));
         mixedArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"), Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy"));
+        // ... two hidden squadrons over tile 0: seaplanes (found by the naval value, by their own line) and bombers
+        seaplanes = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_SeaPlane", "U_Sub"));
+        bombers = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Bomber", "U_Sub"));
+        // ... and on tile 1 (territory 2, where only a scout watches) a submarine and a spy
+        farSub = Collection("Army", "Armies", 0, 1, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
+        farSpy = Collection("Army", "Armies", 0, 1, new[] { Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy") });
         Protect(0, 2, true);   // empire 0 and empire 2 have an agreement: 2's detection does not count against 0
         ResetStealth();
     }
@@ -314,14 +341,17 @@ static class NavalStealthGameDrill
     {
         ResetStealth();
         string before = $"regen {Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Regen(spyArmy, 1)} | turns {TurnsLeft(subArmy, 0)} {TurnsLeft(spyArmy, 0)} {TurnsLeft(spyArmy, 1)}" +
-                        $" | under {UnderDetection(subArmy)} {UnderDetection(spyArmy)} | exhausts {Exhausts(subArmy, records[0 * E + 1])}";
+                        $" | under {UnderDetection(subArmy)} {UnderDetection(spyArmy)} {UnderDetection(farSub)} {UnderDetection(farSpy)} {UnderDetection(seaplanes)}" +
+                        $" | exhausts {Exhausts(subArmy, records[0 * E + 1])} | to full {TurnsToFull(subArmy, 0) == int.MaxValue} {TurnsToFull(farSub, 2) == int.MaxValue}";
         Turn();
-        string after = Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy);
+        string after = Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) + " | far " + Stealth(farSub, farSpy) + " | air " + Stealth(seaplanes, bombers);
         ResetStealth();
         return before + " | after a turn " + after;
     }
-    // every hidden army loses the regular 6 (empire 1 in territory 0: scout 5 + buoy 1), 7.5 in territory 1
-    const string VanillaExpected = "regen -6000 -6000 -7500 | turns 4 4 3 | under True True | exhausts 4 | after a turn 15 15 15 15";
+    // every hidden army or squadron loses the regular 6 in territory 0 (empire 1: scout 5 + buoy 1), would lose 9
+    // in territory 1 ((scout 5 + buoy 1) x 1.5), and loses 5 in territory 2 (a scout): whatever it is
+    const string VanillaExpected = "regen -6000 -6000 -9000 | turns 4 4 3 | under True True True True True | exhausts 4 | to full True True" +
+                                   " | after a turn 15 15 15 15 | far 16 16 | air 15 15";
 
     static int Main(string[] args)
     {
@@ -373,18 +403,20 @@ static class NavalStealthGameDrill
         BuildWorld();
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hooks not applied ---");
-        Check("the fixture: empire 1's detection is 6 in territory 0 (scout 5 + buoy 1), 7.5 in territory 1 (scout 5 x 1.5), 5 in territory 2; empire 2's is 1",
-              Value(records[0 * E + 1], "DetectionForTerritory") == 6000 && Value(records[1 * E + 1], "DetectionForTerritory") == 7500
+        Check("the fixture: empire 1's detection is 6 in territory 0 (scout 5 + buoy 1), 9 in territory 1 ((scout 5 + buoy 1) x 1.5), 5 in territory 2; empire 2's is 1",
+              Value(records[0 * E + 1], "DetectionForTerritory") == 6000 && Value(records[1 * E + 1], "DetectionForTerritory") == 9000
               && Value(records[2 * E + 1], "DetectionForTerritory") == 5000 && Value(records[0 * E + 2], "DetectionForTerritory") == 1000,
               $"{Value(records[0 * E + 1], "DetectionForTerritory")} {Value(records[1 * E + 1], "DetectionForTerritory")} {Value(records[2 * E + 1], "DetectionForTerritory")} {Value(records[0 * E + 2], "DetectionForTerritory")}");
-        Check("the fixture: every hidden army holds 21 stealth of 30", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "21 21 21 21" && Value(subArmy, "StealthMax") == 30000, Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        Check("the fixture: every hidden army and squadron holds 21 stealth of 30",
+              Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy, farSub, farSpy, seaplanes, bombers) == "21 21 21 21 21 21 21 21" && Value(subArmy, "StealthMax") == 30000 && Value(seaplanes, "StealthMax") == 30000,
+              Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy, farSub, farSpy, seaplanes, bombers));
         string vanilla = Vanilla();
-        Check("vanilla: the submarine and the spy lose the same 6 a turn; under detection; 4 turns left", vanilla == VanillaExpected, vanilla);
+        Check("vanilla: the submarine, the spy and both squadrons lose the same 6 a turn, the two where only a scout watches the same 5; all under detection", vanilla == VanillaExpected, vanilla);
 
         // ---- the hooks, as Plugin.cs applies them ----
         if (!noFile)
             File.WriteAllText(file, @"{
-              ""revealedBy"": { ""land"": ""regular"", ""sea"": ""naval"", ""air"": ""regular"", ""units"": { ""NavalUnit_Corvette"": ""regular"" } },
+              ""revealedBy"": { ""land"": ""regular"", ""sea"": ""naval"", ""air"": ""regular"", ""units"": { ""NavalUnit_Corvette"": ""regular"", ""AirUnit_SeaPlane"": ""naval"" } },
               ""navalDetection"": { ""shareOfRegular"": { ""land"": 0, ""sea"": 1, ""air"": 0, ""districts"": 0 },
                                     ""units"": { ""NavalUnit_Hunter"": 9, ""AirUnit_Patrol"": 2, ""NavalUnit_Typo"": 1 }, ""districts"": { ""Extension_Buoy"": 2 } } }");
         int applied = 0;
@@ -401,7 +433,7 @@ static class NavalStealthGameDrill
         if (noFile)
         {
             Console.WriteLine("--- HOOKED, NO FILE: every rewritten method must still be the game's ---");
-            Check("without the file the feature is not live", !NavalStealth.Live);
+            Check("without the file the feature is not live, and the log says why", !NavalStealth.Live && log.Any(l => l.Contains("no " + R.FileName + " in BepInEx/config")), string.Join(" / ", log));
             string same = Vanilla();
             Check("hooked without a file: the same numbers as the unhooked game, through the rewritten methods", same == VanillaExpected, same);
             NavalStealth.Publish(force: true);
@@ -411,7 +443,7 @@ static class NavalStealthGameDrill
 
         Console.WriteLine("--- HOOKED, WITH THE FILE ---");
         Check("with the file the feature is live", NavalStealth.Live);
-        Check("the file's settings were logged", log.Any(l => l.Contains("revealed by - land regular, sea naval, air regular, 1 unit line(s)") && l.Contains("3 unit and 1 district value(s)")), string.Join(" / ", log));
+        Check("the file's settings were logged", log.Any(l => l.Contains("revealed by - land regular, sea naval, air regular, 2 unit line(s)") && l.Contains("3 unit and 1 district value(s)")), string.Join(" / ", log));
         // empire 1 in territory 0: regular 6; naval = destroyer 3 (sea: its whole regular value; the scout beside it is land: none)
         //                          + patrol plane 2 (its own value) + buoy 2 (its own value) = 7. Empire 2 is a protected partner.
         ResetStealth();
@@ -423,21 +455,35 @@ static class NavalStealthGameDrill
               $"{TurnsLeft(subArmy, 0)} {TurnsLeft(spyArmy, 0)} {TurnsLeft(corvetteArmy, 0)} {TurnsLeft(mixedArmy, 0)}");
         Check("the countdown the warnings use: submarine 3, spy 4", Exhausts(subArmy, records[0 * E + 1]) == 3 && Exhausts(spyArmy, records[0 * E + 1]) == 4,
               $"{Exhausts(subArmy, records[0 * E + 1])} {Exhausts(spyArmy, records[0 * E + 1])}");
-        Check("both are under detection in territory 0", UnderDetection(subArmy) && UnderDetection(spyArmy));
-        Check("under detection nothing regenerates: turns to full is 'never' for both", TurnsToFull(subArmy, 0) == int.MaxValue && TurnsToFull(spyArmy, 0) == int.MaxValue,
-              $"{TurnsToFull(subArmy, 0)} {TurnsToFull(spyArmy, 0)}");
+        Check("both are under detection in territory 0; where only a scout watches the spy is and the submarine is NOT",
+              UnderDetection(subArmy) && UnderDetection(spyArmy) && UnderDetection(farSpy) && !UnderDetection(farSub),
+              $"{UnderDetection(subArmy)} {UnderDetection(spyArmy)} {UnderDetection(farSpy)} {UnderDetection(farSub)}");
+        Check("under detection nothing regenerates: turns to full is 'never' for both; the far submarine is full again in 3 turns (9 at 3 a turn)",
+              TurnsToFull(subArmy, 0) == int.MaxValue && TurnsToFull(spyArmy, 0) == int.MaxValue && TurnsToFull(farSub, 2) == 3,
+              $"{TurnsToFull(subArmy, 0)} {TurnsToFull(spyArmy, 0)} {TurnsToFull(farSub, 2)}");
         Turn();
         Check("THE TURN: the submarine falls 21 -> 14, the spy -> 15, the corvette -> 15, both units of the mixed army -> 14",
               Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "14 15 15 14", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        Check("the turn pass itself published the table (no call from the drill): empire 1's naval value in territory 0 is 7",
+              NavalStealth.Own(0, 1) == 7000 && NavalStealth.Against(0, 0) == 7000, $"{NavalStealth.Own(0, 1)} {NavalStealth.Against(0, 0)}");
+        Check("THE TURN, where only a scout watches: the submarine is not found and REGAINS 3 (21 -> 24), the spy beside it falls to 16",
+              Stealth(farSub, farSpy) == "24 16", Stealth(farSub, farSpy));
+        Check("THE TURN, squadrons: the seaplanes (found by the naval value, their own line) fall to 14, the bombers to 15",
+              Stealth(seaplanes, bombers) == "14 15", Stealth(seaplanes, bombers));
         Turn();
         Check("a second turn: 7, 9, 9, 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "7 9 9 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
         Turn(); Turn();
         Check("found, and never below 0: 0, 0, 0, 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "0 0 0 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        // a turn start publishes at once, also within the half second in which the screen's own refresh would wait
+        Protect(0, 2, false);
+        Turn();
+        Check("a turn start right after another publishes anew: the agreement ended, 9 against empire 0", NavalStealth.Against(0, 0) == 9000, NavalStealth.Against(0, 0).ToString());
+        Protect(0, 2, true);
         ResetStealth();
 
-        // territory 1: a scout and a destroyer under a 1.5 factor. Regular 5 x 1.5 = 7.5, naval 3 x 1.5 = 4.5.
-        Check("a territory with a 1.5 detection factor: the spy would lose 7.5 there, the submarine 4.5, the mixed army 7.5 (there the regular value is the higher)",
-              Regen(spyArmy, 1) == -7500 && Regen(subArmy, 1) == -4500 && Regen(mixedArmy, 1) == -7500 && TurnsLeft(spyArmy, 1) == 3 && TurnsLeft(subArmy, 1) == 5,
+        // territory 1: a scout, a destroyer and a buoy under a 1.5 factor. Regular (5 + 1) x 1.5 = 9, naval (3 + 2) x 1.5 = 7.5.
+        Check("a territory with a 1.5 detection factor: the spy would lose 9 there, the submarine 7.5 (destroyer 3 + the buoy's fixed 2, both under the factor), the mixed army 9 (there the regular value is the higher)",
+              Regen(spyArmy, 1) == -9000 && Regen(subArmy, 1) == -7500 && Regen(mixedArmy, 1) == -9000 && TurnsLeft(spyArmy, 1) == 3 && TurnsLeft(subArmy, 1) == 3,
               $"{Regen(spyArmy, 1)} {Regen(subArmy, 1)} {Regen(mixedArmy, 1)} | {TurnsLeft(spyArmy, 1)} {TurnsLeft(subArmy, 1)}");
         // territory 2: empire 1 has only a scout there. Regular 5, naval 0.
         Check("a territory with a scout only: the spy would lose 5 there, the submarine nothing, ever",
@@ -450,9 +496,9 @@ static class NavalStealthGameDrill
               Regen(subArmy, 0) == -9000 && Regen(spyArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 3 && Regen(mixedArmy, 0) == -9000,
               $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {TurnsLeft(subArmy, 0)} {Regen(mixedArmy, 0)}");
         NavalStealth.Publish(force: true);
-        Check("the table: own naval value per empire in territory 0 is 0, 7, 9; in territory 1 only empire 1's 4.5; in territory 2 nothing",
+        Check("the table: own naval value per empire in territory 0 is 0, 7, 9; in territory 1 only empire 1's 7.5; in territory 2 nothing",
               NavalStealth.Own(0, 0) == 0 && NavalStealth.Own(0, 1) == 7000 && NavalStealth.Own(0, 2) == 9000
-              && NavalStealth.Own(1, 0) == 0 && NavalStealth.Own(1, 1) == 4500 && NavalStealth.Own(1, 2) == 0 && NavalStealth.Against(1, 0) == 4500
+              && NavalStealth.Own(1, 0) == 0 && NavalStealth.Own(1, 1) == 7500 && NavalStealth.Own(1, 2) == 0 && NavalStealth.Against(1, 0) == 7500
               && NavalStealth.Own(2, 0) + NavalStealth.Own(2, 1) + NavalStealth.Own(2, 2) + NavalStealth.Against(2, 0) == 0,
               $"{NavalStealth.Own(0, 0)} {NavalStealth.Own(0, 1)} {NavalStealth.Own(0, 2)} | {NavalStealth.Own(1, 1)} {NavalStealth.Against(1, 0)} | {NavalStealth.Own(2, 1)}");
         Check("the table: the best hostile naval value in territory 0 is 9 against empire 0, 9 against empire 1, 7 against empire 2",
@@ -463,6 +509,20 @@ static class NavalStealthGameDrill
         Check("the agreement back: 7 against empire 0, and an index outside the table is 0",
               NavalStealth.Against(0, 0) == 7000 && NavalStealth.Own(3, 1) == 0 && NavalStealth.Own(0, 3) == 0 && NavalStealth.Against(-1, 0) == 0 && NavalStealth.Own(0, -1) == 0,
               NavalStealth.Against(0, 0).ToString());
+        // the screen redraws its pins only when the game's stealth frame moves: a changed table moves it, an equal one does not
+        var fSandboxFrame = Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "Frame");
+        Func<int> stealthFrame = () => (int)Get(ancillary, "frame");
+        fSandboxFrame.SetValue(null, 41);
+        Protect(0, 2, false);
+        NavalStealth.Publish(force: true);
+        int moved = stealthFrame();
+        fSandboxFrame.SetValue(null, 42);
+        NavalStealth.Publish(force: true);
+        int still = stealthFrame();
+        Protect(0, 2, true);
+        NavalStealth.Publish(force: true);
+        Check("a changed table tells the game's stealth data it changed (its frame moves to the sandbox's), an unchanged one does not",
+              moved == 41 && still == 41 && stealthFrame() == 42, $"{moved} {still} {stealthFrame()}");
         Check("a name in the file that is no unit of the game would be said: here the game's database is not loaded, so nothing is claimed",
               !log.Any(l => l.Contains("are not units of this game")), string.Join(" / ", log.Where(l => l.Contains("not units"))));
 
@@ -484,6 +544,26 @@ static class NavalStealthGameDrill
         Check("... and with one read too many", fewer.Contains("expected no further read"), fewer);
         string more = Throws(() => NavalStealth.FindSites(code, turnMethod, bound, new[] { army, squadron, army }));
         Check("... and with one read too few", more.Contains("2 detection read(s), expected 3"), more);
+
+        // ---- what a read costs while the feature is live (a measurement, not a check: it depends on the machine) ----
+        ResetStealth();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        const int rounds = 200000;
+        int sum = 0;
+        for (int i = 0; i < rounds; i++) sum += NavalStealth.RawAgainst(records[0 * E + 1], subArmy);
+        double navalNs = watch.Elapsed.TotalMilliseconds * 1e6 / rounds;
+        watch.Restart();
+        for (int i = 0; i < rounds; i++) sum += NavalStealth.RawAgainst(records[0 * E + 1], spyArmy);
+        double regularNs = watch.Elapsed.TotalMilliseconds * 1e6 / rounds;
+        Console.WriteLine(FormattableString.Invariant($"      measured: one read for a submarine {navalNs:F0} ns, for a spy {regularNs:F0} ns (this fixture: 3 empires, 2 hostile armies of 3 units, 1 district, 1 patrol unit in the territory)"));
+        if (sum == 0) Console.WriteLine("      (the measured reads returned nothing)");
+
+        // ---- a rewrite that fails later switches the whole feature off, and it stays off ----
+        NavalStealth.Settle(new InvalidOperationException("planted by the drill"));
+        Check("a failure reported after the feature went live switches it off, with one warning", !NavalStealth.Live && log.Count(l => l.StartsWith("Warning") && l.Contains("switched OFF for this launch")) == 1, string.Join(" / ", log.Where(l => l.StartsWith("Warning"))));
+        Check("... and every rewritten method is the game's again: the submarine loses the regular 6", Regen(subArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 4, $"{Regen(subArmy, 0)} {TurnsLeft(subArmy, 0)}");
+        NavalStealth.Settle(null);
+        Check("... and a later success does not switch it back on", !NavalStealth.Live);
         return Finish();
     }
 
