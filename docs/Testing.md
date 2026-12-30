@@ -9034,12 +9034,14 @@ numbers here are from that second comparison.
   fail.
 - *What the compiler does not see* (`Tests/AnimatedBakeStagesTests.cs`, six tests that read the file as C# syntax): the
   entry makes one run, both public overloads route through the transaction that restores a failed bake's old files,
-  and the stages cannot start any bake again; `Run()` starts the 22 stages in order; every stage and
-  helper is reached and none starts another stage; a stage ends the bake only by
-  `Fail`, as often as the table says, by no new `throw` and no `goto`; no local takes a field's name; and every field is
-  set by a stage before another reads it - a compiler error while they were locals - with the five that more than one
+  and neither the overloads before forwarding nor the stages directly reference the baker's entries again.
+  `Run()` starts the 22 stages in order. Each stage and helper has a reference from that chain, and the stages and
+  helpers take no shortcuts to other stages. The tests count `return Fail(...)` by stage, check the rig checkpoint's
+  timeout and the cancellation handler's rethrow, and reject new `throw` or `goto` statements. A local may not
+  take a field's name. Each field starts with a top-level write before another stage reads it, with the five that more than one
   stage writes listed. A first write through `out` must be a direct call in the opening statement so a conditional or
-  deferred call cannot skip it, and a field that starts as null, false or "" must get a real value after it.
+  deferred call cannot skip it. A field that starts with null, false, an empty string or `default` needs an assignment
+  or `out` call in that stage that could replace the placeholder.
 - *Planted faults*, each on a copy, the unplanted copy green first: 64 of 70 fail a test by name (`r2/plantset.py`
   holds each exact edit). The six that pass: one refusal removed while another is asked twice, state kept in a static
   of `UniversalBaker`, one role's clip in another role's result, the success stamp not deleted before the slim, the
@@ -9059,6 +9061,10 @@ numbers here are from that second comparison.
   notes: the Bake Tests' 48 feature rows were given as evidence, but they never run the animated bake and are taken
   out; the skeletons and clip collections had been compared for only some of the cases (a later case with the same
   name replaced the file); a reuse, the file counts and the reasons for two limits were wrong.
+- *PR #431 follow-up.* The revised tests rejected five edits that the previous tests accepted. They covered an
+  escaped reference to the private entry in another partial, a bake started before the transaction, cancellation
+  converted to an ordinary exception, a placeholder assigned again and a reference alias that never changed the
+  field. An unrelated `Build` member and a comment in an inactive branch both passed after the revision.
 
 **Limits.**
 
@@ -9072,12 +9078,13 @@ numbers here are from that second comparison.
   case without a split, and says so.
 - The tests hold no order inside a stage, as nothing did before: among others that the settings note is deleted before
   the rig is slimmed, so that a failed run is not taken for a good one by the next bake.
-- Seen on the way, the same before and after: when a re-bake on Blender's route fails, the shipped files come back,
-  but Blender has already deleted the `.fbx` the clip collections were made from, so in the editor their link to it
-  is empty until the next good bake. On the C# route the link stays.
-- Time was not measured.
-- Nothing was run in the author's editor on screen or in the game, and the Bake Tests were not run for this split.
-  `RunStage4` (810 lines) and the Model Factory window's `OnGUI` are as they were.
+- In the failed Blender re-bake (59), the transaction restored the shipped files on both revisions. The failed
+  slim had already removed the intermediate FBX files, so the restored clip collections could not resolve those
+  editor references until a successful re-bake. The links survived the tested C# failure (58).
+- No performance comparison was made.
+- The batch runs also executed the 48 Tier 1 feature rows on both revisions. Tier 1 only exercises the static bake,
+  so those results are excluded from the animated-bake comparison. The Tier 2 row that exercises the animated
+  pipeline was not run. No checks ran in the author's editor on screen or in the game.
 
 ### A tiled cell holds the picture's own range
 

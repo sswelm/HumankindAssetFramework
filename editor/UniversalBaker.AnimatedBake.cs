@@ -77,10 +77,10 @@ public static partial class UniversalBaker
         {
             return CheckName()             // a plain resource name
                 ?? ConvertForDeploy()      // the C# route or Blender's; a rigid-parts source converted to a rig   [lap "deploy conversion (cached, or in process)"]
-                ?? PrepareFolders()        // the unit's earlier outputs deleted; its folders; the extraction's files
+                ?? PrepareFolders()        // sweep earlier shipped outputs, prepare folders and check the shared extraction
                 ?? NameOutputs()           // the slim's files on either route; the roles asked for
                 ?? CheckSlimCache()        // is the slim older than its source or tool, or made with other settings? May turn to Blender's route
-                ?? SlimRig()               // 1) the rig slimmed (not when it is reused): in C#, or by Blender when the C# route leaves the model to it
+                ?? SlimRig()               // 1) reuse the slim or generate it in C# or Blender
                 ?? ImportSlim()            // the slim is there; Unity imports the FBX
                 ?? SweepDroppedRoles()     // the files of roles the recipe no longer has
                 ?? ImportRoleClips()       // the FBX route: a file per role
@@ -94,7 +94,7 @@ public static partial class UniversalBaker
                 ?? FindClipCollection()    // 5) the game's clip collection type, and its field for the skeleton
                 ?? BakeClips()             // a collection for the primary clip and for each role   [lap "5) clip collections (SetFromDirectory/Reimport)"]
                 ?? MakePreview()           // 6) the preview's prefab
-                ?? CheckGuids()            // the GUIDs; the bake ends if the skeleton's, the clip's or the flag mask's is empty
+                ?? CheckGuids()            // require the skeleton and clip GUIDs, and the mask GUID if a mask was baked
                 ?? CheckRoleGuids()        // the roles' GUIDs, checked
                 ?? Finish();               // the result   [lap "6) preview + prop-fit prefabs"]
         }
@@ -141,8 +141,8 @@ public static partial class UniversalBaker
             return null;
         }
 
-        // Deletes the unit's earlier outputs (a bake that fails gets them back from the transaction round it), then the folders
-        // the bake writes to and reads from, and whether the shared extraction can be used.
+        // Sweeps the unit's earlier shipped outputs under the transaction, prepares the bake folders,
+        // and checks whether the shared extraction can be used.
         BakeResult? PrepareFolders()
         {
             name = cfg.resourceName;
@@ -284,8 +284,7 @@ public static partial class UniversalBaker
             return null;
         }
 
-        // The slim: by the C# port on the C# route, by Blender on the other or when the port leaves the model to it.
-        // --- 1) Blender: slim the rigged model (keep armature + clip, clamp frame range, optional bone strip, albedo) ---
+        // --- 1) Slim the rigged model with the C# port or Blender (armature, clip, frame range, bone strip, albedo) ---
         BakeResult? SlimRig()
         {
             if (!string.IsNullOrEmpty(cfg.modelFile) && (!cfg.reuseExtracted || !File.Exists(slimOut) || roleFbxMissing || sidecarMissing || toolNewer || srcNewer || argsChanged))
