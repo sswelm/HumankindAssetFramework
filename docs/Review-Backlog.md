@@ -1299,7 +1299,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   bakes the same; "The animated bake in named stages"); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
-  byte on 58 models; Testing.md, "The fuse run in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
+  byte on 58 models; Testing.md, "The fuse run in named stages"); ~~`RunStage4` of the vehicle rig, 810 lines~~
+  (**SPLIT 2026-12-30**: `BlenderVehicleRig.Stage4Run`, 19 stage methods, 385 jobs the same from the old code and the
+  new; Testing.md, "The action stage in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
   passes, so a pin is a last guard, never the main one.
 
 ## From the 2026-09-14 critical review (confirmed in source, unfixed)

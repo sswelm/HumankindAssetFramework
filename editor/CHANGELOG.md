@@ -93,6 +93,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
   Not yet seen in the editor window or in the game.
 
+- **Vehicle Lab: the clips, no change in behaviour meant, none found** (2026-12-30). The code that writes a vehicle's
+  clips on Generate was one method of 810 lines; it is 19 named stages now (`BlenderVehicleRig.Stage4Run`). The old
+  code and the new give the same result on all 77 of the author's saved recipes, two of which are left to Blender
+  before this code runs, as they were. Not yet run in a Unity editor on screen.
 - **Model Factory: the animated bake, no change in behaviour meant, none found** (2026-12-30). The code that bakes a
   unit with a rig was one method of 852 lines; it is 22 named stages in a file of its own now
   (`UniversalBaker.AnimatedBake.cs`). 36 bakes of the author's models, 8 of them meant to be refused, come out the same

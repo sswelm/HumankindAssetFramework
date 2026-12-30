@@ -8786,6 +8786,8 @@ that had none, and after the review the comments the move had left untrue (below
 
 **Limits.**
 
+- Since 2026-12-30 the six tests are rules shared with stage 4, and hold two of the things named next: that an ending has
+  its reason, and what `Find` and `CombinedBox` answer (the next section).
 - Not held by the tests: that a `return false;` is preceded by its reason (`if (why != null) return false;` without
   the `s.Fallback` line ends the run in silence, and `RunStage3` has no use for `Run()`'s answer), where in its stage an
   exit stands, and what the helpers answer (`Find` returning null and `CombinedBox` returning false end the run in ten
@@ -8801,7 +8803,72 @@ that had none, and after the review the comments the move had left untrue (below
 - Time was not measured. The drill's C# side took about as long as in an earlier run on another branch, which says
   nothing at the grain of one stage.
 - Nothing was run in the editor on screen or in the game. Stage 4 (`RunStage4`, 810 lines) and the Lab's own `OnGUI`
-  are as they were (`OnGUI` was split the day after: the next section).
+  are as they were (both were split in the two days after: the next two sections).
+
+### The action stage in named stages
+
+Stage 4 of the vehicle rig - the clips that Generate writes: Spin, Furl, Deploy and Recoil - was one method, `RunStage4`
+in `editor/BlenderVehicleRig.Stage4.cs`: 810 lines, 14 local functions and 26 places where it returned (2026-12-30). It
+is a class in the same file now, `BlenderVehicleRig.Stage4Run`, of the same shape as stage 3's: `Run()` starts 19 stage
+methods in the order the statements always ran and stops at the first that answers `false`, the 14 local functions are
+methods of the same names, and the 37 locals that more than one of them reads are fields, each listed under the stage
+that first sets it. The longest stage is `KeyTreads`, about 160 lines (one `if` of the old method, moved whole). The
+file went from 1,253 lines to 1,428. It stays one file because the drills and the test project name it in their compile
+lists. Nothing was meant to change in what Generate writes.
+
+**What was checked.** The scripts are one-offs outside the repository, in `C:/tmp/haf-rig-stage4`; the drill and the
+tests are in it.
+
+- *Line for line* (`linecheck.py`, on the final file): of the method's 797 non-empty lines 730 stand unchanged and in
+  the same order. 29 declare a local that is a field now and lost only their type, one line that declared four values
+  declares two of them still, 26 are the `return;` lines (`return false;` now), 5 moved unchanged with a local function,
+  and 6 are comment lines that were corrected. The code after the method is identical; before it, only the file's head
+  comment changed.
+- *What every name means to the compiler* (`names/`): the old method's 3,100 uses of names have the same counts in the
+  stages; the 37 more in the new file are the declarations that became assignments.
+- *Old against new, directly* (`ovn/`): the drill's sources were compiled twice, once with master's file (`ce3d00c8`),
+  and both programs run on a snapshot of the saved recipes and on the drill's fixtures: 385 jobs, 77 saved and 308
+  fixtures. **All 385 are the same.** 323 of them run stage 4 (320 of those write a file, and so do four on the fast
+  path); the other 62 end before it, so they say nothing about the split. Compared were the scene after the stage as the
+  drill dumps it (every key of every curve, 2,892,855 of them, as the floats' bits), the log lines, the notes, the
+  reason a run ends, how often the caller's checkpoint is polled (10,254 times), and the files (2.08 GB). Two saved
+  recipes never reach the stage: their FBX is left to Blender when it is read (`BARBAROS_FBX`,
+  `SKM_Ehrhardt_E_V_Games`). Three faults planted in the new file are each seen: an `Activate(spin)` left out after Furl
+  (41 of the 253 fixtures run differ), the checkpoint not handed over (29), a wrong wheel angle on a hull with oars (4).
+- *Against Blender* (`tools/blender_parity.sh`, Blender live, on the final file): 14 of 14 steps passed (Blender 5.1.2).
+  In the vehicle_rig drill Blender ran 77 of 77 saved recipes and 308 fixture jobs, and 374 of the 385 are equal to
+  Blender row for row through stage 5 and its export, all 321 export jobs byte for byte. The other 11 are left by name,
+  the same 11 as for stage 3 above; five are saved recipes, so 72 of the 77 were compared to their end.
+- *Unity's compiler* (`tools/editor_compile_check.sh`) passes, 211 sources. *Unit tests*: 5,521 passed, 0 failed; seven
+  are new.
+- *What the compiler does not see* (`Tests/VehicleRigStage4RunTests.cs`). The six tests of stage 3 were rules about one
+  class; they are in `Tests/VehicleRigRunRules.cs` now, and both stages' tests hand it their own tables. Three things
+  are new, for both stages. A `return false;` stands after a reason in its own braces, or is listed as one that ends by
+  a helper that has said it (11 in stage 3, 13 in stage 4). What a helper answers when a stage ends by it is listed. No
+  stage ends by a `throw` or a `goto`.
+- *Planted faults* (`plant4.py`, and stage 3's own set), each on a copy, the unplanted copy green first: 44 of 44 in
+  stage 4 and 21 of 21 in stage 3 fail a test by name. 12 of 12 harmless edits pass (a renamed local, a constant, a
+  comment, a `#region`, a static helper and others).
+- *Review.* One independent reader compared old and new token by token and found no change in behaviour. What it found:
+  comments that were older than the code under them (the heads of the wheels, the rowing, the roll-back and the purge),
+  a stage named `MeasureBelts` that also picks the drive wheel (`MeasureWheelDrive` now), helpers' answers and reasons
+  that no test held, and harmless edits that a test refused. A second reader checked these notes, the shared rules and
+  the comments before the pull request: a new exit without its reason passed the tests, `RemoveLeftovers` was run by no
+  test, four more comments were untrue, and these notes let all 385 jobs count for the stage. The review of PR 431 (the
+  animated bake's tests) showed one more gap, here as well: a field given an empty value twice passed as set. All
+  corrected; the runs above were made again on the corrected file.
+
+**Limits.**
+
+- Not held by the tests: the order of the statements inside a stage, whether the right value goes into the right field,
+  and a list or set that one stage makes and another fills too late. Those are for the drill, as far as its jobs go. An
+  `Activate(spin)` left out after Furl passes the tests as well; the direct comparison above sees it.
+- Of the stage's 26 exits the 385 jobs take one (`fx_e_long`, the clip over 100,000 frames), and unit tests three more
+  (the limits on Deploy, rowing and Furl). The other 22 are held by the tables above and by reading.
+- `RemoveLeftovers` finds nothing to remove in any of the 385 jobs; a unit test of its own holds it since this split.
+- The split is partial. `KeyTreads` is still about 160 lines, and 37 fields are shared by 19 stages.
+- Time was not measured.
+- Nothing was run in the author's editor on screen or in the game.
 
 ### The Vehicle Lab window in named panels
 
@@ -8958,7 +9025,8 @@ hand. What the push gate runs is the compile check and the unit tests, the four 
 - The Bake Tests and the other Unity drills were not run for this split.
 - The Generate acceptance run above used a golden for an older revision of the recipe. That fixture needs
   a golden captured from the matching revision.
-- Nothing was run in the author's editor on screen or in the game. `RunStage4` (810 lines) is as it was.
+- Nothing was run in the author's editor on screen or in the game. `RunStage4` (810 lines) is as it was (split the day after: "The action stage
+  in named stages").
 
 ### The animated bake in named stages
 
