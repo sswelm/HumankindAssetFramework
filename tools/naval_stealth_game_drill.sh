@@ -7,13 +7,16 @@
 # haf_naval_stealth.json in place - the submarine loses the naval value, the spy the regular one, a submarine where
 # only a scout watches regains stealth, a unit's own line beats its class, a mixed army gets the higher, another
 # empire may lead the naval value, a protecting agreement and an inactive district count as the game counts them,
+# missiles aboard a submarine are found like their ship, the screen's own data copy carries every change of the
+# naval value in the frame it happens in, a wrong name in the file is said once,
 # and a failure reported after going live switches the whole feature off. A second run, in a process of its own,
 # applies the hooks WITHOUT a file: the six rewritten methods the drill runs must give the unhooked numbers.
 # What is not the game's code: the drill's descriptors (a unit's detection and stealth pool, a copy of the game's
 # formula for a territory's detection: the game's data bundles are not loaded), the unit and district definitions,
-# the two-tile world, and three stubs (an entity registering with the sandbox, the refresh callback, the invisible
-# status). What it cannot show: the two warning passes and the infiltration experience are rewritten and compiled
-# but not run; the Intelligence screen's hooks are applied to the real widgets' methods but no widget is drawn.
+# the two-tile world, and four stubs (an entity registering with the sandbox, the refresh callback, the invisible
+# status a stealth change sets, and the question for it). What it cannot show: the two warning passes and the
+# infiltration experience are rewritten and compiled but not run; the Intelligence screen's hooks are applied to the
+# real widgets' methods but no widget is drawn.
 #
 #   bash tools/naval_stealth_game_drill.sh [<Humankind .../Humankind_Data/Managed>]
 #
@@ -25,7 +28,7 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=36      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=47      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=9
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"

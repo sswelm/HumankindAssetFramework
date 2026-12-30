@@ -242,7 +242,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
                 typeof(Hk_NavalStealthRule),     // STEALTH: a hidden army loses stealth to the regular detection, the naval one or the higher of both, by its units (haf_naval_stealth.json); inert without the file (2026-12-29)
-                typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval detection per territory, computed on the simulation thread for the Intelligence screen (2026-12-29)
+                typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval detection per territory, computed on the simulation thread in front of the game's copy for the Intelligence screen; and the check of the file's names (2026-12-29)
                 typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval value behind the regular one; display only, main thread (2026-12-29)
                 typeof(Hk_NavalStealthLabels),   // STEALTH: the same in the pin's tooltip and in the selected territory's line; display only, main thread (2026-12-29)
         };

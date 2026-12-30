@@ -199,6 +199,7 @@ namespace HumankindAssetFramework
         internal static Type SimulationDistrictDefinition => Cached("Amplitude.Mercury.Data.Simulation.DistrictDefinition");
         internal static Type ConstructibleDefinition    => Cached("Amplitude.Mercury.Data.Simulation.ConstructibleDefinition");   // the database that holds every unit and district definition (the name check)
         internal static Type SimUnitList                => CachedDerived("SimUnitList",          () => FieldOrPropType(SimUnitCollection, "Units"));                       // ReferenceCollection<Unit>
+        internal static Type SimArmyReference           => CachedDerived("SimArmyReference",     () => FieldOrPropType(SimSquadron, "AircraftCarrierArmy"));               // Reference<Army>: the ship a squadron is aboard
         internal static Type SimEmpireReference         => CachedDerived("SimEmpireReference",   () => FieldOrPropType(SimUnitCollection, "Empire"));                      // Reference<Empire>
         internal static Type SimArmyList                => CachedDerived("SimArmyList",          () => FieldOrPropType(MajorEmpireTerritory, "ArmiesOnTerritory"));        // ReferenceCollection<Army>
         internal static Type SimDistrictList            => CachedDerived("SimDistrictList",      () => FieldOrPropType(MajorEmpireTerritory, "DistrictsOnTerritory"));     // ReferenceCollection<District>
@@ -590,7 +591,7 @@ namespace HumankindAssetFramework
                 "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "persistentPawnDefinitionCount", "temporaryPawnDefinitionCount", "temporaryFragmentEntryCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
             // NATION FLAGS (UniversalInject.NationFlags.cs): whose pawn is it. The owner colours in a pawn entry are packed from
             // the empire record below; the record's faction name is the nation whose flag the unit shows.
-            new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot", "StealthCursorSnapshot"),
+            new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot", "StealthCursorSnapshot", "Synchronize"),
             new Dep(GameSnapshot, nameof(GameSnapshot), "PresentationData"),
             new Dep(GameSnapshotData, nameof(GameSnapshotData), "EmpireInfo"),
             new Dep(InteropEmpireInfo, nameof(InteropEmpireInfo), "PrimaryColor", "SecondaryColor", "TertiaryColor", "CurrentFactionDefinitionName"),
@@ -646,7 +647,7 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary"),
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame"),
             new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
             new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
             new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
@@ -669,7 +670,7 @@ namespace HumankindAssetFramework
             new Dep(FixedPoint, nameof(FixedPoint), "FixedPointFromRawValue"),
             new Dep(SimUnitCollection, nameof(SimUnitCollection), "Units", "Empire"),
             new Dep(SimArmy, nameof(SimArmy)),
-            new Dep(SimSquadron, nameof(SimSquadron)),
+            new Dep(SimSquadron, nameof(SimSquadron), "AircraftCarrierArmy"),
             new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection"),
             new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection"),
             new Dep(SimTerritory, nameof(SimTerritory), "Index"),
@@ -682,9 +683,10 @@ namespace HumankindAssetFramework
             new Dep(SimUnitList, nameof(SimUnitList), "Count"),
             new Dep(SimArmyList, nameof(SimArmyList), "Count"),
             new Dep(SimDistrictList, nameof(SimDistrictList), "Count"),
+            new Dep(SimArmyReference, nameof(SimArmyReference), "Entity"),
             new Dep(SimEmpireReference, nameof(SimEmpireReference), "Entity"),
             new Dep(SimTerritoryReference, nameof(SimTerritoryReference), "Entity"),
-            new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize"),
+            new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize", "Enabled"),
             new Dep(StealthCursorData, nameof(StealthCursorData), "LocalEmpireIndex", "ShowDetectionAgainstPlayer", "SelectedTerritoryIndex"),
             new Dep(StealthPinCore, nameof(StealthPinCore), "RefreshToggle", "toggleLabel", "territoryIndex"),
             new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text"),

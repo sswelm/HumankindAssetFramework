@@ -18,8 +18,11 @@
 //      branch in front of it. While the feature is not live the branch falls through to the game's own two
 //      instructions. When it is live the value comes from RawAgainst(best, the army): the regular value, the naval
 //      value, or the higher of the two, by the army's units.
-//   2. THE TABLE (simulation thread, at most twice a second and at every turn start). Every empire's naval detection
-//      in every territory, and the best hostile one against every empire, in one int array that is replaced whole.
+//   2. THE TABLE (simulation thread, once per simulation frame while the screen's data is being copied). Every
+//      empire's naval detection in every territory, and the best hostile one against every empire, in one int array
+//      that is replaced whole. It is made BEFORE the game copies its own numbers for the screen, never after: the
+//      game copies once per frame, and a frame passes only when something happened, so a table made afterwards (or
+//      held back by a timer) would stay unseen until the next event.
 //   3. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
 //      naval value from that table behind the game's own text. Display only.
 //
@@ -38,7 +41,6 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -90,15 +92,13 @@ namespace HumankindAssetFramework
         // simulation thread, read by the main thread; a new session zeroes the old one (no empires = no values).
         [SessionScoped]
         static volatile int[] table;
-        static readonly Stopwatch clock = Stopwatch.StartNew();
-        static long publishedAt = -1;         // simulation thread only
+        static int publishedFrame = -1;       // simulation thread only: the simulation frame the table was made for
         static volatile bool censusDone;
-        internal const int PublishEveryMs = 500;
 
         // ---- the game's members, resolved once on the main thread; a missing one throws with its name ----
         internal sealed class Bind
         {
-            public readonly Type UnitCollection, MajorEmpire;
+            public readonly Type UnitCollection, MajorEmpire, Squadron;
             public readonly FieldInfo Detection;            // MajorEmpireTerritory.DetectionForTerritory: what the rewritten reads load
             public readonly MethodInfo PropertyValue;       // Property.get_Value
             public readonly MethodInfo FromRaw;             // FixedPoint.FixedPointFromRawValue(int)
@@ -106,7 +106,8 @@ namespace HumankindAssetFramework
             public readonly Func<object, int> Regular, Factor, UnitDetection, DistrictDetection, EmpireIndex;
             public readonly Func<object, object> Units, EmpireReference, EmpireEntity, UnitDefinition, UnitSpawnType, UnitName,
                                                  Armies, Squadrons, Districts, TerritoryReference, TerritoryEntity,
-                                                 DistrictDefinition, DistrictStatus, DistrictName, Relations, Abilities;
+                                                 DistrictDefinition, DistrictStatus, DistrictName, Relations, Abilities,
+                                                 CarrierReference, ArmyEntity;
             public readonly List UnitList, ArmyList, DistrictList;
             public readonly Func<object, int> TerritoryIndex;
             public readonly MethodInfo Dirtyfy;
@@ -163,6 +164,9 @@ namespace HumankindAssetFramework
                 EmpireReference = ReadValue(UnitCollection, "Empire");
                 EmpireEntity = ReadValue(Need(GameBinding.SimEmpireReference, "Reference<Empire>"), "Entity");
                 EmpireIndex = ReadNumber(empire, "Index");
+                Squadron = Need(GameBinding.SimSquadron, "Squadron");
+                CarrierReference = ReadValue(Squadron, "AircraftCarrierArmy");
+                ArmyEntity = ReadValue(Need(GameBinding.SimArmyReference, "Reference<Army>"), "Entity");
                 UnitDefinition = ReadValue(unit, "UnitDefinition");
                 UnitDetection = ReadNumber(unit, "StealthDetection.FixedPointRawValue");
                 UnitSpawnType = ReadValue(UnitDefinitionType, "SpawnType");
@@ -189,7 +193,7 @@ namespace HumankindAssetFramework
                 Dirtyfy = NavalMethod(ancillary, "Dirtyfy");
                 GetDatabase = GameBinding.Databases == null ? null : AccessTools.Method(GameBinding.Databases, "GetDatabase", new[] { typeof(Type) });
 
-                Type army = Need(GameBinding.SimArmy, "Army"), squadron = Need(GameBinding.SimSquadron, "Squadron");
+                Type army = Need(GameBinding.SimArmy, "Army"), squadron = Squadron;
                 Targets = new MethodBase[]
                 {
                     NavalMethod(ancillary, "GetUnitCollectionStealthRegenFromSpecificTerritory"),
@@ -501,9 +505,19 @@ namespace HumankindAssetFramework
             return unitFacts.GetOrAdd(definition, f);
         }
 
-        /// <summary>The kind of a whole army or squadron: the one its units share, or Both when they differ.</summary>
+        /// <summary>
+        /// The kind of a whole army or squadron: the one its units share, or Both when they differ. A squadron ABOARD A
+        /// SHIP has its ship's kind, whatever its own units are: the game strips a carrier of its stealth the moment the
+        /// squadron on board is found, so missiles found by the regular value would give away the submarine that
+        /// carries them to a land scout. Off the ship (on an airfield) it is an air unit again.
+        /// </summary>
         static R.Kind KindOf(Bind b, R.Config cfg, object collection)
         {
+            if (b.Squadron.IsInstanceOfType(collection))
+            {
+                object aboard = b.CarrierReference(collection);
+                collection = (aboard == null ? null : b.ArmyEntity(aboard)) ?? collection;
+            }
             object units = b.Units(collection);
             int n = units == null ? 0 : b.UnitList.Count(units);
             R.Kind? kind = null;
@@ -584,14 +598,16 @@ namespace HumankindAssetFramework
 
         /// <summary>
         /// Every empire's naval detection in every territory and the best hostile one against every empire, for the
-        /// main thread. At most every PublishEveryMs unless <paramref name="force"/> (a turn start).
+        /// main thread. Once per simulation frame: within one frame nothing in the simulation has changed. A table
+        /// that a new session zeroed is made again whatever the frame is.
         /// </summary>
-        internal static void Publish(bool force)
+        internal static void Publish(int frame)
         {
             if (!Live) return;
-            long now = clock.ElapsedMilliseconds;
-            if (!force && publishedAt >= 0 && now - publishedAt < PublishEveryMs) return;
-            publishedAt = now;
+            var have = table;
+            bool zeroed = have != null && have[0] == 0;
+            if (frame == publishedFrame && !zeroed) return;
+            publishedFrame = frame;
             try
             {
                 var b = bind; var cfg = config;
@@ -624,9 +640,9 @@ namespace HumankindAssetFramework
                 var before = table;
                 table = data;
                 // The screen redraws its pins only when the game's own stealth data moved, and that follows the
-                // REGULAR value: a destroyer joining a scout changes the naval value alone. Say it the game's way.
+                // REGULAR value: a destroyer joining a scout changes the naval value alone. Say it the game's way,
+                // before the game asks (the hook runs in front of its copy).
                 if (!Same(before, data)) b.Dirtyfy.Invoke(ancillary, null);
-                if (!censusDone) { censusDone = true; Census(b, cfg); }
             }
             catch (Exception ex)
             {
@@ -642,12 +658,19 @@ namespace HumankindAssetFramework
             return true;
         }
 
-        /// <summary>Names in the file that are no unit or district of this game: said once, they have no effect.</summary>
-        static void Census(Bind b, R.Config cfg)
+        /// <summary>
+        /// Names in the file that are no unit or district of this game: said once per launch, they have no effect.
+        /// Asked for at every synchronization of a running session until the game's definitions are there, so the
+        /// line does not wait for someone to open the Intelligence screen. Simulation thread.
+        /// </summary>
+        internal static void CheckNamesOnce()
         {
+            if (censusDone || !Live) return;
+            var b = bind; var cfg = config;
             try
             {
-                if (!(b.GetDatabase?.Invoke(null, new object[] { b.Constructible }) is IEnumerable database)) return;
+                if (b.GetDatabase == null) { censusDone = true; return; }
+                if (!(b.GetDatabase.Invoke(null, new object[] { b.Constructible }) is IEnumerable database)) return;
                 var units = new HashSet<string>(StringComparer.Ordinal);
                 var districts = new HashSet<string>(StringComparer.Ordinal);
                 foreach (object definition in database)
@@ -656,13 +679,14 @@ namespace HumankindAssetFramework
                     if (b.UnitDefinitionType.IsInstanceOfType(definition)) units.Add(b.UnitName(definition)?.ToString() ?? "");
                     else if (b.DistrictDefinitionType.IsInstanceOfType(definition)) districts.Add(b.DistrictName(definition)?.ToString() ?? "");
                 }
-                if (units.Count == 0) return;   // the database is not the one expected: say nothing rather than call every name wrong
+                if (units.Count == 0 || districts.Count == 0) return;   // not loaded, or not the database expected: say nothing rather than call every name wrong
+                censusDone = true;
                 var unknownUnits = cfg.UnitRevealedBy.Keys.Concat(cfg.UnitFixed.Keys).Where(n => !units.Contains(n)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
                 var unknownDistricts = cfg.DistrictFixed.Keys.Where(n => !districts.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
                 if (unknownUnits.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownUnits.Length} unit name(s) in {R.FileName} are not units of this game (no effect): {string.Join(", ", unknownUnits)}");
                 if (unknownDistricts.Length > 0) Plugin.Log.LogWarning($"[NavalStealth] {unknownDistricts.Length} district name(s) in {R.FileName} are not districts of this game (no effect): {string.Join(", ", unknownDistricts)}");
             }
-            catch (Exception ex) { Plugin.Log.LogWarning("[NavalStealth] the names in " + R.FileName + " could not be checked against the game: " + ex.Message); }
+            catch (Exception ex) { censusDone = true; Plugin.Log.LogWarning("[NavalStealth] the names in " + R.FileName + " could not be checked against the game: " + ex.Message); }
         }
 
         // ---- the table's readers, any thread ----
@@ -681,7 +705,7 @@ namespace HumankindAssetFramework
         internal static int Against(int territory, int empire) => Cell(territory, empire, true);
 
         // ---- test seams ----
-        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); districtNames.Clear(); table = null; publishedAt = -1; }
+        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); districtNames.Clear(); table = null; publishedFrame = -1; }
     }
 
     [HarmonyPatch] internal static class Hk_NavalStealthRule
@@ -699,24 +723,49 @@ namespace HumankindAssetFramework
 
     [HarmonyPatch] internal static class Hk_NavalStealthTable
     {
-        static MethodBase turn, sync;
+        static MethodBase all, sync;
+        static FieldInfo screen, frame;
+        static PropertyInfo enabled;
+        static bool Ready => all != null && sync != null && screen != null && frame != null && enabled != null;
         // false = this class patches nothing (Harmony asks before it looks for targets, and again per target)
         static bool Prepare()
         {
             if (!NavalStealth.Bound) return false;
-            if (turn != null && sync != null) return true;
-            turn = AccessTools.Method(GameBinding.StealthAncillary, "NewTurnBegin_UpdateStealth");
+            if (Ready) return true;
+            // every screen's copy, one after the other: the forces list copies BEFORE the detection screen, and both
+            // look at the same "did the stealth data move" counter
+            all = GameBinding.InteropSnapshots == null ? null : AccessTools.Method(GameBinding.InteropSnapshots, "Synchronize", Type.EmptyTypes);
+            screen = GameBinding.InteropSnapshots == null ? null : AccessTools.Field(GameBinding.InteropSnapshots, "StealthCursorSnapshot");
+            enabled = GameBinding.StealthCursorSnapshot == null ? null : AccessTools.Property(GameBinding.StealthCursorSnapshot, "Enabled");
+            frame = AccessTools.Field(GameBinding.Sandbox, "Frame");
             // the snapshot's own (data, frame) overload: its base class has others of the name
             sync = GameBinding.StealthCursorSnapshot != null && GameBinding.StealthCursorData != null
                  ? AccessTools.Method(GameBinding.StealthCursorSnapshot, "Synchronize", new[] { GameBinding.StealthCursorData, typeof(int) }) : null;
-            if (turn != null && sync != null) return true;
-            Plugin.Log.LogWarning("[NavalStealth] NOT found: StealthCursorSnapshot.Synchronize - the Intelligence screen shows no naval values (the rule itself is not affected)");
+            if (Ready) return true;
+            Plugin.Log.LogWarning("[NavalStealth] NOT found: Snapshots.Synchronize, StealthCursorSnapshot.Synchronize or .Enabled, or Sandbox.Frame - the Intelligence screen shows no naval values (the rule itself is not affected)");
             return false;
         }
-        static IEnumerable<MethodBase> TargetMethods() => new[] { turn, sync };
-        // both run on the simulation thread; a turn start (the instance is the stealth rule itself, not the screen's
-        // snapshot) always publishes, the screen's own refresh at most twice a second
-        static void Postfix(object __instance) => NavalStealth.Publish(force: __instance != null && turn.DeclaringType.IsInstanceOfType(__instance));
+        static IEnumerable<MethodBase> TargetMethods() => new[] { all, sync };
+
+        // In FRONT of the game's copy, on the simulation thread. No instance = the round over every screen (ten times
+        // a second at most): it makes the table only while the detection data is asked for (the Intelligence screen,
+        // or a selected army). An instance = the detection data's own copy: that one was asked for by definition, also
+        // when it was switched on a moment after the round began.
+        static void Prefix(object __instance)
+        {
+            if (!NavalStealth.Live) return;
+            try
+            {
+                NavalStealth.CheckNamesOnce();
+                if (__instance == null)
+                {
+                    object data = screen.GetValue(null);
+                    if (data == null || !(bool)enabled.GetValue(data, null)) return;
+                }
+                NavalStealth.Publish((int)frame.GetValue(null));
+            }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:sync:" + ex.GetType().Name, "[NavalStealth] the naval values for the Intelligence screen could not be computed (first occurrence): " + ex); }
+        }
     }
 
     // The Intelligence screen: three widgets show a territory's detection, and each gets the naval value behind the

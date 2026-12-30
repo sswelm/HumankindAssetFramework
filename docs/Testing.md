@@ -9106,14 +9106,16 @@ territories and two tiles. One empire has, in the first territory, a scout saili
 and a patrol plane; in the second, under a 1.5 detection factor, a scout, a destroyer and a buoy; in the third a
 scout alone. Another empire has a hunter. The first empire's hidden units stand on the first tile (a submarine, a
 spy, a corvette, a submarine with a spy, and two squadrons: seaplanes and bombers) and on the second tile, in the
-territory where only the scout watches (a submarine and a spy). The game's own methods are then called:
+territory where only the scout watches (a submarine, a spy, and a submarine with a squadron of missiles aboard). The game's own methods are then called:
 `GetUnitCollectionStealthRegenFromSpecificTerritory`, `GetNumberOfTurnBeforeStealthDepleted` and `...Replenished`,
 `GetStealthRegenFailureFlag`, `GetTurnBeforeExhaustingStealth` and the turn pass `NewTurnBegin_UpdateStealth` for
-armies and for squadrons, each reaching the game's `GetBestStealthDetection` and its diplomacy test.
+armies and for squadrons, each reaching the game's `GetBestStealthDetection` and its diplomacy test. The screen's
+data goes through the game's own round over its snapshots (`Snapshots.Synchronize`, `Present`), with the detection
+screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Two runs, 36 and 9 checks:
+game or without a Unity editor the step is a SKIP. Two runs, 47 and 9 checks:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are;
@@ -9126,14 +9128,21 @@ game or without a Unity editor the step is a SKIP. Two runs, 36 and 9 checks:
     bombers to 15, and never below 0;
   - **where only a scout watches, the submarine is not under detection and regains 3 in the turn pass (21 to 24),
     while the spy beside it falls to 16**;
+  - **the submarine with missiles aboard stays hidden there for six turns, and so do the missiles** (both back at 30,
+    the spy at 0): the game takes all stealth from a ship whose squadron is found, and missiles are an air unit,
+    which the scout finds. Off the ship the same missiles would lose the regular 5;
   - under the 1.5 factor the spy would lose 9, the submarine 7.5 (the destroyer's 3 and the buoy's fixed 2, both
     under the factor), the mixed army 9 (there the regular value is the higher);
   - when the agreement that shields the first empire from the third ends, the third empire's hunter leads the naval
     value (9) while the second empire still leads the regular one;
   - an inactive buoy gives nothing;
-  - the table for the screen holds the same numbers per empire, an index outside it is 0, the turn pass itself
-    publishes it (also right after another publish), and a table that changed moves the game's own stealth frame,
-    which is what makes the screen redraw, while an unchanged one does not;
+  - the table for the screen holds the same numbers per empire, an index outside it is 0, and a table that changed
+    moves the game's own stealth frame, while an unchanged one does not;
+  - **the screen:** closed, no table is made; opened in a frame that has passed already, or just after a round began,
+    it has the table and is told to redraw; a change of the naval value alone reaches it in the frame it happens in,
+    and so does the next change right after; the change is said before the round's first screen copies; when nothing
+    changed it is not told; after a session's reset the table is made again, also at the same frame number;
+  - the one name in the file that is no unit is said once, after the definitions are there and not before;
 - **a game that changed is refused:** the turn pass's two reads are found for an army, then a squadron; the same
   method with the reads expected the other way round, with one more, or with one fewer, throws by name;
 - **a failure after going live switches the whole feature off:** reported through the hook class's own cleanup, it
@@ -9142,24 +9151,31 @@ game or without a Unity editor the step is a SKIP. Two runs, 36 and 9 checks:
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the six
   rewritten methods the control runs give the control's numbers, and nothing is published.
 
-Planted faults, 2026-12-30: nineteen in the patch each failed a named check here (the rule returning the regular
+Planted faults, 2026-12-30: twenty-seven in the patch each failed a named check here (the rule returning the regular
 value, an inactive district counted, a protecting agreement ignored, a mixed army taking its first or its last
 unit's kind, units on air patrol left out, a unit's own line not read, the wrong argument passed as the army, the
 table ignoring diplomacy, live without a file, only an army's first unit giving, the detection factor left out, the
 first hostile empire taken for the best, the records read from the wrong territory, a failure forgotten or not
-switching the feature off, a changed table not said or every publish said, a turn start not publishing), and twelve
-in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
+switching the feature off, a changed table not said or every publish said, the table made after the game's copy, held
+back a frame, not made again after a reset, or made with the screen closed, either of its two hooks acting alone,
+missiles aboard keeping their own kind, a squadron on an airfield losing its kind, the names checked before the
+definitions are there), and twelve in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
 gave the naval value was always its army's first unit, and no naval value above 0 stood under a detection factor.
-The scout now sails first and the second territory has a destroyer.
+The scout now sails first and the second territory has a destroyer. The second review of the same day found two
+faults the drill had passed, because it called the plugin's table instead of the game's round and had no squadron
+aboard a ship: a change of the naval value could stay unseen until something else happened in the game, and a land
+scout could unmask a submarine through its missiles.
 
-Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 1.7
-microseconds, one for a spy 40 nanoseconds, in a territory with two hostile armies of three units, one district and
-one patrol unit. A real territory holds more; nothing was measured in the game.
+Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 2
+microseconds, one for a spy 0.1, in a territory with two hostile armies of three units, one district and one patrol
+unit; one table for the screen takes 4.5 (nine empire-and-territory pairs). A real map holds more; nothing was
+measured in the game.
 
 What is not the game's code, said: the descriptors (the drill's own: a unit's detection and stealth pool, and a
 copy of the game's formula for a territory's detection, since the game's data bundles are not loaded), the unit and
-district definitions (bare objects with a name), the two-tile world, and three stubs (an entity registering itself
-with the sandbox, the refresh callback, the invisible status a stealth change sets). The inactive buoy is made by
+district definitions (bare objects with a name, in a database object of the game's own class), the two-tile world,
+and four stubs (an entity registering itself with the sandbox, the refresh callback, the invisible status a stealth
+change sets, and the question for that status, answered by "any stealth left"). The inactive buoy is made by
 setting the status field the plugin reads; that the game's own status tag follows that field is read from the
 game's code, not run.
 
@@ -9167,5 +9183,5 @@ What it cannot show: the two warning passes and the infiltration experience (fou
 rewritten and compiled but not run (they need the diplomacy and notification services); the guard that the feature
 goes live only when every one of the nine methods is rewritten is exercised only by its failure report, not by a
 method that really fails to patch; the Intelligence screen's hooks are applied to the real widgets' methods, but no
-widget is drawn, so the look of the second number is unseen; the check of the file's names against the game's
-database does not run (the database is not loaded).
+widget is drawn, so the look of the second number is unseen; the forces list's own snapshot is not in the round,
+only that the change is said before any screen copies.

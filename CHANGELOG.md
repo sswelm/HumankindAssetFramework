@@ -19,7 +19,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   regular one, on a territory's pin, in its tooltip and in the selected territory's line; the look is the config
   line `[Stealth] NavalStealthPinFormat`. Nothing is added to the game's data or to a save: the value is computed
   when it is asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
-  detection here" for a hidden army; without the file the branch falls through to the game's own instructions, and
+  detection here" for a hidden army (aircraft and missiles aboard a ship are found the way the ship is, because the
+  game unmasks a ship whose squadron is found); without the file the branch falls through to the game's own instructions, and
   a game that changed one of the nine methods switches the whole feature off with one warning, at start-up or
   later. One mistake in the file (a wrong value, a name that is no setting) switches the whole file off and the log
   names the setting. It changes the simulation: in multiplayer every player needs the same file and the same

@@ -71,6 +71,11 @@ are the game's own: a land unit carried over water is still a land unit, and a m
 An army is as hidden as its least hidden unit. So when the units of one army differ (a submarine sailing with a
 surface ship that is found by the regular value), the army is treated as `"both"`.
 
+**Aircraft and missiles aboard a ship** are found the way their ship is, whatever their own class or line says. The
+game takes away all of a ship's stealth the moment the squadron it carries is found, so stealthy missiles that a
+land scout can find would give away the submarine that carries them. On an airfield they follow their own class
+again.
+
 ### `navalDetection`: who gives naval detection
 
 - **`shareOfRegular`** is the class level. It says how much of the *regular* stealth detection a unit or district
@@ -108,12 +113,11 @@ detection.
 
 A name is the definition's name in the mod's data (for the ENC mod: `NavalUnit_Era6_Common_Destroyer`,
 `Extension_Base_SonarBuoy`), matched exactly, capitals included. A name that is no unit or district of the running
-game is said in the log, once, when the first game session computes its values:
+game is said in the log, once per launch, when the first game session starts:
 
     [NavalStealth] 1 unit name(s) in haf_naval_stealth.json are not units of this game (no effect): NavalUnit_Typo
 
-(That check reads the game's database of definitions, which the push gate's drill does not load: it has not run
-yet. Until it has been seen once, judge a name by its effect in the game.)
+(Drilled on the game's own database class holding the drill's few definitions, not yet seen with a real mod's.)
 
 ### Mistakes in the file
 
@@ -136,11 +140,16 @@ Good to know:
 On the Intelligence screen (the detection layer), wherever a territory's detection is shown, the naval value stands
 behind the game's own, in blue by default:
 
-- the round pin on each territory: your own detection, or the hostile one, as the screen's switch says;
+- the round pin on a territory: your own detection, or the hostile one, as the screen's switch says. The game draws
+  a pin only where a territory has a city, an outpost or a village: **open sea has no pin**, for either value;
 - the pin's tooltip: both the hostile value and yours;
 - the selected territory's line in the forces list.
 
-It is shown only where it is above 0. The values on the screen follow the simulation at most twice a second.
+It is shown only where it is above 0, and changes together with the game's own number.
+
+Two things beside the numbers still speak of the regular value only: the colour of the pin's rim (the empire with
+the best regular detection), and the sentence in the tooltip ("Provided by ...", or "No hostile detection on this
+territory", which can then stand beside a naval value).
 
 The tooltip has two detection labels, so there are four labels in all; none of them has been seen with the second
 number in it.
@@ -206,8 +215,10 @@ The same holds later: if another mod patches one of those methods so that HAF's 
 feature switches off for that launch, with one warning (`switched OFF for this launch`).
 
 Cost: while the file is not in use, one extra call per read. In use, a read for a ship walks every hostile army,
-patrol unit and district in the territory: about 1.7 microseconds in the drill's small territory (measured once,
-2026-12-30); nothing was measured in the game.
+patrol unit and district in the territory: about 2 microseconds in the drill's small territory (measured once,
+2026-12-30); nothing was measured in the game. The values for the screen are computed only while it is open or an
+army is selected, and only when something happened in the simulation: 4.5 microseconds for the drill's nine
+empire-and-territory pairs.
 
 Adding a real simulation property was tried first, and works: the engine finds properties by name in tables a
 plugin can extend. It was dropped because a data asset that *names* a property the engine does not know stops the

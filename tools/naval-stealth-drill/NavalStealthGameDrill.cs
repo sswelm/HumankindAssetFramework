@@ -18,11 +18,13 @@ using R = HumankindAssetFramework.NavalStealthRules;
 // for a territory.
 // What is NOT: the descriptors (the drill's own: a unit's detection and stealth pool, and a copy of the game's
 // formula for a territory's detection, since the game's data bundles are not loaded), the unit and district
-// definitions (bare objects with a name), the world (one tile), and three stubs: an entity registering itself with
-// the sandbox, the refresh callback, and the invisible status a stealth change sets.
+// definitions (bare objects with a name, in a database object of the game's own class), the world (two tiles), and
+// four stubs: an entity registering itself with the sandbox, the refresh callback, the invisible status a stealth
+// change sets, and the question for that status (answered here by "has any stealth left", which is when the game sets it).
 // What it cannot show: the two warning passes and the infiltration experience are rewritten and compiled but not
 // RUN (they need the diplomacy and notification services); the Intelligence screen's three hooks are applied to the
-// real widgets' methods but no widget is drawn.
+// real widgets' methods but no widget is drawn. The screen's DATA is the game's own code: the round over the
+// snapshots, the copy of the detection values, and the hand-over that tells the screen to redraw.
 //
 //   <exe> <Humankind_Data/Managed> <a scratch folder>      HAF_DRILL_STAGE=nofile: the hooks applied WITHOUT a file
 static class NavalStealthGameDrill
@@ -69,6 +71,7 @@ static class NavalStealthGameDrill
     static void Refresh() => repository.GetType().GetMethod("RefreshAll", ALL).Invoke(repository, null);
 
     public static bool Skip() => false;   // a Harmony prefix: the game's method body does not run
+    public static bool Invisible(object __instance, ref bool __result) { __result = Value(__instance, "StealthValue") > 0; return false; }
 
     // ---- entities, through the game's own allocator ----
     static ulong nextId = 1000;
@@ -148,6 +151,8 @@ static class NavalStealthGameDrill
     static readonly Dictionary<string, object> definitions = new Dictionary<string, object>();
     static object[,] embassy = new object[E, E];   // [of, toward]
     static object subArmy, spyArmy, corvetteArmy, mixedArmy, buoy, farSub, farSpy, seaplanes, bombers;
+    static object missileBoat, missiles;   // a submarine with a squadron of missiles aboard, where only a scout watches
+    static object snapshot; static Type tSnapshots;
     static readonly List<object> hiddenUnits = new List<object>();
 
     static object Definition(string type, string name)
@@ -308,9 +313,64 @@ static class NavalStealthGameDrill
         // ... and on tile 1 (territory 2, where only a scout watches) a submarine and a spy
         farSub = Collection("Army", "Armies", 0, 1, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
         farSpy = Collection("Army", "Armies", 0, 1, new[] { Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy") });
+        // ... and there a submarine with missiles aboard (an air unit with no line of its own: found by the regular value)
+        missileBoat = Collection("Army", "Armies", 0, 1, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
+        missiles = Collection("Squadron", "Squadrons", 0, 1, new[] { Hidden("AirUnitDefinition", "AirUnit_Missile", "U_Sub") });
+        Aboard(true);
         Protect(0, 2, true);   // empire 0 and empire 2 have an agreement: 2's detection does not count against 0
         ResetStealth();
     }
+    static void Aboard(bool on)
+    {
+        Point(missileBoat, "DependentSquadron", on ? missiles : null);
+        Point(missiles, "AircraftCarrierArmy", on ? missileBoat : null);
+    }
+
+    // ---- the screen's data: the game's own round over its snapshots, with the detection screen's the only one in it ----
+    static void BuildScreen()
+    {
+        var sandbox = T("Amplitude.Mercury.Sandbox.Sandbox");
+        object world = Field(sandbox, "World").GetValue(null);
+        Set(world, "Territories", CastArray(territories, T(SIM + "Territory")));
+        var manager = T("Amplitude.Mercury.Sandbox.SandboxManager");
+        object running = FormatterServices.GetUninitializedObject(sandbox);   // LocalEmpireIndex 0: empire 0 is the player
+        Field(manager, "Sandbox").SetValue(null, running);
+        tSnapshots = T("Amplitude.Mercury.Interop.Snapshots");
+        snapshot = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthCursorSnapshot"), true);
+        Field(tSnapshots, "StealthCursorSnapshot").SetValue(null, snapshot);
+        var list = Array.CreateInstance(T("Amplitude.Mercury.Interop.Snapshot"), 1);
+        list.SetValue(snapshot, 0);
+        Field(tSnapshots, "snapshots").SetValue(null, list);
+        snapshot.GetType().BaseType.BaseType.GetMethod("InitializeOnLoad", ALL | BindingFlags.DeclaredOnly).Invoke(snapshot, null);
+    }
+    // one round of the game's synchronization at a simulation frame, then the main thread's side of it: true = the
+    // screen was told that its data changed (which is what makes it redraw)
+    static bool Round(int frame)
+    {
+        Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "Frame").SetValue(null, frame);
+        long before = (long)Get(snapshot, "PresentationSynchronizeCount");
+        tSnapshots.GetMethod("Synchronize", ALL).Invoke(null, null);
+        tSnapshots.GetMethod("Present", ALL).Invoke(null, null);
+        return (long)Get(snapshot, "PresentationSynchronizeCount") != before;
+    }
+    // runs behind HAF's own prefix of the round, in front of the first screen's copy
+    static int frameAtRoundStart; static bool openInsideRound;
+    public static void RoundStarts()
+    {
+        frameAtRoundStart = (int)Get(ancillary, "frame");
+        if (openInsideRound) { openInsideRound = false; Call(snapshot, "Start"); }
+    }
+    // the definitions of this drill in the game's own database class, where the game keeps every unit and district
+    static void LoadDefinitions()
+    {
+        var databases = T("Amplitude.Framework.Databases");
+        var element = T(DATA + "ConstructibleDefinition");
+        var make = databases.GetMethods(ALL).First(m => m.Name == "GetDatabase" && m.IsGenericMethodDefinition).MakeGenericMethod(element);
+        object database = make.Invoke(null, new object[] { true });
+        foreach (var d in definitions.Values) Call(database, "Add", d);
+    }
+    static int frameNumber = 100;
+    static void Publish() => NavalStealth.Publish(++frameNumber);
     static Array CastArray(object[] items, Type element) { var a = Array.CreateInstance(element, items.Length); items.CopyTo(a, 0); return a; }
     static string ConcreteDistrictDefinition()
     {
@@ -344,14 +404,14 @@ static class NavalStealthGameDrill
                         $" | under {UnderDetection(subArmy)} {UnderDetection(spyArmy)} {UnderDetection(farSub)} {UnderDetection(farSpy)} {UnderDetection(seaplanes)}" +
                         $" | exhausts {Exhausts(subArmy, records[0 * E + 1])} | to full {TurnsToFull(subArmy, 0) == int.MaxValue} {TurnsToFull(farSub, 2) == int.MaxValue}";
         Turn();
-        string after = Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) + " | far " + Stealth(farSub, farSpy) + " | air " + Stealth(seaplanes, bombers);
+        string after = Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) + " | far " + Stealth(farSub, farSpy) + " | air " + Stealth(seaplanes, bombers) + " | aboard " + Stealth(missileBoat, missiles);
         ResetStealth();
         return before + " | after a turn " + after;
     }
     // every hidden army or squadron loses the regular 6 in territory 0 (empire 1: scout 5 + buoy 1), would lose 9
     // in territory 1 ((scout 5 + buoy 1) x 1.5), and loses 5 in territory 2 (a scout): whatever it is
     const string VanillaExpected = "regen -6000 -6000 -9000 | turns 4 4 3 | under True True True True True | exhausts 4 | to full True True" +
-                                   " | after a turn 15 15 15 15 | far 16 16 | air 15 15";
+                                   " | after a turn 15 15 15 15 | far 16 16 | air 15 15 | aboard 16 16";
 
     static int Main(string[] args)
     {
@@ -398,9 +458,12 @@ static class NavalStealthGameDrill
         h.Patch(tEntity.GetMethod("OnAllocated", ALL | BindingFlags.DeclaredOnly), prefix: skip);
         h.Patch(tEntity.GetMethod("OnRefreshed", ALL | BindingFlags.DeclaredOnly), prefix: skip);
         h.Patch(tAncillary.GetMethod("UpdateStealthStatus", ALL), prefix: skip);
+        var tCollection = T(SIM + "UnitCollection");
+        h.Patch(AccessTools.Method(tCollection, "HasStatus", new[] { tStaticString }), prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(Invisible))));
         tController.GetMethod("Initialize", ALL).Invoke(null, null);
         repository = Field(tController, "EntityRepository").GetValue(null);
         BuildWorld();
+        BuildScreen();
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hooks not applied ---");
         Check("the fixture: empire 1's detection is 6 in territory 0 (scout 5 + buoy 1), 9 in territory 1 ((scout 5 + buoy 1) x 1.5), 5 in territory 2; empire 2's is 1",
@@ -436,8 +499,9 @@ static class NavalStealthGameDrill
             Check("without the file the feature is not live, and the log says why", !NavalStealth.Live && log.Any(l => l.Contains("no " + R.FileName + " in BepInEx/config")), string.Join(" / ", log));
             string same = Vanilla();
             Check("hooked without a file: the same numbers as the unhooked game, through the rewritten methods", same == VanillaExpected, same);
-            NavalStealth.Publish(force: true);
-            Check("no naval value is published", NavalStealth.Own(0, 1) == 0 && NavalStealth.Against(0, 0) == 0);
+            Call(snapshot, "Start");
+            bool copied = Round(200);
+            Check("no naval value is published, and the game's own copy for the screen still runs", copied && NavalStealth.Own(0, 1) == 0 && NavalStealth.Against(0, 0) == 0);
             return Finish();
         }
 
@@ -464,8 +528,6 @@ static class NavalStealthGameDrill
         Turn();
         Check("THE TURN: the submarine falls 21 -> 14, the spy -> 15, the corvette -> 15, both units of the mixed army -> 14",
               Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "14 15 15 14", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
-        Check("the turn pass itself published the table (no call from the drill): empire 1's naval value in territory 0 is 7",
-              NavalStealth.Own(0, 1) == 7000 && NavalStealth.Against(0, 0) == 7000, $"{NavalStealth.Own(0, 1)} {NavalStealth.Against(0, 0)}");
         Check("THE TURN, where only a scout watches: the submarine is not found and REGAINS 3 (21 -> 24), the spy beside it falls to 16",
               Stealth(farSub, farSpy) == "24 16", Stealth(farSub, farSpy));
         Check("THE TURN, squadrons: the seaplanes (found by the naval value, their own line) fall to 14, the bombers to 15",
@@ -474,12 +536,56 @@ static class NavalStealthGameDrill
         Check("a second turn: 7, 9, 9, 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "7 9 9 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
         Turn(); Turn();
         Check("found, and never below 0: 0, 0, 0, 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "0 0 0 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
-        // a turn start publishes at once, also within the half second in which the screen's own refresh would wait
-        Protect(0, 2, false);
-        Turn();
-        Check("a turn start right after another publishes anew: the agreement ended, 9 against empire 0", NavalStealth.Against(0, 0) == 9000, NavalStealth.Against(0, 0).ToString());
-        Protect(0, 2, true);
         ResetStealth();
+
+        // MISSILES ABOARD: the game strips a ship of its stealth the moment the squadron on board is found
+        for (int i = 0; i < 6; i++) Turn();
+        Check("six turns where only a scout watches: the submarine with missiles aboard is still hidden, and so are they (both full again, 30); the spy beside them is found",
+              Stealth(missileBoat, missiles, farSpy) == "30 30 0", Stealth(missileBoat, missiles, farSpy));
+        ResetStealth();
+        Aboard(false);
+        Check("the same missiles off the ship are an air unit again: they would lose the regular 5 there", Regen(missiles, 2) == -5000, Regen(missiles, 2).ToString());
+        Aboard(true);
+        Check("aboard they follow the ship where sonar watches too: -7 in territory 0, like the submarine", Regen(missiles, 0) == -7000 && Regen(missileBoat, 0) == -7000, $"{Regen(missiles, 0)} {Regen(missileBoat, 0)}");
+        ResetStealth();
+
+        // ---- the screen's data, through the game's own round over its snapshots ----
+        h.Patch(tSnapshots.GetMethod("Synchronize", ALL), prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(RoundStarts))) { priority = Priority.Last });
+        Round(300);
+        Check("nobody looks at detection: a round of the game's synchronization makes no table", NavalStealth.Own(0, 1) == 0 && NavalStealth.Against(0, 0) == 0);
+        Check("a file name that is no unit is not claimed while the game's definitions are not there", !log.Any(l => l.Contains("are not units of this game")));
+        LoadDefinitions();
+        Round(301); Round(302);
+        Check("the definitions there: the one wrong name is said, once, without the screen being open", log.Count(l => l.StartsWith("Warning") && l.Contains("1 unit name(s)") && l.EndsWith("(no effect): NavalUnit_Typo")) == 1 && !log.Any(l => l.Contains("district name(s)")),
+              string.Join(" / ", log.Where(l => l.Contains("name(s)"))));
+        Call(snapshot, "Start");
+        bool told = Round(302);
+        Check("the screen opens, in a frame that has passed already: the table is there and the screen is told", told && NavalStealth.Own(0, 1) == 7000 && NavalStealth.Against(0, 0) == 7000, $"{told} {NavalStealth.Own(0, 1)} {NavalStealth.Against(0, 0)}");
+        Check("nothing happened (the next frame is the same world): the screen is not told", !Round(303));
+        // the agreement that shields empire 0 from empire 2 ends: the regular best stays empire 1's 6, the naval best becomes 9
+        Protect(0, 2, false);
+        told = Round(304);
+        Check("a change of the naval value ALONE reaches the screen in the frame it happens in: 9, and the screen is told", told && NavalStealth.Against(0, 0) == 9000, $"{told} {NavalStealth.Against(0, 0)}");
+        Check("... and is said before the FIRST screen of the round copies (the forces list copies ahead of the detection screen)", frameAtRoundStart == 304, frameAtRoundStart.ToString());
+        Protect(0, 2, true);
+        told = Round(305);
+        Check("... and the next change right after it does too, with no wait: 7, and the screen is told", told && NavalStealth.Against(0, 0) == 7000, $"{told} {NavalStealth.Against(0, 0)}");
+        Call(snapshot, "Stop");
+        Protect(0, 2, false);
+        Round(306);
+        Check("the screen closed: no table is made any more", NavalStealth.Against(0, 0) == 7000, NavalStealth.Against(0, 0).ToString());
+        openInsideRound = true;
+        told = Round(307);
+        Check("the screen opened just after a round began: its own copy in that round has the table", told && NavalStealth.Against(0, 0) == 9000 && !openInsideRound, $"{told} {NavalStealth.Against(0, 0)}");
+        Call(snapshot, "Stop");
+        int cleared = SessionState.Reset(SessionScope.Model);
+        bool gone = NavalStealth.Own(0, 1) == 0;
+        Call(snapshot, "Start");
+        Protect(0, 2, true);
+        Round(307);
+        Check("a new session zeroes the table, and it is made again even when its frame number is the last one's", cleared > 0 && gone && NavalStealth.Own(0, 1) == 7000, $"{gone} {NavalStealth.Own(0, 1)}");
+        Call(snapshot, "Stop");
+        frameNumber = 400;
 
         // territory 1: a scout, a destroyer and a buoy under a 1.5 factor. Regular (5 + 1) x 1.5 = 9, naval (3 + 2) x 1.5 = 7.5.
         Check("a territory with a 1.5 detection factor: the spy would lose 9 there, the submarine 7.5 (destroyer 3 + the buoy's fixed 2, both under the factor), the mixed army 9 (there the regular value is the higher)",
@@ -495,7 +601,7 @@ static class NavalStealthGameDrill
         Check("another empire leads the naval value: the submarine -9 (empire 2's hunter), the spy still -6 (empire 1)",
               Regen(subArmy, 0) == -9000 && Regen(spyArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 3 && Regen(mixedArmy, 0) == -9000,
               $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {TurnsLeft(subArmy, 0)} {Regen(mixedArmy, 0)}");
-        NavalStealth.Publish(force: true);
+        Publish();
         Check("the table: own naval value per empire in territory 0 is 0, 7, 9; in territory 1 only empire 1's 7.5; in territory 2 nothing",
               NavalStealth.Own(0, 0) == 0 && NavalStealth.Own(0, 1) == 7000 && NavalStealth.Own(0, 2) == 9000
               && NavalStealth.Own(1, 0) == 0 && NavalStealth.Own(1, 1) == 7500 && NavalStealth.Own(1, 2) == 0 && NavalStealth.Against(1, 0) == 7500
@@ -505,7 +611,7 @@ static class NavalStealthGameDrill
               NavalStealth.Against(0, 0) == 9000 && NavalStealth.Against(0, 1) == 9000 && NavalStealth.Against(0, 2) == 7000,
               $"{NavalStealth.Against(0, 0)} {NavalStealth.Against(0, 1)} {NavalStealth.Against(0, 2)}");
         Protect(0, 2, true);
-        NavalStealth.Publish(force: true);
+        Publish();
         Check("the agreement back: 7 against empire 0, and an index outside the table is 0",
               NavalStealth.Against(0, 0) == 7000 && NavalStealth.Own(3, 1) == 0 && NavalStealth.Own(0, 3) == 0 && NavalStealth.Against(-1, 0) == 0 && NavalStealth.Own(0, -1) == 0,
               NavalStealth.Against(0, 0).ToString());
@@ -514,17 +620,15 @@ static class NavalStealthGameDrill
         Func<int> stealthFrame = () => (int)Get(ancillary, "frame");
         fSandboxFrame.SetValue(null, 41);
         Protect(0, 2, false);
-        NavalStealth.Publish(force: true);
+        Publish();
         int moved = stealthFrame();
         fSandboxFrame.SetValue(null, 42);
-        NavalStealth.Publish(force: true);
+        Publish();
         int still = stealthFrame();
         Protect(0, 2, true);
-        NavalStealth.Publish(force: true);
+        Publish();
         Check("a changed table tells the game's stealth data it changed (its frame moves to the sandbox's), an unchanged one does not",
               moved == 41 && still == 41 && stealthFrame() == 42, $"{moved} {still} {stealthFrame()}");
-        Check("a name in the file that is no unit of the game would be said: here the game's database is not loaded, so nothing is claimed",
-              !log.Any(l => l.Contains("are not units of this game")), string.Join(" / ", log.Where(l => l.Contains("not units"))));
 
         // an inactive buoy gives nothing: the game counts a district's detection only while its status is None
         var fStatus = Field(buoy.GetType(), "DistrictStatus");
@@ -557,6 +661,9 @@ static class NavalStealthGameDrill
         double regularNs = watch.Elapsed.TotalMilliseconds * 1e6 / rounds;
         Console.WriteLine(FormattableString.Invariant($"      measured: one read for a submarine {navalNs:F0} ns, for a spy {regularNs:F0} ns (this fixture: 3 empires, 2 hostile armies of 3 units, 1 district, 1 patrol unit in the territory)"));
         if (sum == 0) Console.WriteLine("      (the measured reads returned nothing)");
+        watch.Restart();
+        for (int i = 0; i < 20000; i++) Publish();
+        Console.WriteLine(FormattableString.Invariant($"      measured: one table for the screen {watch.Elapsed.TotalMilliseconds * 1000 / 20000:F1} us (3 empires x 3 territories, 5 units and 2 districts that count)"));
 
         // ---- a rewrite that fails later switches the whole feature off, and it stays off ----
         NavalStealth.Settle(new InvalidOperationException("planted by the drill"));
