@@ -1296,7 +1296,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
 - **Maintainability**: ~~the static bake's `BuildInner` grew from 635 to 904 lines in ten days~~ (**SPLIT 2026-12-28**:
   `UniversalBaker.StaticBake`, 25 stage methods in a file of its own, 29 real bakes the same from the old code and the
   new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines: **SPLIT 2026-12-30**, 22 stage methods, 45 real
-  cases the same; "The animated bake in named stages"); the atomic replace
+  cases the same; "The animated bake in named stages"); measured 2026-12-30, the longest methods left are
+  `BlenderDeploy.Decide` (1,370 lines, not listed before; its file is unchanged since 2026-11-09), `RunStage4` of the vehicle
+  rig (810) and the `OnGUI` of the Model Factory (809), Animation Lab (755) and Model Workshop (661); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
   byte on 58 models; Testing.md, "The fuse run in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
