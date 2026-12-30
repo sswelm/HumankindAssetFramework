@@ -870,14 +870,14 @@ static class NavalStealthGameDrill
         Check("the pin: the hostile naval 7 on a second line under the regular 6; with the switch the other way the player's own 7; and the game's text alone where only a scout watches",
               said == "6 [StealthDetection]/<c=6EC6FF>7 [StealthDetection]</c>; 6 [StealthDetection]/<c=6EC6FF>7 [StealthDetection]</c>; 6 [StealthDetection]", said);
         said = $"{SelectedLine(0, 1)}; {SelectedLine(2, 1)}";
-        Check("the selected territory's line: your own naval 7, and a 0 said where only a scout watches", said == "0   <c=6EC6FF>Naval 7</c>; 0   <c=6EC6FF>Naval 0</c>", said);
+        Check("the selected territory's line: your own naval 7, and a 0 said where only a scout watches", said == "Land 0   <c=6EC6FF>Naval 7</c>; Land 0   <c=6EC6FF>Naval 0</c>", said);
         said = Popup(0, 0);
-        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7, your own 0", said == "0   <c=6EC6FF>Naval 7</c> | 4   <c=6EC6FF>Naval 0</c>", said);
-        Check("... and it says what the second number is, behind the game's own sentence",
-              about == NoOther + "\n<c=6EC6FF>Naval</c> detection finds hidden ships. Regular detection finds hidden land units and aircraft. Some units have a setting of their own.", about);
+        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7, your own 0", said == "Land 0   <c=6EC6FF>Naval 7</c> | Land 4   <c=6EC6FF>Naval 0</c>", said);
+        Check("... and it says what the two numbers are, behind the game's own sentence",
+              about == NoOther + "\n<c=FFFFFF>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft.\n<c=6EC6FF>Naval</c> comes from ships, certain units and certain districts. It finds hidden ships.\nSome units have a setting of their own.", about);
         said = $"{Popup(0, 1)}; {Popup(2, 0)}";
         Check("the popup for the empire that watches: your own naval 7, and 9 against it (the third empire's hunter); and for the territory where only a scout watches: 0 and 0",
-              said == "0   <c=6EC6FF>Naval 9</c> | 4   <c=6EC6FF>Naval 7</c>; 0   <c=6EC6FF>Naval 0</c> | 4   <c=6EC6FF>Naval 0</c>", said);
+              said == "Land 0   <c=6EC6FF>Naval 9</c> | Land 4   <c=6EC6FF>Naval 7</c>; Land 0   <c=6EC6FF>Naval 0</c> | Land 4   <c=6EC6FF>Naval 0</c>", said);
         said = $"{Popup(99, 0)}; {about}; {Popup(0, 0, otherPopupAsks: true)}";
         Check("a territory the table does not have, or a popup that was not the last to ask: the game's own text, no number made up", said == "0 | 4; " + NoOther + "; 0 | 4", said);
         Check("nothing happened (the next frame is the same world): the screen is not told", !Round(303));

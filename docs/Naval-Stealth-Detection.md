@@ -145,30 +145,31 @@ with the game's own, in blue by default:
 - the round pin on a territory, on a second line: your own detection, or the hostile one, as the screen's switch
   says. The game draws a pin only where a territory has a city, an outpost or a village: **open sea has no pin**, for
   either value. A naval value of 0 is not shown on a pin;
-- the pin's popup: both the hostile value and yours, a 0 too, and under the last heading a line that says which value
-  finds which hidden units, made from your settings file;
+- the pin's popup: both the hostile value and yours, a 0 too, and under the last heading what the two numbers are:
+  where each comes from and which hidden units it finds, made from your settings file;
 - the selected territory's line in the forces list, a 0 too.
 
-They change together with the game's own number. The word "Naval" and the popup's line are English in every language.
+They change together with the game's own number. In the popup and the selected line the regular value is called
+"Land" and the second one "Naval". "Land" is only its name: with the default settings it finds hidden aircraft too, as
+the popup's text says. Both words and that text are English in every language.
 
 Two things beside the numbers still speak of the regular value only: the colour of the pin's rim (the empire with
 the best regular detection), and the sentence in the popup ("Provided by ...", or "No hostile detection on this
 territory", which can then stand beside a naval value).
 
-The pin's number has been seen in the game in its first form, on one line, where the game cut it off and closed it
-with a dot. The two-line pin, the popup and the selected line were checked on the game's own code only.
+The pin and the popup have been seen in the game (2026-12-30). The selected line was checked on the game's own code only.
 
 The look is two lines of the config in `BepInEx/config/` (the plugin's `.cfg`), section `[Stealth]`. `{0}` is the
 game's own text, `{1}` the naval value, `\n` a new line; the rest is the game's own text markup, so the symbol, the
 word and the colour can be changed without a rebuild:
 
     NavalStealthPinText = {0}\n<c=6EC6FF>{1} [StealthDetection]</c>
-    NavalStealthLabelText = {0}   <c=6EC6FF>Naval {1}</c>
+    NavalStealthLabelText = Land {0}   <c=6EC6FF>Naval {1}</c>
 
 The first is the pin, the second the popup and the selected line. The pin is small: a line that does not fit in the
 circle is cut by the game and ends in a dot. The game has no ship or anchor symbol; `[DetectionRange]` and
 `[StealthDetection]` are two it does have. An empty value hides the naval value there (the rule itself is not
-affected); for the popup it hides the explaining line too.
+affected); for the popup it hides the explanation too.
 
 The numbers a hidden army's own panel shows (stealth lost or gained per turn, turns until it is found) come from the
 rule itself, so by the code they are right for either kind.

@@ -307,7 +307,7 @@ namespace HumankindAssetFramework.Tests
         public void ThePinKeepsTheGamesTextAndGetsTheNavalValueUnderIt()
         {
             Assert.Equal("4 [StealthDetection]\n<c=6EC6FF>2 [StealthDetection]</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000));
-            Assert.Equal("4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000));
+            Assert.Equal("Land 4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000));
             Assert.Equal("4 / 3", R.PinText("{0} / {1}", "4", 2500));
             // no naval detection: the game's own text, untouched
             Assert.Equal("4[StealthDetection]", R.PinText(R.DefaultPinText, "4[StealthDetection]", 0));
@@ -323,20 +323,30 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void WhereTheReaderAskedAboutTheTerritoryANavalValueOfZeroIsShownToo()
         {
-            Assert.Equal("4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", 0, true));
-            Assert.Equal("4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", -1, true));
-            Assert.Equal("4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000, true));
+            Assert.Equal("Land 4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", 0, true));
+            Assert.Equal("Land 4   <c=6EC6FF>Naval 0</c>", R.PinText(R.DefaultLabelText, "4", -1, true));
+            Assert.Equal("Land 4   <c=6EC6FF>Naval 2</c>", R.PinText(R.DefaultLabelText, "4", 2000, true));
             Assert.Equal("4", R.PinText("", "4", 0, true));   // an empty format still switches it off
         }
 
+        const string LandIs = "<c=FFFFFF>Land</c> is the game's normal detection, from any unit or district.";
+
         [Theory]
-        [InlineData("regular", "naval", "regular", "", "<c=6EC6FF>Naval</c> detection finds hidden ships. Regular detection finds hidden land units and aircraft.")]
-        [InlineData("regular", "both", "naval", "", "<c=6EC6FF>Naval</c> detection finds hidden aircraft. The higher of the two values finds hidden ships. Regular detection finds hidden land units.")]
-        [InlineData("naval", "naval", "naval", "", "<c=6EC6FF>Naval</c> detection finds hidden land units, ships and aircraft.")]
-        [InlineData("regular", "regular", "regular", "\"NavalUnit_Submarine\": \"naval\"", "<c=6EC6FF>Naval</c> detection finds no class of hidden units by itself. Regular detection finds hidden land units, ships and aircraft. Some units have a setting of their own.")]
-        [InlineData("both", "both", "both", "", "<c=6EC6FF>Naval</c> detection finds no class of hidden units by itself. The higher of the two values finds hidden land units, ships and aircraft.")]
+        [InlineData("regular", "naval", "regular", "", " It finds hidden land units and aircraft.\n<c=6EC6FF>Naval</c> comes from ships. It finds hidden ships.")]
+        [InlineData("regular", "both", "naval", "", " It finds hidden land units.\n<c=6EC6FF>Naval</c> comes from ships. It finds hidden aircraft.\nThe higher of the two finds hidden ships.")]
+        [InlineData("naval", "naval", "naval", "", "\n<c=6EC6FF>Naval</c> comes from ships. It finds hidden land units, ships and aircraft.")]
+        [InlineData("regular", "regular", "regular", "\"NavalUnit_Submarine\": \"naval\"", " It finds hidden land units, ships and aircraft.\n<c=6EC6FF>Naval</c> comes from ships.\nSome units have a setting of their own.")]
+        [InlineData("both", "both", "both", "", "\n<c=6EC6FF>Naval</c> comes from ships.\nThe higher of the two finds hidden land units, ships and aircraft.")]
         public void ThePopupSaysWhichValueFindsWhat(string land, string sea, string air, string units, string said) =>
-            Assert.Equal(said, R.Explain(Read("{ \"revealedBy\": { \"land\": \"" + land + "\", \"sea\": \"" + sea + "\", \"air\": \"" + air + "\", \"units\": { " + units + " } } }")));
+            Assert.Equal(LandIs + said, R.Explain(Read("{ \"revealedBy\": { \"land\": \"" + land + "\", \"sea\": \"" + sea + "\", \"air\": \"" + air + "\", \"units\": { " + units + " } } }")));
+
+        [Theory]
+        [InlineData("\"shareOfRegular\": { \"sea\": 1 }, \"districts\": { \"Extension_Buoy\": 2 }", " comes from ships and certain districts.")]
+        [InlineData("\"shareOfRegular\": { \"land\": 0.1, \"sea\": 0, \"air\": 1, \"districts\": 0.5 }, \"units\": { \"A\": 3 }, \"districts\": { \"B\": 2 }", " comes from land units, aircraft, certain units and districts.")]
+        [InlineData("\"shareOfRegular\": { \"sea\": 1 }, \"units\": { \"A\": 0 }, \"districts\": { \"B\": 0 }", " comes from ships.")]   // a fixed 0 gives nothing
+        [InlineData("\"shareOfRegular\": { \"sea\": 0 }", " detection is given by nothing.")]
+        public void ThePopupSaysWhereTheNavalValueComesFrom(string navalDetection, string said) =>
+            Assert.Contains("\n<c=6EC6FF>Naval</c>" + said + " It finds hidden ships.", R.Explain(Read("{ \"navalDetection\": { " + navalDetection + " } }")));
 
         [Fact]
         public void AFormatCannotLoseTheRegularValueOrThrow()

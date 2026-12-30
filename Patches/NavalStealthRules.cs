@@ -43,8 +43,9 @@ namespace HumankindAssetFramework
         /// is cut by the game and closed with a dot.</summary>
         internal const string DefaultPinText = "{0}\n" + NavalColour + "{1} [StealthDetection]" + ColourEnd;
 
-        /// <summary>The same for the pin's popup and the selected territory's line, which have the room for the word.</summary>
-        internal const string DefaultLabelText = "{0}   " + NavalColour + "Naval {1}" + ColourEnd;
+        /// <summary>The same for the pin's popup and the selected territory's line, which have the room for words. "Land" is the
+        /// regular value's name there: what else it finds is in the popup's sentence (Explain).</summary>
+        internal const string DefaultLabelText = "Land {0}   " + NavalColour + "Naval {1}" + ColourEnd;
 
         internal sealed class Config
         {
@@ -243,31 +244,47 @@ namespace HumankindAssetFramework
             (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// What the popup says about the second number, from the file's own settings: which hidden units each value
-        /// finds. English only: the game's language files are the game's.
+        /// What the popup says about the two numbers, a line each, from the file's own settings: where the value comes
+        /// from and which hidden units it finds. English only: the game's language files are the game's.
         /// </summary>
         internal static string Explain(Config cfg)
         {
-            string naval = Classes(cfg, Kind.Naval), both = Classes(cfg, Kind.Both), regular = Classes(cfg, Kind.Regular);
-            var sb = new System.Text.StringBuilder(NavalColour + "Naval" + ColourEnd + " detection finds ");
-            sb.Append(naval == null ? "no class of hidden units by itself." : "hidden " + naval + ".");
-            if (both != null) sb.Append(" The higher of the two values finds hidden ").Append(both).Append('.');
-            if (regular != null) sb.Append(" Regular detection finds hidden ").Append(regular).Append('.');
-            if (cfg.UnitRevealedBy.Count > 0) sb.Append(" Some units have a setting of their own.");
+            string regular = Classes(cfg, Kind.Regular), naval = Classes(cfg, Kind.Naval), both = Classes(cfg, Kind.Both);
+            var sb = new System.Text.StringBuilder("<c=FFFFFF>Land" + ColourEnd + " is the game's normal detection, from any unit or district.");
+            if (regular != null) sb.Append(" It finds hidden ").Append(regular).Append('.');
+            string givers = NavalGivers(cfg);
+            sb.Append('\n').Append(NavalColour + "Naval" + ColourEnd).Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
+            if (naval != null) sb.Append(" It finds hidden ").Append(naval).Append('.');
+            if (both != null) sb.Append("\nThe higher of the two finds hidden ").Append(both).Append('.');
+            if (cfg.UnitRevealedBy.Count > 0) sb.Append("\nSome units have a setting of their own.");
             return sb.ToString();
         }
         [ProcessLived("three words of the popup, never written")]
         static readonly string[] ClassNames = { "land units", "ships", "aircraft" };   // by UnitClass
         static string Classes(Config cfg, Kind kind)
         {
-            string all = null, last = null;
-            for (int c = 0; c < ClassNames.Length; c++)
-            {
-                if (cfg.RevealedBy[c] != kind) continue;
-                if (last != null) all = all == null ? last : all + ", " + last;
-                last = ClassNames[c];
-            }
-            return all == null ? last : all + " and " + last;
+            var names = new List<string>();
+            for (int c = 0; c < ClassNames.Length; c++) if (cfg.RevealedBy[c] == kind) names.Add(ClassNames[c]);
+            return Listed(names);
+        }
+        // the file's own names are the game's internal ones, so a thing with a value of its own is "certain units"
+        static string NavalGivers(Config cfg)
+        {
+            var names = new List<string>();
+            for (int c = 0; c < ClassNames.Length; c++) if (cfg.Share[c] > 0) names.Add(ClassNames[c]);
+            if (AnyAboveZero(cfg.UnitFixed)) names.Add("certain units");
+            if (cfg.DistrictShare > 0) names.Add("districts"); else if (AnyAboveZero(cfg.DistrictFixed)) names.Add("certain districts");
+            return Listed(names);
+        }
+        static bool AnyAboveZero(Dictionary<string, int> values)
+        {
+            foreach (int v in values.Values) if (v > 0) return true;
+            return false;
+        }
+        static string Listed(List<string> names)
+        {
+            int last = names.Count - 1;
+            return last < 0 ? null : last == 0 ? names[0] : string.Join(", ", names.GetRange(0, last)) + " and " + names[last];
         }
 
         /// <summary>

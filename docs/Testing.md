@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 75 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 79 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9157,7 +9157,7 @@ game or without a Unity editor the step is a SKIP. Two runs, 58 and 14 checks:
   - **the labels**, written by the game's own methods on the game's own widget classes: the pin says the regular 6 and
     under it the naval 7, for either side of the screen's switch, and the 6 alone where only a scout watches; the
     selected territory's line says 7, and 0 for the scout's territory; the popup says hostile 7 and own 0 for one
-    empire, 9 and 7 for the other, 0 and 0 for the scout's territory, and which value finds what. The popup goes the
+    empire, 9 and 7 for the other, 0 and 0 for the scout's territory, and what the two values are. The popup goes the
     game's whole way: it fills its request, the answer comes, the game clears the request, then the labels are
     written. For a territory the table does not have, or a popup that was not the last to ask, the game's text stands;
   - the one name in the file that is no unit is said once, after the definitions are there and not before;
@@ -9181,7 +9181,7 @@ definitions are there, each of the two warnings and the infiltration left as the
 skipped where the regular one is 0, six in the hint under the cursor, and eight in the labels: the popup reading the
 request the game has cleared, using what another popup asked, a number for an unknown territory, hostile and own
 swapped, no explanation, the pin ignoring the switch or showing a 0, the selected line showing the hostile value), and
-sixteen in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
+nineteen in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
 gave the naval value was always its army's first unit, and no naval value above 0 stood under a detection factor.
 The scout now sails first and the second territory has a destroyer. The second review of the same day found two
 faults the drill had passed, because it called the plugin's table instead of the game's round and had no squadron

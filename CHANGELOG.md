@@ -10,15 +10,15 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Ships can have a detection value of their own (2026-12-29; of it only the number on a pin has been seen in the game).** The game wears every
+- **Ships can have a detection value of their own (2026-12-29; of it only the pin and its popup have been seen in the game).** The game wears every
   hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer
   does. With `haf_naval_stealth.json` in `BepInEx/config` there is a second value, naval stealth detection. The file
   has two halves, each at two levels: which value finds a hidden unit (`regular`, `naval` or `both`, per class -
   land, sea, air - and per unit name), and who gives naval detection (per class a share of the regular detection a
   unit or district already has, per name a fixed value). The Intelligence screen shows the naval value with the
-  regular one: on a second line of a territory's pin, in its popup, which also says which value finds which units, and
-  in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText` and
-  `NavalStealthLabelText`. The hint under the cursor for a hidden army's move ("will be discovered in
+  regular one: on a second line of a territory's pin, in its popup, which also says where each value comes from and
+  which units it finds, and in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText`
+  and `NavalStealthLabelText`. The hint under the cursor for a hidden army's move ("will be discovered in
   N turns") counts with the value that finds that army. Nothing is added to the game's data or to a save: the value is computed
   when it is asked for. One transpiler puts a branch in front of the eleven places the game reads "the best hostile
   detection here" for a hidden army (aircraft and missiles aboard a ship are found the way the ship is, because the
