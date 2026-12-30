@@ -1397,7 +1397,7 @@ Run before committing baker/pipeline changes. See [Testing.md](Testing.md) and [
 
 ## Under the hood (non-window)
 
-- **`UniversalBaker.cs`** — the bake core: model file + `BakeConfig` knobs → Amplitude `Skeleton` (+ atlas), static or
+- **`UniversalBaker.cs`** (with `UniversalBaker.StaticBake.cs` and `UniversalBaker.AnimatedBake.cs`, the two bakes stage by stage) — the bake core: model file + `BakeConfig` knobs → Amplitude `Skeleton` (+ atlas), static or
   animated. Called by the Factory, Animation Lab, and the tests (via `ConfigFor`, the one shared config path).
 - **`DistrictBaker.cs`** — wraps a baked mesh as a bone-free district `FxMesh` (`BakeFxMesh`; also used by Prop Lab). One
   hand-driven menu: `Tools ▸ HAF ▸ District ▸ 1. Bake District FxMesh` (superseded by District Factory).

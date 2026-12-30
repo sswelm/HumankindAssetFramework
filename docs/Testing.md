@@ -8984,74 +8984,100 @@ value needs.
 
 **What was checked.** The line check, the name check, the bakes and the planted faults are one-off runs outside the
 repository (`C:/tmp/haf-anim-stages`); nothing in the push gate repeats them. The push gate runs the compile check and
-the unit tests, the six below among them.
+the unit tests, the six below among them. A second review (2026-12-30) found that the first version of these notes
+claimed more than was run; the bakes were then compared again, more strictly and with nine cases more, and the
+numbers here are from that second comparison.
 
 - *Line for line* (`check/lines.py`): of the method's 834 non-empty lines 755 stand unchanged and in order, 9 moved
   unchanged with the two notes, 65 declare what is a field now and lost nothing but the type, 4 are the comments
   reworded above, and 1 hands a field over (`out clipColl` for `out var clipColl`). `UniversalBaker.cs` is identical
   before the method and after it.
-- *What every name means* (`names/`): old and new were each compiled with the other editor sources, and each name of
-  the old method looked up in the compiler's model beside the same name in the stages: 2,102 names, all the same
-  meaning; the 85 more in the new file are the declarations that became assignments.
+- *What every name means* (`names/`): old and new were each compiled with the other editor sources, and the uses of
+  each name counted by what the compiler takes it to mean, the types in declarations left out. The old method's 2,102
+  uses have the same counts in the stages; the 85 more in the new file are the declarations that became assignments.
 - *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 211 sources. It gives 6 warnings before and 6 after.
-- *Unit tests*: 5,514 passed, 0 failed; six are new. Four older tests that read the bake's source read the new file.
-- *Real bakes, old code against new* (`BakeCompare.cs`, `compare.py`, `compare_files.py`). Unity 2021.3.1f1 in batch
-  mode, in two throw-away projects that hold a copy of the game SDK's assemblies and this package by a `file:` path:
-  one on master's `editor/` (`c1d1d227`), one on this one (its comments were touched up after; the code lines are
-  the same). 36 cases from a snapshot of the registry (`pack.json`) and of each model file. 20 on the C# route: a soldier with four
-  clips and with all nine roles, roles taken away with the slim reused, a re-bake that reuses, a bake without a Model
-  file, single and multi material, "Fix 100x oversize", the split, Pack mesh, the owner's colour on flags, surface detail,
-  a deploy conversion, an `.fbx` that the route hands to Blender (and its reuse), and the default route. 8 on Blender's
-  route, one of them a switch back to C#. 8 that must be refused. Each record holds the result, every Console line, every
-  mesh (positions, normals, tangents, texture coordinates, triangles, bone weights, bind poses, as the floats' bits),
-  the clips' curves, the textures' bytes, the materials, the prefabs' nodes and the extracted files. **All 36 are the
-  same**: 1,763 Console lines, 295 files with 98 meshes and 29 textures. The 28 bakes that succeed and the 8 refusals
-  are the same ones on both sides.
-- *What was masked in that comparison*, each traced first: times and the time of day, GUIDs and Unity's invented ids,
-  the two projects' folder names, file times in the cache notes, and the order of one Unity warning ("Main Object Name ... does
-  not match filename"), which is compared as a set. Text assets were compared again with only the ids taken out: 21
-  skeletons, 73 clip collections, 41 prefabs, 439 other assets, 46 cache notes, 20 `.obj`, all the same. The size of
-  Blender's own `.fbx` differs in 13 of 22, while everything Unity imports from them is the same.
-- *Is that noise?* Master's code was baked a second time in a fourth project, ten of the cases. Every record is the
-  same as its first bake but for four Console lines the editor writes at its first bake of a session. The warnings'
-  order differs there too, and so does the size of all 12 of Blender's `.fbx` that the same case wrote last in both
-  projects.
-- *Would the comparison have seen a difference?* Planted once, in a third project: `LoadSurfaceDetail` taken out of
-  `Run()`, on three cases. The two that ask for surface detail differ in the Console lines, and the one whose source
-  has the maps (`EarlyTanks`) in the atlas picture as well; the third, which does not ask for it, only in the timing
-  line the stage writes (and in the editor's first-bake lines).
-- *The Bake Tests' feature rows* (`BakeFeatureTest.RunTier1Section`, in the same two projects): 48 passed, 0 failed on
-  both sides, the text the same.
+- *Unit tests*: 5,514 passed, 0 failed; six are new. Four older tests that read the bake's source were pointed at the
+  new file.
+- *Real bakes, old code against new* (`r2/BakeCompare.cs`, `r2/compare.py`). Unity 2021.3.1f1 in batch mode, in two
+  throw-away projects that hold a copy of the game SDK's assemblies and this package by a `file:` path: one on master's
+  `editor/` (`c1d1d227`), one on this one (comments were touched up after; the code lines are the same). 45 cases from
+  a snapshot of the registry (`pack.json`) and of each model file: **35 bakes of 14 models that succeed, and 10 that
+  must be refused. All 45 are the same on both sides.** 23 finished on the C# route, 9 on Blender's, and 3 began on
+  the C# route and were handed to Blender (`csharp-fallback`: two of an `.fbx` source, one with `localNodeAnim`).
+- *What those cases turn on.* C# route: a soldier with four clips and with all nine roles, roles taken away, a re-bake
+  that reuses the slim, a bake without a Model file, single and multi material, the split, Pack mesh, the owner's
+  colour on flags, surface detail on several materials and on one, a deploy conversion, donor sockets, static parts,
+  the solid atlas (`opaqueAlbedo`), the default route. Blender's route: roles, reuse, "Fix 100x oversize", the split,
+  surface detail, sockets, and a switch back to C#. The slim was really reused in four cases (04, 05, 18, 33); taking
+  roles away (03, 32) makes a new one, because the roles are part of the cache note. The refusals: a bad name, no
+  name, no movement clip, a clip that is not there, no slim file and a missing model file; two of them (58, 59) over an
+  existing bake, whose 14 shipped files were put back.
+- *What each record holds*: the result, every Console line, every mesh (positions, normals, tangents, texture
+  coordinates, triangles, bone weights, bind poses, as the floats' bits), the clips' curves, the textures' bytes, the
+  prefabs' nodes, a hash of each file and of its import settings, and the text of every Unity asset with each
+  reference written as the file and object it points to. In numbers: 2,059 Console lines; 382 files in
+  `Assets/Resources`, with 15 meshes and 39 textures; 1,261 extracted and rig files, with 106 meshes, 274 clips and 288
+  materials; 806 asset texts (37 skeletons, 143 clip collections, 66 prefabs, 365 material files, 195 others), all the
+  same to the byte.
+- *What was masked in that comparison*, each traced first: times and the time of day, GUIDs and Unity's invented ids
+  (a reference is compared by what it points to), the two projects' and packages' folder names, file times in the
+  cache notes, the temporary id in an `.obj`, the order of the objects inside an asset, and the order of one Unity
+  warning ("Main Object Name ... does not match filename"). Blender's own `.fbx` files are not compared as files, only
+  what Unity imports from them: in the first comparison their size differed in 13 of 22.
+- *Is that noise?* Master's code was baked a second time in a fourth project, ten of the first comparison's cases. The
+  size of all 12 of Blender's `.fbx` that could be compared differs there too, and so does the warnings' order. Beyond
+  that only four Console lines differ, which the editor writes at its first bake of a session.
+- *Would the comparison have seen a difference?* Four faults were planted, in a third project, and each is seen.
+  `LoadSurfaceDetail` taken out of `Run()` (first comparison) changes the Console lines and the atlas picture. Three
+  that the unit tests let through (second comparison): the wrong idle clip in the result changes the result line; the
+  single atlas without its detail source changes the atlas; the role files imported on the C# route too makes the bake
+  fail.
 - *What the compiler does not see* (`Tests/AnimatedBakeStagesTests.cs`, six tests that read the file as C# syntax): the
   entry makes one run, both public overloads route through the transaction that restores a failed bake's old files,
-  and the stages cannot call the animated entry points again; `Run()` starts the 22 stages in order; every stage and
+  and the stages cannot start any bake again; `Run()` starts the 22 stages in order; every stage and
   helper is reached and none starts another stage; a stage ends the bake only by
-  `Fail`, as often as the table says; no local takes a field's name; and every field is set by a stage before another
-  reads it - a compiler error while they were locals - with the five that more than one stage writes listed. A first
-  write through `out` must be a direct call in the opening statement so a conditional or deferred call cannot skip it.
-- *Planted faults*, each on a copy, the tests green on the unplanted file first: 33 of 33 fail a test by name, and 7
-  harmless edits pass all six (`plants.py` names each and holds its exact edit).
-- *Review.* One independent reader compared the move line by line and found no change in behaviour. What it found was
-  in the comments (among them one that said every GUID is checked: the atlas's is not, before and after) and in the
-  tests (a run started from another file of the class, writes by `|=`, `??=`, `++` or a tuple, harmless edits refused);
-  corrected, and the last six planted faults are its cases.
+  `Fail`, as often as the table says, by no new `throw` and no `goto`; no local takes a field's name; and every field is
+  set by a stage before another reads it - a compiler error while they were locals - with the five that more than one
+  stage writes listed. A first write through `out` must be a direct call in the opening statement so a conditional or
+  deferred call cannot skip it, and a field that starts as null, false or "" must get a real value after it.
+- *Planted faults*, each on a copy, the unplanted copy green first: 64 of 70 fail a test by name (`r2/plantset.py`
+  holds each exact edit). The six that pass: one refusal removed while another is asked twice, state kept in a static
+  of `UniversalBaker`, one role's clip in another role's result, the success stamp not deleted before the slim, the
+  single atlas without its detail source, and the role files imported on the C# route too. Of 17 harmless edits 14
+  pass. Three are refused, and the code has to be written the other way: the entry handed over as a lambda, a
+  `static readonly` in the class (a `const` is accepted), and several fields set in one chained line.
+- *First review.* One independent reader compared the move line by line and found no change in behaviour. What it
+  found was in the comments (among them one that said every GUID is checked: the atlas's is not, before and after) and
+  in the tests (a run started from another file of the class, writes by `|=`, `??=`, `++` or a tuple, harmless edits
+  refused); corrected.
 - *PR #430 follow-up.* The original guards accepted six planted faults involving re-entry through `BuildAnimated`, a
   skipped transaction, a conditional `out` write, or a missing static atlas resize. The revised guards reject all six
   and accept a formatting change and a validation failure before the transaction. The 5,514 unit tests passed.
+- *Second review*, two more readers, one on the code and the tests, one on these notes. No change in behaviour found.
+  In the tests: the other ways into a second bake, a `throw`, a `goto`, a write through a `ref` local and a field left
+  at its placeholder were not held, and a `#region`, a `#pragma` or a longer heading was refused; corrected. In these
+  notes: the Bake Tests' 48 feature rows were given as evidence, but they never run the animated bake and are taken
+  out; the skeletons and clip collections had been compared for only some of the cases (a later case with the same
+  name replaced the file); a reuse, the file counts and the reasons for two limits were wrong.
 
 **Limits.**
 
 - Of the 57 refusals six ran: a bad resource name, no movement clip, a clip that is not there on each route, no slim
-  file on each route. (The case without a name is turned away before the stages.) The other 51 stand as they were written.
+  file on each route. (The case without a name is turned away before the stages.) The other 51 stand as they were
+  written.
 - Not baked: a `.blend` source, a bake refused for too many draw pieces, a model whose rig the C# route refuses for
-  another reason than its file type. The case with "a nation's flag" on is a model without a marked flag, so it made
-  no flag pages and no mask.
+  a reason other than its file type or `localNodeAnim`.
+- Three settings had little or nothing to do. The nation's flag box only prints a warning in an animated bake. "Fix
+  100x oversize" is ignored on the C# route, which says so (it did work in the Blender case). Pack mesh did nothing in the
+  case without a split, and says so.
 - The tests hold no order inside a stage, as nothing did before: among others that the settings note is deleted before
   the rig is slimmed, so that a failed run is not taken for a good one by the next bake.
-- Time was not measured. The harness counted 534 s on master's code and 482 s on this one, summed over the 36 cases,
-  one run each, with other work on the machine.
-- Nothing was run in the author's editor on screen or in the game, and the Bake Tests' other tiers were not run for
-  this split. `RunStage4` (810 lines) and the Model Factory window's `OnGUI` are as they were.
+- Seen on the way, the same before and after: when a re-bake on Blender's route fails, the shipped files come back,
+  but Blender has already deleted the `.fbx` the clip collections were made from, so in the editor their link to it
+  is empty until the next good bake. On the C# route the link stays.
+- Time was not measured.
+- Nothing was run in the author's editor on screen or in the game, and the Bake Tests were not run for this split.
+  `RunStage4` (810 lines) and the Model Factory window's `OnGUI` are as they were.
 
 ### A tiled cell holds the picture's own range
 

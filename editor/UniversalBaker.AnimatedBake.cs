@@ -77,16 +77,16 @@ public static partial class UniversalBaker
         {
             return CheckName()             // a plain resource name
                 ?? ConvertForDeploy()      // the C# route or Blender's; a rigid-parts source converted to a rig   [lap "deploy conversion (cached, or in process)"]
-                ?? PrepareFolders()        // Assets/Resources and FactorySource/<name>; the extraction's files
+                ?? PrepareFolders()        // the unit's earlier outputs deleted; its folders; the extraction's files
                 ?? NameOutputs()           // the slim's files on either route; the roles asked for
-                ?? CheckSlimCache()        // is the slim older than its source, its tool or its settings?
-                ?? SlimRig()               // 1) the rig slimmed, in C# or by Blender (not when it is reused)
+                ?? CheckSlimCache()        // is the slim older than its source or tool, or made with other settings? May turn to Blender's route
+                ?? SlimRig()               // 1) the rig slimmed (not when it is reused): in C#, or by Blender when the C# route leaves the model to it
                 ?? ImportSlim()            // the slim is there; Unity imports the FBX
                 ?? SweepDroppedRoles()     // the files of roles the recipe no longer has
                 ?? ImportRoleClips()       // the FBX route: a file per role
                 ?? ExtractMaterials()      // the materials' pictures into FactorySource
                 ?? LoadAlbedos()           // the pictures; one atlas picture or a packed atlas
-                ?? LoadSurfaceDetail()     // the Bake surface detail box   [lap "1) rig slim (in process or Blender) + role imports"]
+                ?? LoadSurfaceDetail()     // the Bake surface detail box: the source's maps read   [lap "1) rig slim (in process or Blender) + role imports"]
                 ?? ImportRig()             // 2) the rig in Unity, at the size asked for   [lap "2) rig import (ModelImporter, or the GLB rig)"]
                 ?? MakeAtlas()             // 3) the atlas, the tint mask
                 ?? SplitForTheGame()       // 3b) draw pieces under the quad ceiling; Pack mesh   [lap "3) atlas + multi-fragment split"]
@@ -94,7 +94,7 @@ public static partial class UniversalBaker
                 ?? FindClipCollection()    // 5) the game's clip collection type, and its field for the skeleton
                 ?? BakeClips()             // a collection for the primary clip and for each role   [lap "5) clip collections (SetFromDirectory/Reimport)"]
                 ?? MakePreview()           // 6) the preview's prefab
-                ?? CheckGuids()            // the GUIDs; none without a skeleton, a clip or the mask it made
+                ?? CheckGuids()            // the GUIDs; the bake ends if the skeleton's, the clip's or the flag mask's is empty
                 ?? CheckRoleGuids()        // the roles' GUIDs, checked
                 ?? Finish();               // the result   [lap "6) preview + prop-fit prefabs"]
         }
@@ -141,7 +141,8 @@ public static partial class UniversalBaker
             return null;
         }
 
-        // The folders the bake writes to and reads from, and whether the shared extraction can be used.
+        // Deletes the unit's earlier outputs (a bake that fails gets them back from the transaction round it), then the folders
+        // the bake writes to and reads from, and whether the shared extraction can be used.
         BakeResult? PrepareFolders()
         {
             name = cfg.resourceName;
@@ -222,7 +223,8 @@ public static partial class UniversalBaker
                                                               || (wantIdleAlt && !File.Exists(Path.Combine(projRoot, idleAltFbxRel)))
                                                               || (wantIdleAlt2 && !File.Exists(Path.Combine(projRoot, idleAlt2FbxRel))));
 
-        // Can the slim of an earlier bake be reused? Not when a tool, the source or a setting changed since.
+        // Can the slim of an earlier bake be reused? Not when a tool, the source or a setting changed since. The last block turns
+        // the bake to Blender's route when the C# route left this model to Blender at the same settings last time.
         BakeResult? CheckSlimCache()
         {
             // TOOL-VERSION CACHE-BUSTER (2026-07-19): a cached slim FBX older than rig_anim.py itself is stale — a
@@ -282,6 +284,7 @@ public static partial class UniversalBaker
             return null;
         }
 
+        // The slim: by the C# port on the C# route, by Blender on the other or when the port leaves the model to it.
         // --- 1) Blender: slim the rigged model (keep armature + clip, clamp frame range, optional bone strip, albedo) ---
         BakeResult? SlimRig()
         {
@@ -302,7 +305,7 @@ public static partial class UniversalBaker
                 // state roles for rig_anim's argv[9]: "move=<clip>[;after=<clip>]" — one shared rest, one FBX per role
                 string stateRoles = RigAnimStateRoles(cfg);
                 // The args sidecar is a SUCCESS stamp. Invalidate it before Blender starts: a failed run may leave a
-                // newer primary and every role filename on disk, making the timestamp and presence checks above pass
+                // newer primary and every role filename on disk, making the timestamp and presence checks (CheckSlimCache) pass
                 // on the next bake even though the last role FBX may be only partly written.
                 if (File.Exists(slimArgsFull)) File.Delete(slimArgsFull);
                 bool slimOk = false;
@@ -570,7 +573,8 @@ public static partial class UniversalBaker
             return null;
         }
 
-        // The Bake surface detail box: the source's maps, worked into the pictures.
+        // The Bake surface detail box: the source's maps read, and worked into the pictures when several are packed. With one
+        // picture MakeAtlas works them in.
         BakeResult? LoadSurfaceDetail()
         {
             animatedDetail = null;
@@ -735,7 +739,7 @@ public static partial class UniversalBaker
         // path of its own — it has never cared whether the entry is animated.
         //
         // What this path does need is a PREFAB OF ITS OWN. The imported FBX is an asset, so the extra renderers go
-        // on an instantiated copy (the atlas remap above already mutated the shared meshes, so the copy carries the
+        // on an instantiated copy (the atlas remap in MakeAtlas already mutated the shared meshes, so the copy carries the
         // remapped UVs), and the body mesh is renamed <name>_ModelMesh: that exact tail is what RenameBodyMesh
         // looks for when it retargets our body onto the donor's mesh name. Without the rename, with chunks in the
         // collection, that search falls through to index 0 — which may be a CHUNK, retargeting the wrong renderer.
@@ -991,7 +995,7 @@ public static partial class UniversalBaker
         // --- 6) preview aid: a STATIC textured prefab (the baked mesh + the atlas skin) you can select to inspect in
         //        Unity's preview window and to judge the (decimated) vertex count. NOT written to the registry, so the
         //        runtime ignores it entirely — it's purely a modeling aid.
-        // Rotation is now baked INTO the rig by rig_anim.py (cfg.rotationEuler passed to the Blender step above), so
+        // Rotation is now baked INTO the rig by rig_anim.py (cfg.rotationEuler, passed to it in SlimRig), so
         // the preview must NOT apply it again — pass zero. What the preview shows is now what the game gets.
         BakeResult? MakePreview()
         {
