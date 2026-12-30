@@ -5,10 +5,10 @@ loses stealth to one and the same detection value, whatever it is: a submarine a
 catcher exactly as fast as by a destroyer. With HAF and one settings file there are three values: **land** (the game's
 own stealth detection), **naval** and **air**. The file says which of them finds which units, and which units,
 districts and infrastructure give the naval and the air one. A radar station can then give air detection and nothing
-else. Read [what air detection reaches](#what-air-detection-reaches) before you count on it against air strikes.
+else, and it [can see who made an air strike](#an-air-strike).
 
 **Status:** partly seen in the game. The pin and its popup were seen there with the naval value (2026-12-30), before the
-air value was added. The rule itself (a submarine or a stealth bomber losing stealth over a few turns) has not been
+air value was added. The rule itself (a submarine or a stealth bomber losing stealth over a few turns, or in an air strike) has not been
 seen there. What is known of it comes from the game's own code: the push gate runs the game's
 stealth rule, with HAF's hooks applied, on a small world inside the game's real property engine
 ([Testing](Testing.md#the-naval-stealth-hooks-against-the-games-own-code)). What this page says about an army's own
@@ -24,9 +24,9 @@ Without the file nothing changes: the hooks are in place and the game's own code
    - hidden ships are found by the naval value only. Every ship gives as much naval detection as it gives regular
      detection today, and the Sonar Buoy keeps its 2;
    - hidden aircraft are found by the air value only. Every aircraft gives as much air detection as it gives regular
-     detection today, and these have a value of their own: the Mountain Top Radar Station 4 (it has no detection
+     detection today, and these have a value of their own: the Mountain Top Radar Station 10 (it has no detection
      at all without the file), both kinds of airfield 1, Anti-Air Defence 2, Anti-Air Guns 1, Missile Destroyers and
-     Missile Cruisers 2. What that reaches is less than it sounds: see [below](#what-air-detection-reaches);
+     Missile Cruisers 2. Where that counts is told [below](#where-hidden-aircraft-are-looked-at);
    - what changes at once: land units (embarked ones too) and every other district no longer find hidden ships or
      aircraft, ships no longer find aircraft (but for those two), and aircraft no longer find ships. The districts are the
      harbours and military districts that ENC's Computer Modem bonus gives 1 detection.
@@ -68,7 +68,7 @@ name always beats the class.
   "airDetection": {
     "shareOfRegular": { "land": 0, "sea": 0, "air": 1, "districts": 0 },
     "units":     { "LandUnit_Era6_Common_AntiAirDefence": 2 },
-    "districts": { "Extension_Base_MountainTopRadarStation": 4 },
+    "districts": { "Extension_Base_MountainTopRadarStation": 10 },
     "infrastructure": { "Infrastructure_CellularNetwork": 1 }
   }
 }
@@ -138,19 +138,57 @@ game's own rule too, including agreements that switch detection off between part
 looked up over the same empires, so the empire with the best naval detection need not be the one with the best land
 detection.
 
-### What air detection reaches
+### Where hidden aircraft are looked at
 
-The game looks at an aircraft's stealth once a turn, in the territory where its squadron is **based** (its airfield),
-against the hostile detection in that territory. This is the game's own rule, and HAF does not change it:
+Hidden aircraft can be found in two places: once a turn where they are based, and each time they strike.
 
-- anti-air units, missile ships and aircraft on patrol that you bring into the territory of an enemy's airfield wear
-  the hidden aircraft based there down;
-- **an air strike is not looked at where it strikes.** The game takes over whether the squadron is hidden when the strike
-  starts, and no detection at the target counts. So a radar station on your own land does nothing against a stealth
-  bomber that strikes you from its own airfield, however high its value;
-- aircraft aboard a ship are found the way the ship is (above), so by naval detection.
+**Where they are based.** Once a turn the game looks at a squadron in the territory of its airfield, against the
+hostile detection there. That is the game's own rule. Anti-air units, missile ships and aircraft on patrol that you
+bring into that territory wear the squadron down. Aircraft aboard a ship are found the way the ship is (above), so by
+naval detection.
 
-(Read in the game's code, 2026-12-30.)
+#### An air strike
+
+**Where they strike.** In the unmodded game no detection at the target counts. A squadron that is hidden at its base
+makes a hidden strike, and the victim's report says "Anonymous" for who did it, unless anti-air or a patrol fired at
+the aircraft (below). With the file, hidden aircraft that the air value finds are
+looked at when they strike:
+
+1. The best hostile air detection in the target's territory is taken off the stealth of every aircraft that takes part.
+   Hostile is meant as in the rest of the rule: any empire whose detection counts against the striker there.
+2. If a squadron has nothing left, it is found, and the strike is **seen**: the victim reads which empire struck, and
+   the strike counts against that empire wherever the game holds a known striker to account (a grievance when units are
+   hit in peacetime or an alliance, for example, or its standing with an independent people). If it has some left, the
+   strike stays hidden.
+
+**It takes more than the aircraft regain.** Between strikes a squadron regains stealth at its base, as always. ENC's
+stealth bomber has 25 and regains 5 a turn. Against a radar station of 10 one strike a turn leaves it 15, 10 and 5,
+all unseen, and the fourth is seen. Against an air detection of 5 or less it can go on for ever. The best army, the best
+aircraft on patrol, the best district and the city's infrastructure add up, so a radar station with anti-air units and
+fighters around it finds a bomber sooner than the station alone.
+
+- The strike itself goes on as before. Who can shoot at it, and what it does, never depended on stealth.
+- **Anti-air that fires gives the striker's name away, as in the unmodded game.** When an anti-air unit or district or a
+  patrol engages the aircraft, the report names their empire even if the strike is hidden; the game then still blames
+  nobody for it. So where you have anti-air you know the name already, and what a radar adds there is the blame and the
+  found squadron. Missiles are not engaged this way: against them, and where you have no anti-air, the radar is what
+  tells you who it was.
+- It holds for bombers and missiles, also when they strike into a battle, though a battle's report names the empires in
+  it anyway. **Nuclear strikes** are left alone: the game announces them, with the sender, to every empire.
+- Aircraft with `"land"` or `"naval"` only are not looked at when they strike.
+- **Missiles and aircraft aboard a ship that is hidden itself** lose nothing, and neither does the ship. The game takes
+  all stealth from a ship whose squadron is found, and a radar that sees missiles arrive should not show you the
+  submarine. The strike alone is judged: seen when the air detection is as high as the stealth the missiles have. The
+  report then says who fired and not from where, and the submarine does not appear on the map. (By the code, the
+  missile's launch is drawn at the submarine in the unmodded game too: who is looking at that spot may see it rise.)
+  Each strike is judged afresh.
+
+The log has a line for every strike that air detection had a say in:
+
+    [NavalStealth] hidden aircraft strike territory 41: air detection 10 there against 25 stealth - still hidden, 15 left
+    [NavalStealth] hidden aircraft strike territory 41: air detection 10 there against 5 stealth - the strike by empire 2 is seen
+
+(Run on the game's own code for the start of a strike, 2026-12-30; not yet seen in the game.)
 
 ### Names
 
@@ -239,6 +277,7 @@ It changes the simulation. Every player needs the same HAF build, the same `haf_
   station for its detection. Its ships and aircraft are found by the naval and air values all the same.
 - **The breakdown lines** inside the stealth tooltip (which unit or district the detection comes from) list the
   regular value's sources. By the code, the total beside them is right.
+- **The panel in which you order a strike** does not say how much stealth the target's air detection will cost.
 - **The preview of what one of your own units would add** to a territory's detection when you move it there counts
   its regular detection only.
 - **A bonus to naval or air detection alone** (a technology that improves only radar) cannot be written in the mod's
@@ -259,7 +298,12 @@ front of each read. While the feature is not in use the branch falls through to 
 When it is in use the value comes from HAF: the regular value, the naval one, the air one, or the highest of those that
 find the army's units.
 
-All or none: before anything is patched every one of those methods is checked for exactly the reads expected, and a
+An air strike has one more hook, behind the step of the game that notes whether the striking squadron is hidden
+(`AirStrike.IncludeAttackerParticipant`). It lowers the units through the game's own setter, refreshes the property
+engine and calls the game's own `UpdateStealthStatus`, the same three steps the game takes in its turn. If a game update
+changes what this hook needs, strikes go by the game's own rule and the rest of the feature goes on, with one warning in the log.
+
+All or none, for the eleven reads: before anything is patched every one of those methods is checked for exactly the reads expected, and a
 game that changed one of them switches the whole feature off with one warning in the log. A game update never gets
 half a rule.
 

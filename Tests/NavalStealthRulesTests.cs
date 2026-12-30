@@ -262,7 +262,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0, cfg.Air.DistrictShare);
             Assert.Equal(new[] { "LandUnit_Era6_Common_AntiAirDefence=2000", "LandUnit_Era6_Common_AntiAirGuns=1000", "NavalUnit_Era6_Common_MissileCruisers=2000", "NavalUnit_Era6_Common_MissileDestroyers=2000" },
                          cfg.Air.UnitFixed.Select(x => x.Key + "=" + x.Value).OrderBy(x => x, StringComparer.Ordinal));
-            Assert.Equal(new[] { "Extension_Base_Airfield=1000", "Extension_Base_EnchInsularAirfield=1000", "Extension_Base_MountainTopRadarStation=4000" },
+            Assert.Equal(new[] { "Extension_Base_Airfield=1000", "Extension_Base_EnchInsularAirfield=1000", "Extension_Base_MountainTopRadarStation=10000" },
                          cfg.Air.DistrictFixed.Select(x => x.Key + "=" + x.Value).OrderBy(x => x, StringComparer.Ordinal));
             Assert.False(cfg.AnyInfrastructure);
             Assert.True(cfg.AnyTarget);
@@ -329,6 +329,24 @@ namespace HumankindAssetFramework.Tests
         [InlineData(7, 1000, 2000, 3000, 3000)]
         public void TheDetectionThatAppliesFollowsTheKind(int kind, int land, int naval, int air, int expected) =>
             Assert.Equal(expected, R.Against((R.Kind)kind, land, naval, air));
+
+        // ---- an air strike ----
+
+        [Theory]
+        [InlineData(1, false)] [InlineData(2, false)] [InlineData(3, false)]   // found by land, naval, or either: the game's own rule
+        [InlineData(4, true)] [InlineData(5, true)] [InlineData(6, true)] [InlineData(7, true)]
+        public void OnlyAircraftTheAirValueFindsAreLookedAtWhenTheyStrike(int kind, bool seen) => Assert.Equal(seen, R.SeenStriking((R.Kind)kind));
+
+        [Theory]
+        [InlineData(21000, 8000, 13000)]
+        [InlineData(8000, 8000, 0)]
+        [InlineData(8000, 9000, 0)]                     // never below 0
+        [InlineData(8001, 8000, 1)]
+        [InlineData(5000, 0, 5000)]
+        [InlineData(5000, -3000, 5000)]                 // detection below 0 gives nothing back
+        [InlineData(0, 4000, 0)]
+        [InlineData(-2147483647, 2147483647, 0)]        // no wrap-around
+        public void AStrikeTakesTheAirDetectionOffTheStealth(int stealth, int air, int left) => Assert.Equal(left, R.AfterStrike(stealth, air));
 
         // ---- who gives naval detection ----
 
@@ -429,16 +447,18 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("4", R.PinText("", "4", 0, 0, true));   // an empty format still switches it off
         }
 
+        const string Strikes = " Hidden aircraft lose that much stealth when they strike here.";
         const string LandIs = "<c=FFFFFF>Land</c> is the game's normal detection, from any unit or district.";
         const string NavalIs = "\n<c=6EC6FF>Naval</c> comes from ships.", AirIs = "\n<c=F2C14E>Air</c> comes from aircraft.";
 
         [Theory]
-        [InlineData("\"land\"", "\"naval\"", "\"air\"", "", " It finds hidden land units.", " It finds hidden ships.", " It finds hidden aircraft.")]
+        [InlineData("\"land\"", "\"naval\"", "\"air\"", "", " It finds hidden land units.", " It finds hidden ships.", " It finds hidden aircraft." + Strikes)]
         [InlineData("\"land\"", "\"naval\"", "\"land\"", "", " It finds hidden land units and aircraft.", " It finds hidden ships.", "")]
         [InlineData("\"land\"", "[\"land\",\"naval\"]", "\"naval\"", "", " It finds hidden land units.", " It finds hidden aircraft.", "\nHidden ships are found by the highest of Land and Naval.")]
         [InlineData("\"naval\"", "\"naval\"", "\"naval\"", "", "", " It finds hidden land units, ships and aircraft.", "")]
         [InlineData("\"land\"", "\"land\"", "\"land\"", "\"NavalUnit_Submarine\": \"naval\"", " It finds hidden land units, ships and aircraft.", "", "\nSome units have a setting of their own.")]
-        [InlineData("[\"air\",\"naval\"]", "\"naval\"", "[\"land\",\"naval\",\"air\"]", "", "", " It finds hidden ships.", "\nHidden land units are found by the highest of Naval and Air.\nHidden aircraft are found by the highest of Land, Naval and Air.")]
+        [InlineData("[\"air\",\"naval\"]", "\"naval\"", "[\"land\",\"naval\",\"air\"]", "", "", " It finds hidden ships.", Strikes + "\nHidden land units are found by the highest of Naval and Air.\nHidden aircraft are found by the highest of Land, Naval and Air.")]
+        [InlineData("\"land\"", "\"naval\"", "\"land\"", "\"AirUnit_Bomber\": \"air\"", " It finds hidden land units and aircraft.", " It finds hidden ships.", Strikes + "\nSome units have a setting of their own.")]   // one unit is enough
         public void ThePopupSaysWhichValueFindsWhat(string land, string sea, string air, string units, string byLand, string byNaval, string rest) =>
             Assert.Equal(LandIs + byLand + NavalIs + byNaval + AirIs + rest, R.Explain(Read("{ \"revealedBy\": { \"land\": " + land + ", \"sea\": " + sea + ", \"air\": " + air + ", \"units\": { " + units + " } } }")));
 
@@ -450,6 +470,14 @@ namespace HumankindAssetFramework.Tests
         [InlineData("\"shareOfRegular\": { \"sea\": 0 }", " detection is given by nothing.")]
         public void ThePopupSaysWhereTheNavalValueComesFrom(string navalDetection, string said) =>
             Assert.Contains("\n<c=6EC6FF>Naval</c>" + said + " It finds hidden ships.", R.Explain(Read("{ \"navalDetection\": { " + navalDetection + " } }")));
+
+        [Fact]
+        public void WhereNothingGivesAirDetectionThePopupDoesNotSpeakOfStrikes()
+        {
+            string said = R.Explain(Read("{ \"airDetection\": { \"shareOfRegular\": { \"air\": 0 } } }"));
+            Assert.Contains("Air</c> detection is given by nothing. It finds hidden aircraft.", said);
+            Assert.DoesNotContain("strike", said);
+        }
 
         [Fact]
         public void AFormatCannotLoseTheRegularValueOrThrow()

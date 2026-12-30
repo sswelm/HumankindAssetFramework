@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 109 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 126 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9111,18 +9111,18 @@ phantoms);
 one more submarine and one more squadron of seaplanes are under the patrol plane. The game's own methods are then called:
 `GetUnitCollectionStealthRegenFromSpecificTerritory`, `GetNumberOfTurnBeforeStealthDepleted` and `...Replenished`,
 `GetStealthRegenFailureFlag`, `GetTurnBeforeExhaustingStealth`, the turn pass `NewTurnBegin_UpdateStealth` for
-armies and for squadrons, the two warning passes (through the game's own `Notify`, into the empire's own list of
-notifications) and `AgentAncillary.GiveInfiltrationExperienceGainFor`: all nine rewritten methods, all eleven reads,
-each reaching the game's `GetBestStealthDetection` and its diplomacy test. The screen's
+armies and for squadrons, `AirStrike.IncludeAttackerParticipant` with the game's own `UpdateStealthStatus` behind it, the two warning passes (through the game's own `Notify`, into the empire's own list of
+notifications) and `AgentAncillary.GiveInfiltrationExperienceGainFor`: all nine rewritten methods, all eleven reads, each reaching the game's `GetBestStealthDetection` and its diplomacy test; and the strike's hook. The screen's
 data goes through the game's own round over its snapshots (`Snapshots.Synchronize`, `Present`), with the detection
 screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Two runs, 66 and 14 checks:
+game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
-  5 and the buoy's 1), the two on the second tile the same 5, whatever they are;
+  5 and the buoy's 1), the two on the second tile the same 5, whatever they are; a hidden squadron strikes hidden whatever watches the
+  target, a found one strikes seen, and a submarine whose missiles are found loses all its stealth with them;
 - **hooked, with `haf_naval_stealth.json`** (sea found by naval, land and air units by land, which is the regular value;
   by their own lines one corvette by land, the seaplanes by naval, the ghosts and the balloon by air, the phantoms by
   naval or air. Naval: sea units give their regular value, the hunter 9, the patrol plane 2 and a buoy 2 by name. Air:
@@ -9144,6 +9144,13 @@ game or without a Unity editor the step is a SKIP. Two runs, 66 and 14 checks:
   - **the submarine with missiles aboard stays hidden there for six turns, and so do the missiles** (both back at 30,
     the spy at 0): the game takes all stealth from a ship whose squadron is found, and missiles are an air unit,
     which the scout finds. Off the ship the same missiles would lose the regular 5;
+  - **an air strike:** the ghosts strike the first tile and lose 8 (21 to 13), and the second and lose the scout's 3, though
+    they are based on the first both times; the phantoms, found by naval or air, lose the air 8 there and 1 under the patrol
+    plane, never the naval value; the bombers, found by land, lose nothing. Strike after strike the ghosts have 13, 5
+    and 0: the third is seen, and the game sends their owner its message once. 8 stealth against 8 is seen, 8.001 is not.
+    Of a wing of two only the one that strikes loses stealth, and the wing is found with its weakest;
+  - **missiles from a hidden submarine:** 9 stealth against 8 is hidden, 8 is seen, and both times the submarine and the
+    missiles keep all they had; from a submarine that is found already they lose their stealth like any squadron. A missile strike from land costs stealth like a bomber's, a nuclear one nothing;
   - where the regular detection is 0 and the patrol plane's fixed 2 is all there is, the submarine and the seaplanes fall to 19;
   - **the warnings and the infiltration:** a territory's owner reads 3 turns for the submarine (4 unhooked), nothing
     for the one only a scout watches (5 unhooked) and 11 for the one under the patrol plane (nothing unhooked); with
@@ -9176,13 +9183,13 @@ game or without a Unity editor the step is a SKIP. Two runs, 66 and 14 checks:
 - **a game that changed is refused:** the turn pass's two reads are found for an army, then a squadron; the same
   method with the reads expected the other way round, with one more, or with one fewer, throws by name;
 - **a failure after going live switches the whole feature off:** reported through the hook class's own cleanup, it
-  leaves one warning, the rewritten methods give the control's numbers again, and a later success does not switch
+  leaves one warning, the rewritten methods and the air strike give the control's numbers again, and a later success does not switch
   it back on;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
-  rewritten methods give the control's numbers, nothing is published, and the three widgets' texts are the game's.
+  rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
-Planted faults, 2026-12-30: sixty-two in the patch each failed a named check here (the added ones of the air value and the
-infrastructure are at the end of this paragraph; the rule returning the regular
+Planted faults, 2026-12-30: eighty-one in the patch each failed a named check here (the added ones of the air value, the
+infrastructure and the air strike are at the end of this paragraph; the rule returning the regular
 value, an inactive district counted, a protecting agreement ignored, a mixed army taking its first or its last
 unit's kind, units on air patrol left out, a unit's own line not read, the wrong argument passed as the army, the
 table ignoring diplomacy, live without a file, only an army's first unit giving, the detection factor left out, the
@@ -9197,15 +9204,20 @@ swapped, no explanation, the pin ignoring the switch or showing a 0, the selecte
 table, a unit, a district or a label using the naval number for the air one, the rule swapping the two, one empire
 leading both, the hint without the air value, infrastructure never looked at, only the last step of a family or only
 the first family counted, counted for every empire, outside the detection factor, left out of the table or of the
-rule, or giving its air value as naval, and a wrong infrastructure name not said), and
-thirty in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
+rule, or giving its air value as naval, and a wrong infrastructure name not said; and for the air strike: not looked at, looked at while
+the feature is off, paying the detection at the base, the naval value or the higher of both, aircraft found by land looked at too,
+missiles judged by their ship's kind, a hidden submarine given away, nothing taken aboard any ship, the whole wing paying for
+one or only the first striker, a found squadron striking hidden, every strike seen, the owner not told, the raw number written past
+the game's setter, the engine not refreshed, no log line, a strike without detection logged, and a nuclear strike charged), and
+thirty-seven in the rules each failed a named unit test. Two of the first thirteen passed the drill's first form: the ship that
 gave the naval value was always its army's first unit, and no naval value above 0 stood under a detection factor.
 The scout now sails first and the second territory has a destroyer. The second review of the same day found two
 faults the drill had passed, because it called the plugin's table instead of the game's round and had no squadron
 aboard a ship: a change of the naval value could stay unseen until something else happened in the game, and a land
 scout could unmask a submarine through its missiles. In the third review the plant that left the "found next turn"
 warning unrewritten passed at first: that pass's own reads decide only where the regular value is 0 and the naval
-one is not, and no army stood that close to being found there.
+one is not, and no army stood that close to being found there. The plant that gave an infrastructure's air value as
+naval passed at first too: the radar's two steps added up to the listening post's number.
 
 The first run in the game found two faults the drill could not have seen, because it only checked that the
 widgets' hooks were applied: the popup showed no naval value at all (the hook read the territory from the request the
@@ -9213,9 +9225,9 @@ game had just cleared), and the pin's number ended in a dot (the text was wider 
 such a text). The popup is now run as the game runs it. What a label DRAWS is still not in the drill: that the pin's
 two lines fit was read from the widget's prefab and the label's code, and seen in the game with the naval number alone.
 
-What no check here covers: an air strike. The game takes over whether a squadron is hidden when the strike starts
-(`AirStrike.IsInvisible`) and checks its stealth only once a turn at its base, so the air value of the territory it
-strikes plays no part. That was read in the game's code, not run.
+What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
+not the bombs, the report or the diplomacy after it. That those go by `AirStrike.IsInvisible` was read in the game's
+code, and so was the exception the guide names: the report of a strike that anti-air fired at names the striker anyway.
 
 Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 3
 microseconds, one for a spy 0.1, in a territory with two hostile armies of three units, one district, one patrol
@@ -9226,8 +9238,8 @@ measured in the game.
 What is not the game's code, said: the descriptors (the drill's own: a unit's detection and stealth pool, and a
 copy of the game's formula for a territory's detection, since the game's data bundles are not loaded), the unit,
 district and infrastructure definitions (bare objects with a name, in a database object of the game's own class), the three-tile world,
-and five stubs (an entity registering itself with the sandbox, the refresh callback, the invisible status a stealth
-change sets, the question for that status, answered by "any stealth left", and the formula that turns an
+the map row a squadron is shown by, and five stubs (an entity registering itself with the sandbox, the refresh callback, the invisible status a stealth
+change sets (in an air strike only the status itself), the question for that status, answered by "any stealth left", and the formula that turns an
 infiltration's detection into experience: it is game data, and the detection it is handed is what is checked). The inactive buoy is made by
 setting the status field the plugin reads; that the game's own status tag follows that field is read from the
 game's code, not run.

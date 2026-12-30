@@ -17,8 +17,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   The file says which value finds a hidden unit (`land`, `naval`, `air`, or a list of them of which the highest counts;
   per class - land, sea, air - and per unit name), and who gives naval and who gives air detection: per class a share of
   the regular detection a unit or district already has, per unit or district name a fixed value, and per infrastructure
-  name a fixed value that every territory of the city that built it gets on top. A hidden aircraft is checked by the
-  game in the territory where it is based, not where it strikes; that stays so. The Intelligence screen shows the naval and air values with the
+  name a fixed value that every territory of the city that built it gets on top. The
+  game checks hidden aircraft only where they are based, so no detection at the target ever told who made an air strike.
+  Now the hostile air detection where they strike is taken off their stealth first, and with none left the strike is
+  seen and the victim knows who did it (missiles from a hidden submarine are judged without taking the submarine's
+  stealth; nuclear strikes, which the game announces, are left alone). The Intelligence screen shows the naval and air values with the
   regular one: on a second line of a territory's pin, in its popup, which also says where each value comes from and
   which units it finds, and in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText`
   and `NavalStealthLabelText`. The hint under the cursor for a hidden army's move ("will be discovered in

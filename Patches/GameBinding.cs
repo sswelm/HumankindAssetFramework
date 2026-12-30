@@ -210,6 +210,12 @@ namespace HumankindAssetFramework
         internal static Type SimSettlementReference     => CachedDerived("SimSettlementReference", () => FieldOrPropType(SimDistrict, "Settlement"));                     // Reference<Settlement>
         internal static Type SimImprovementList         => CachedDerived("SimImprovementList",   () => FieldOrPropType(SimSettlement, "SettlementImprovements"));         // ListOfStruct<SettlementImprovement>: one row per family
         internal static Type SimImprovementRow          => CachedDerived("SimImprovementRow",    () => ElementType(FieldOrPropType(SimImprovementList, "Data")));   // SettlementImprovement: what is built of one family
+        internal static Type AirStrike                  => Cached("Amplitude.Mercury.Simulation.AirStrike");                      // a strike by aircraft or missiles, from its start to its end
+        internal static Type AirStrikeGroup             => CachedDerived("AirStrikeGroup",       () => FieldOrPropType(AirStrike, "AttackerGroup"));                       // one side of it: the units that take part
+        internal static Type SimulationController       => Cached("Amplitude.Framework.Simulation.SimulationController");         // the property engine: RefreshAll brings every computed value up to date
+        internal static Type SimWorld                   => CachedDerived("SimWorld",             () => FieldOrPropType(Sandbox, "World"));
+        internal static Type SimTileList                => CachedDerived("SimTileList",          () => FieldOrPropType(SimWorld, "TileInfo"));                             // ArrayWithFrame<TileInfo>: one row per tile of the map
+        internal static Type SimTile                    => CachedDerived("SimTile",              () => ElementType(FieldOrPropType(SimTileList, "Data")));
         internal static Type StealthCursorSnapshot      => Cached("Amplitude.Mercury.Interop.StealthCursorSnapshot");             // the Intelligence screen's data, copied from the simulation
         internal static Type StealthCursorData          => CachedDerived("StealthCursorData",    () => FieldOrPropType(StealthCursorSnapshot, "PresentationData"));
         internal static Type StealthTerritoryRow        => Cached("Amplitude.Mercury.Interop.StealthPerTerritoryInfo");           // one territory's detection in that data: against the player, and the player's own
@@ -657,7 +663,7 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame"),
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame", "World"),
             new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
             new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
             new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
@@ -673,7 +679,7 @@ namespace HumankindAssetFramework
             // naval stealth detection (NavalStealthPatch.cs): the methods it rewrites, every member its Bind resolves, and the three widgets it writes
             new Dep(StealthAncillary, nameof(StealthAncillary), "GetUnitCollectionStealthRegenFromSpecificTerritory", "GetNumberOfTurnBeforeStealthDepleted", "GetNumberOfTurnBeforeStealthReplenished",
                 "GetStealthRegenFailureFlag", "GetTurnBeforeExhaustingStealth", "NewTurnBegin_UpdateStealth", "NewTurnBegin_SendNotificationForStealthActivity",
-                "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon", "majorEmpireTerritories", "Dirtyfy"),
+                "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon", "majorEmpireTerritories", "Dirtyfy", "UpdateStealthStatus"),
             new Dep(AgentAncillary, nameof(AgentAncillary), "GiveInfiltrationExperienceGainFor"),
             new Dep(MajorEmpireTerritory, nameof(MajorEmpireTerritory), "DetectionForTerritory", "DetectionFactorBonus", "ArmiesOnTerritory", "SquadronsOnTerritory", "DistrictsOnTerritory", "Territory"),
             new Dep(SimulationProperty, nameof(SimulationProperty), "Value", "FixedPointRawValue"),
@@ -681,7 +687,7 @@ namespace HumankindAssetFramework
             new Dep(SimUnitCollection, nameof(SimUnitCollection), "Units", "Empire", "GUID", "StealthValue"),
             new Dep(SimArmy, nameof(SimArmy)),
             new Dep(SimSquadron, nameof(SimSquadron), "AircraftCarrierArmy"),
-            new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection"),
+            new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection", "StealthValue"),
             new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection", "Settlement"),
             new Dep(SimTerritory, nameof(SimTerritory), "Index", "AdministrativeDistrict"),
             new Dep(SimSettlement, nameof(SimSettlement), "Empire", "SettlementImprovements"),
@@ -702,6 +708,12 @@ namespace HumankindAssetFramework
             new Dep(SimSettlementReference, nameof(SimSettlementReference), "Entity"),
             new Dep(SimImprovementList, nameof(SimImprovementList), "Data", "Length"),
             new Dep(SimImprovementRow, nameof(SimImprovementRow), "BuiltImprovements"),
+            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup"),
+            new Dep(AirStrikeGroup, nameof(AirStrikeGroup), "Entities"),
+            new Dep(SimulationController, nameof(SimulationController), "RefreshAll"),
+            new Dep(SimWorld, nameof(SimWorld), "TileInfo"),
+            new Dep(SimTileList, nameof(SimTileList), "Data"),
+            new Dep(SimTile, nameof(SimTile), "TerritoryIndex"),
             new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize", "Enabled"),
             new Dep(StealthCursorData, nameof(StealthCursorData), "LocalEmpireIndex", "ShowDetectionAgainstPlayer", "SelectedTerritoryIndex"),
             new Dep(StealthTerritoryRow, nameof(StealthTerritoryRow), "StealthDataAgainstLocalPlayer"),

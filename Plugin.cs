@@ -243,6 +243,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
                 typeof(Hk_NavalStealthRule),     // STEALTH: a hidden army loses stealth to the regular detection, the naval one, the air one or the highest of those that find its units (haf_naval_stealth.json); inert without the file (2026-12-29)
+                typeof(Hk_NavalStealthAirStrike), // STEALTH: hidden aircraft lose the hostile air detection of the territory they strike before they strike, and at 0 the strike is seen; inert without the file (2026-12-30)
                 typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval and air detection per territory, computed on the simulation thread in front of the game's copy for the Intelligence screen; and the check of the file's names (2026-12-29)
                 typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval and air values under the regular one; display only, main thread (2026-12-29)
                 typeof(Hk_NavalStealthPopupAsk), // STEALTH: remembers which territory the pin's popup asked about (the game clears the request before it fills the popup); display only, main thread (2026-12-30)
@@ -554,7 +555,7 @@ namespace HumankindAssetFramework
                 "File-driven naval and air detection: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
                 "down by the regular stealth detection (\"land\"), the naval one, the air one or the highest of several (per class: land, sea, air; and per " +
                 "unit), and who gives naval and air detection (a share of the regular detection per class, a fixed value per unit, district or " +
-                "infrastructure). The Intelligence screen shows both values behind the regular one. Changes the simulation: in multiplayer every player " +
+                "infrastructure). Hidden aircraft are also looked at where they strike. The Intelligence screen shows both values behind the regular one. Changes the simulation: in multiplayer every player " +
                 "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
                 "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
             NavalStealthPinText = Config.Bind("Stealth", "NavalStealthPinText", NavalStealthRules.DefaultPinText,

@@ -29,7 +29,7 @@
   },
 
   "airDetection": {
-    "comment": "Who gives air detection, in the same four ways.",
+    "comment": "Who gives air detection, in the same four ways. Hidden aircraft lose it once a turn where they are based, and before every strike where they strike. A stealth bomber has 25 stealth and regains 5 a turn: against strikes a radar station has to give more than that 5 to matter.",
     "shareOfRegular": {
       "land": 0,
       "sea": 0,
@@ -43,7 +43,7 @@
       "NavalUnit_Era6_Common_MissileCruisers": 2
     },
     "districts": {
-      "Extension_Base_MountainTopRadarStation": 4,
+      "Extension_Base_MountainTopRadarStation": 10,
       "Extension_Base_Airfield": 1,
       "Extension_Base_EnchInsularAirfield": 1
     },

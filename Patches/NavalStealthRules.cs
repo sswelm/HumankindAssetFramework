@@ -315,6 +315,11 @@ namespace HumankindAssetFramework
             return best;
         }
 
+        /// <summary>True when an air strike by aircraft of this kind is looked at: only what the air value finds.</summary>
+        internal static bool SeenStriking(Kind kind) => (kind & Kind.Air) != 0;
+        /// <summary>The stealth one aircraft has left after a strike into a territory with this air detection: the game's own turn, max(stealth - detection, 0).</summary>
+        internal static int AfterStrike(int stealthRaw, int airRaw) => (int)Math.Max(0, stealthRaw - (long)Math.Max(0, airRaw));
+
         /// <summary>A detection value as the game shows one: rounded UP to a whole number (its Rounding.Ceil).</summary>
         internal static string Shown(int raw) =>
             (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -333,6 +338,7 @@ namespace HumankindAssetFramework
                 sb.Append('\n').Append(v == NavalValue ? NavalColour + "Naval" : AirColour + "Air").Append(ColourEnd)
                   .Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
                 Finds(sb, cfg, KindOf(v));
+                if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft lose that much stealth when they strike here.");
             }
             for (int c = 0; c < ClassNames.Length; c++)   // a class found by more than one value
             {
@@ -354,6 +360,11 @@ namespace HumankindAssetFramework
             var names = new List<string>();
             for (int c = 0; c < ClassNames.Length; c++) if (cfg.RevealedBy[c] == kind) names.Add(ClassNames[c]);
             if (names.Count > 0) sb.Append(" It finds hidden ").Append(Listed(names)).Append('.');
+        }
+        static bool AnySeenStriking(Config cfg)
+        {
+            foreach (var kind in cfg.UnitRevealedBy.Values) if (SeenStriking(kind)) return true;
+            return SeenStriking(cfg.RevealedBy[(int)UnitClass.Air]);
         }
         // the file's own names are the game's internal ones, so a thing with a value of its own is "certain units"
         static string GiversOf(Giver giver)

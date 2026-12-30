@@ -23,10 +23,14 @@
 //      that is replaced whole. It is made BEFORE the game copies its own numbers for the screen, never after: the
 //      game copies once per frame, and a frame passes only when something happened, so a table made afterwards (or
 //      held back by a timer) would stay unseen until the next event.
-//   3. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
+//   3. AN AIR STRIKE (simulation thread). The game looks at a hidden squadron where it is BASED, once a turn, and a
+//      strike takes that state over: nothing at the target counts. While the feature is live, the strike's own step
+//      that asks "is this squadron hidden" is followed by one more: the best hostile air value of the target's
+//      territory is taken off the aircraft that strike, and at 0 the strike is not hidden (see Strike).
+//   4. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
 //      two values from that table behind the game's own text. Display only.
 //
-// All-or-none: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
+// All-or-none for the rule of point 1: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
 // expected reads switches the whole feature off with one warning. A game that renames a member never gets half a rule.
 //
 // Not covered, said: the stealth-activity warning to a territory's owner is decided for ONE foreign hidden army (the
@@ -96,6 +100,23 @@ namespace HumankindAssetFramework
         static volatile bool censusDone;
 
         // ---- the game's members, resolved once on the main thread; a missing one throws with its name ----
+        static Type Need(Type t, string name) => t ?? throw new InvalidOperationException("the game type " + name + " was not found");
+        // names of their own: the binding gate follows a helper by NAME
+        static FieldInfo NavalField(Type t, string name) =>
+            AccessTools.Field(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name} not found");
+        static MethodInfo NavalMethod(Type t, string name) =>
+            AccessTools.Method(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name}() not found");
+
+        /// <summary>
+        /// A compiled reader for a member path ("Field" or "StructField.Leaf"). A member that is missing, or a
+        /// reader that cannot be built, throws by name now, on the main thread: the feature then stays off and
+        /// the game's own rule runs, and nothing is ever read as null on the simulation thread.
+        /// </summary>
+        static Func<object, int> ReadNumber(Type t, string path) =>
+            FastMember.Getter<int>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read as a number");
+        static Func<object, object> ReadValue(Type t, string path) =>
+            FastMember.Getter<object>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read");
+
         internal sealed class Bind
         {
             public readonly Type UnitCollection, MajorEmpire, Squadron;
@@ -238,23 +259,6 @@ namespace HumankindAssetFramework
                 };
             }
             public readonly Type[][] Subjects;
-
-            static Type Need(Type t, string name) => t ?? throw new InvalidOperationException("the game type " + name + " was not found");
-            // names of their own: the binding gate follows a helper by NAME
-            static FieldInfo NavalField(Type t, string name) =>
-                AccessTools.Field(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name} not found");
-            static MethodInfo NavalMethod(Type t, string name) =>
-                AccessTools.Method(t, name) ?? throw new InvalidOperationException($"{t.Name}.{name}() not found");
-
-            /// <summary>
-            /// A compiled reader for a member path ("Field" or "StructField.Leaf"). A member that is missing, or a
-            /// reader that cannot be built, throws by name now, on the main thread: the feature then stays off and
-            /// the game's own rule runs, and nothing is ever read as null on the simulation thread.
-            /// </summary>
-            static Func<object, int> ReadNumber(Type t, string path) =>
-                FastMember.Getter<int>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read as a number");
-            static Func<object, object> ReadValue(Type t, string path) =>
-                FastMember.Getter<object>(t, path) ?? throw new InvalidOperationException($"{t.Name}.{path} cannot be read");
 
             /// <summary>(list, i) -> list.Data[i].BuiltImprovements, a list of definitions. The rows are structs: emitted
             /// so that none is copied into an object, by reflection where emitting is not possible.</summary>
@@ -563,11 +567,19 @@ namespace HumankindAssetFramework
         /// </summary>
         static R.Kind KindOf(Bind b, R.Config cfg, object collection)
         {
-            if (b.Squadron.IsInstanceOfType(collection))
-            {
-                object aboard = b.CarrierReference(collection);
-                collection = (aboard == null ? null : b.ArmyEntity(aboard)) ?? collection;
-            }
+            if (b.Squadron.IsInstanceOfType(collection)) collection = ShipOf(b, collection) ?? collection;
+            return KindOfUnits(b, cfg, collection);
+        }
+
+        /// <summary>The ship (an army) a squadron is aboard, or null: it is on land.</summary>
+        static object ShipOf(Bind b, object squadron)
+        {
+            object aboard = b.CarrierReference(squadron);
+            return aboard == null ? null : b.ArmyEntity(aboard);
+        }
+
+        static R.Kind KindOfUnits(Bind b, R.Config cfg, object collection)
+        {
             object units = b.Units(collection);
             int n = units == null ? 0 : b.UnitList.Count(units);
             R.Kind? kind = null;
@@ -695,6 +707,105 @@ namespace HumankindAssetFramework
                 best.Raise(given.Naval, given.Air);
             }
             return best;
+        }
+
+        // ---- an air strike, simulation thread ----
+
+        /// <summary>
+        /// What the strike rule needs on top of Bind. On its own: a game that changed here keeps the rest of the
+        /// feature, and its strikes go by the game's own rule.
+        /// </summary>
+        internal sealed class StrikeBind
+        {
+            public readonly MethodBase Attackers;                   // AirStrike.IncludeAttackerParticipant: its last step sets IsInvisible
+            public readonly FieldInfo Hidden, Target;               // the strike's "is hidden", and the tile it goes to
+            public readonly Func<object, object> Strikers;          // the group's entities: the units that strike, not the whole squadron
+            public readonly Func<object, int> UnitStealth;
+            public readonly Action<object, object> SetUnitStealth;  // through the game's own setter: it also tells the engine that the squadron's value is due
+            public readonly Action Refresh;
+            public readonly MethodInfo Status, Nuclear;
+            readonly FieldInfo world, tiles, tileData, tileTerritory;
+
+            public StrikeBind()
+            {
+                Type strike = Need(GameBinding.AirStrike, "AirStrike"), group = Need(GameBinding.AirStrikeGroup, "AirStrikeGroup"), unit = Need(GameBinding.SimUnit, "Unit"),
+                     squadron = Need(GameBinding.SimSquadron, "Squadron"), simWorld = Need(GameBinding.SimWorld, "World"), list = Need(GameBinding.SimTileList, "World.TileInfo"),
+                     tile = Need(GameBinding.SimTile, "TileInfo"), controller = Need(GameBinding.SimulationController, "SimulationController");
+                Attackers = NavalMethod(strike, "IncludeAttackerParticipant");
+                var takes = Attackers.GetParameters();
+                if (takes.Length != 3 || takes[0].ParameterType != squadron || takes[2].ParameterType != group)
+                    throw new InvalidOperationException("AirStrike.IncludeAttackerParticipant no longer takes a squadron, unit ids and a group");
+                Hidden = NavalField(strike, "IsInvisible");
+                Target = NavalField(strike, "PositionTileIndex");
+                Strikers = ReadValue(group, "Entities");
+                UnitStealth = ReadNumber(unit, "StealthValue.FixedPointRawValue");
+                SetUnitStealth = FastMember.Setter<object>(unit, "StealthValue.Value") ?? throw new InvalidOperationException("Unit.StealthValue.Value cannot be set");
+                Refresh = (Action)Delegate.CreateDelegate(typeof(Action), NavalMethod(controller, "RefreshAll"));
+                Status = AccessTools.Method(Need(GameBinding.StealthAncillary, "StealthAncillary"), "UpdateStealthStatus", new[] { Need(GameBinding.SimUnitCollection, "UnitCollection"), typeof(bool) })
+                         ?? throw new InvalidOperationException("StealthAncillary.UpdateStealthStatus(UnitCollection, bool) not found");
+                Nuclear = NavalMethod(strike, "IsNuclearStrike");
+                world = NavalField(Need(GameBinding.Sandbox, "Sandbox"), "World");
+                tiles = NavalField(simWorld, "TileInfo");
+                tileData = NavalField(list, "Data");
+                tileTerritory = NavalField(tile, "TerritoryIndex");
+                if (Hidden.FieldType != typeof(bool) || Target.FieldType != typeof(int) || Nuclear.ReturnType != typeof(bool) || Nuclear.GetParameters().Length != 0 || !Status.IsStatic || !world.IsStatic)
+                    throw new InvalidOperationException("AirStrike.IsInvisible, AirStrike.PositionTileIndex, AirStrike.IsNuclearStrike, StealthAncillary.UpdateStealthStatus or Sandbox.World is no longer what it was");
+            }
+
+            /// <summary>The index of the territory the strike goes to. By reflection: a strike is a rare thing.</summary>
+            public int TerritoryOf(object strike) =>
+                Convert.ToInt32(tileTerritory.GetValue(((Array)tileData.GetValue(tiles.GetValue(world.GetValue(null)))).GetValue((int)Target.GetValue(strike))));
+        }
+
+        /// <summary>
+        /// A squadron is about to strike, and the game has just noted whether it is hidden. While it is, and the air
+        /// value finds these aircraft, the best hostile air detection where they strike is taken off the stealth of
+        /// those that take part, in the game's own three steps (each unit, a refresh, the status). A squadron hides as
+        /// its weakest unit does, so one at 0 is enough: the squadron is found and the strike is not hidden: its
+        /// owner is named, and blamed where the game blames.
+        /// What the game does by itself, and this leaves alone: the report of a strike that anti-air or a patrol fired at
+        /// names the striker although the strike is hidden (the record is made in AirStrikeState.DogfightResolution, which
+        /// does not copy IsInvisible). A NUCLEAR strike is announced to every empire with its sender, so nothing is taken for one.
+        /// ABOARD A SHIP THAT IS HIDDEN ITSELF nothing is taken: the game strips a ship of its stealth when the squadron
+        /// on board is found, and a radar that sees missiles arrive does not see the submarine. The strike alone is
+        /// judged: hidden while the squadron has more stealth than the detection there.
+        /// </summary>
+        internal static void Strike(StrikeBind s, object strike, object squadron, object group)
+        {
+            var b = bind; var cfg = config;
+            if (b == null || cfg == null || !(bool)s.Hidden.GetValue(strike) || !R.SeenStriking(KindOfUnits(b, cfg, squadron))) return;
+            object owner = b.EmpireEntity(b.EmpireReference(squadron));
+            if (owner == null || !b.MajorEmpire.IsInstanceOfType(owner) || (bool)s.Nuclear.Invoke(strike, null)) return;
+            int index = s.TerritoryOf(strike);
+            object territory = TerritoryAt(b, index);
+            int air = territory == null ? 0 : BestAgainst(b, cfg, owner, territory).Air;
+            if (air <= 0) return;
+            object ship = ShipOf(b, squadron);
+            int had = b.StealthLeft(squadron), left;
+            bool apart = ship != null && b.StealthLeft(ship) > 0;
+            if (apart) left = R.AfterStrike(had, air);
+            else
+            {
+                var strikers = (IList)s.Strikers(group);
+                for (int i = 0; i < strikers.Count; i++)
+                    s.SetUnitStealth(strikers[i], b.FromRaw.Invoke(null, new object[] { R.AfterStrike(s.UnitStealth(strikers[i]), air) }));
+                s.Refresh();
+                s.Status.Invoke(null, new object[] { squadron, true });
+                left = b.StealthLeft(squadron);
+            }
+            if (left <= 0) s.Hidden.SetValue(strike, false);
+            // a strike that stays hidden is not given away in the log either
+            Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {R.Shown(air)} there against {R.Shown(had)} stealth - " +
+                               (left <= 0 ? $"the strike by empire {b.EmpireIndex(owner)} is seen" : apart ? "still hidden" : "still hidden, " + R.Shown(left) + " left") + (apart ? " (aboard a hidden ship: nothing is taken from either)" : ""));
+        }
+
+        static object TerritoryAt(Bind b, int index)
+        {
+            object ancillary = b.Ancillary.GetValue(null);
+            var all = ancillary == null ? null : b.AllTerritories.GetValue(ancillary) as object[];
+            int first = index * ((b.MajorEmpires.GetValue(null) as object[])?.Length ?? 0);
+            object record = all == null || first < 0 || first >= all.Length ? null : all[first];
+            return record == null ? null : b.TerritoryEntity(b.TerritoryReference(record));
         }
 
         // ---- the table, simulation thread ----
@@ -882,6 +993,31 @@ namespace HumankindAssetFramework
         static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
         {
             return NavalStealth.Rewrite(instructions, original, generator);
+        }
+    }
+
+    [HarmonyPatch] internal static class Hk_NavalStealthAirStrike
+    {
+        static NavalStealth.StrikeBind strike;
+        static bool Prepare()
+        {
+            if (!NavalStealth.Bound) return false;
+            if (strike != null) return true;
+            try { strike = new NavalStealth.StrikeBind(); return true; }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("[NavalStealth] an air strike is not looked at where it strikes, it goes by the game's own rule - the rest of the feature is not affected: " + ex.Message);
+                return false;
+            }
+        }
+        static MethodBase TargetMethod() => strike.Attackers;
+
+        // Behind the game's own step, on the simulation thread. __0 is the squadron, __2 the strike's group with the units that take part.
+        static void Postfix(object __instance, object __0, object __2)
+        {
+            if (!NavalStealth.Live) return;
+            try { NavalStealth.Strike(strike, __instance, __0, __2); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:strike:" + ex.GetType().Name, "[NavalStealth] an air strike could not be looked at where it strikes - the game's own rule stands (first occurrence): " + ex); }
         }
     }
 
