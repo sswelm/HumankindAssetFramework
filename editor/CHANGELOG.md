@@ -95,7 +95,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 - **Model Factory: the animated bake, no change in behaviour meant, none found** (2026-12-30). The code that bakes a
   unit with a rig was one method of 852 lines; it is 22 named stages in a file of its own now
-  (`UniversalBaker.AnimatedBake.cs`). 36 bakes of the author's models, 8 of them meant to be refused, come out the same
+  (`UniversalBaker.AnimatedBake.cs`). 45 cases on the author's models, 10 of them meant to be refused, come out the same
   from the old code and the new. Not yet run in a Unity editor on screen.
 - **Vehicle Lab: the window, no change in behaviour meant, none found** (2026-12-29). The code that draws the Vehicle
   Lab's window was one method of 1,254 lines; it is 16 named sections now, called in the order the window shows them.

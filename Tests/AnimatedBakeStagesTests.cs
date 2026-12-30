@@ -13,13 +13,17 @@ using Xunit;
 // and the compiler does not see: a second run, a stage Run() no longer starts or starts out of turn, a method nothing
 // calls, a local declared with a field's name - the stage then sets the local, and a later stage reads a field that was
 // never set - and a field read before the stage that sets it, which was a compiler error while it was a local. The order
-// of the statements INSIDE a stage is not held, nor what is in a list or an array a field names.
+// of the statements INSIDE a stage is not held, nor what is in a list or an array a field names, nor that the right value
+// goes into the right field (the clip of one role in the field of another), nor what a stage keeps in a static elsewhere.
 // (The rules of StaticBakeStagesTests and VehicleRigStage3RunTests, on this class's shape. They read syntax, not meaning.)
 //
 // TO CHANGE THE BAKE. A line inside a stage: nothing to do here, unless it ends the bake (`return Fail(...)`: the table
-// of exits and its total) or writes a field another stage set before it (the list in the last test). A new stage: a line
+// of exits and its total), throws (the list under that table), writes a setting in cfg, or writes a field another stage set
+// before it (the list in the last test). A local takes a name no field or method here has. A new stage: a line
 // in Stages and in Run(), and its exits in the table. A new helper: its name in Helpers. A value two stages need: a field,
-// listed under the stage that sets it first, set there once at the stage's top level, and the number of fields below.
+// listed under the stage that sets it first, set there at the stage's top level in a statement of its own, and the number of
+// fields below; one that starts with a placeholder needs a value-producing assignment or out call in that stage.
+// A constant: a `const`. No `#if`.
 public class AnimatedBakeStagesTests
 {
     static readonly string[] Stages =
@@ -32,7 +36,9 @@ public class AnimatedBakeStagesTests
 
     // The local functions of the one method, now methods: called by the stages, never a stage themselves.
     static readonly string[] Helpers = { "Lap", "RoleFbxMissing", "BakeClipCollection", "BakeClipCollectionFromClip", "RoleCollection" };
+    static readonly string[] BakeEntries = { "BuildAnimated", "BuildAnimatedInner", "Build", "BuildInner", "StaticBake", "Transact" };
 
+    const string BakerFile = "UniversalBaker.cs";
     const string FileName = "UniversalBaker.AnimatedBake.cs";
 
     static string EditorDir()
@@ -67,12 +73,19 @@ public class AnimatedBakeStagesTests
         Assert.Equal(expected.DescendantTokens().Select(token => token.Text), actual.DescendantTokens().Select(token => token.Text));
     }
 
+    static bool IsPrivateBakeName(SyntaxToken token) =>
+        token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "AnimatedBake" or "BuildAnimatedInner";
+
     [Fact]
     public void BuildAnimatedInner_alone_makes_the_bake_and_nothing_of_it_is_shared()
     {
+        string editorDir = EditorDir();
+        string bakerPath = Path.Combine(editorDir, BakerFile);
+        var editorFiles = Directory.EnumerateFiles(editorDir, "*.cs", SearchOption.AllDirectories).ToArray();
         foreach (bool unityEditor in new[] { true, false })
         {
-            var root = Parse(Path.Combine(EditorDir(), "UniversalBaker.cs"), unityEditor).GetRoot();
+            var roots = editorFiles.Select(file => Parse(file, unityEditor).GetRoot()).ToArray();
+            var root = Assert.Single(roots, candidate => candidate.SyntaxTree.FilePath == bakerPath);
             var baker = Assert.Single(root.DescendantNodes().OfType<ClassDeclarationSyntax>(), declaration => declaration.Identifier.ValueText == "UniversalBaker");
             var methods = baker.Members.OfType<MethodDeclarationSyntax>().ToArray();
             var entry = Assert.Single(methods, method => method.Identifier.ValueText == "BuildAnimatedInner");
@@ -85,28 +98,27 @@ public class AnimatedBakeStagesTests
             Assert.Collection(overloads,
                 method => AssertForwardsBake(method, "BuildAnimated(cfg, null)"),
                 method => AssertForwardsBake(method, "Transact(cfg, commit, BuildAnimatedInner)"));
-            Assert.Single(root.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => name.Identifier.ValueText == "BuildAnimatedInner"));
-        }
-        // UniversalBaker is spread over files: no other file of it may start the entry, which would skip that transaction
-        Assert.Empty(Directory.EnumerateFiles(EditorDir(), "*.cs", SearchOption.AllDirectories).Where(file => Path.GetFileName(file) != "UniversalBaker.cs" && File.ReadAllText(file).Contains("BuildAnimatedInner"))
-            .SelectMany(file => new[] { true, false }.SelectMany(unityEditor => Parse(file, unityEditor).GetRoot().DescendantTokens()))
-            .Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "BuildAnimatedInner").Select(token => Path.GetFileName(token.SyntaxTree.FilePath) + " at line " + Line(token.Parent)));
 
-        // the class is named in three places in every file under editor/, whichever way UNITY_EDITOR stands: where it is
-        // made, where it is declared, its constructor. It is private to UniversalBaker, so a second run has to write the name.
-        foreach (bool unityEditor in new[] { true, false })
-        {
-            var roots = Directory.EnumerateFiles(EditorDir(), "*.cs", SearchOption.AllDirectories).Where(file => File.ReadAllText(file).Contains("AnimatedBake"))
-                .OrderBy(file => file, StringComparer.Ordinal).Select(file => Parse(file, unityEditor).GetRoot()).ToArray();
-            Assert.Empty(roots.SelectMany(root => root.DescendantTrivia()).Where(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia) && System.Text.RegularExpressions.Regex.IsMatch(trivia.ToString(), @"\bAnimatedBake\b"))
-                .Select(trivia => Path.GetFileName(trivia.SyntaxTree.FilePath)));
-            Assert.Equal(new[] { FileName + ": ClassDeclaration", FileName + ": ConstructorDeclaration", "UniversalBaker.cs: IdentifierName" },
-                roots.SelectMany(root => root.DescendantTokens()).Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "AnimatedBake")
-                    .Select(token => Path.GetFileName(token.SyntaxTree.FilePath) + ": " + token.Parent.Kind()).OrderBy(place => place, StringComparer.Ordinal));
+            // These private names have one wiring path even across the other partials and conditional branches.
+            Assert.Empty(roots.SelectMany(candidate => candidate.DescendantTrivia()).Where(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia)
+                && SyntaxFactory.ParseTokens(trivia.ToString()).Any(IsPrivateBakeName))
+                .Select(trivia => trivia.SyntaxTree.FilePath + " at line " + (trivia.GetLocation().GetLineSpan().StartLinePosition.Line + 1)));
+            Assert.Equal(new[]
+            {
+                $"AnimatedBake in {FileName}: ClassDeclaration",
+                $"AnimatedBake in {FileName}: ConstructorDeclaration",
+                $"AnimatedBake in {BakerFile}: IdentifierName",
+                $"BuildAnimatedInner in {BakerFile}: IdentifierName",
+                $"BuildAnimatedInner in {BakerFile}: MethodDeclaration"
+            }, roots.SelectMany(candidate => candidate.DescendantTokens()).Where(IsPrivateBakeName)
+                .Select(token => $"{token.ValueText} in {Path.GetFileName(token.SyntaxTree.FilePath)}: {token.Parent.Kind()}")
+                .OrderBy(place => place, StringComparer.Ordinal));
         }
-        Assert.False(Root().ContainsDirectives, FileName + " holds a preprocessor line: these tests read one branch of it only");
+        Assert.Empty(Root().DescendantTrivia().Where(trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia)).Select(trivia => trivia + " in " + FileName + ": these tests read one branch of it only"));
 
         var bake = Bake();
+        // A nested bake can overwrite the outer bake's outputs or undo its rollback.
+        AssertNoBakeEntryReferences(bake);
         Assert.Equal(new[] { SyntaxKind.SealedKeyword }, bake.Modifiers.Select(modifier => modifier.Kind()));
         Assert.Empty(bake.Members.Where(member => !(member is MethodDeclarationSyntax) && !(member is FieldDeclarationSyntax) && !(member is ConstructorDeclarationSyntax)).Select(member => member.Kind().ToString()));
         Assert.Empty(bake.Members.Where(member => member.Modifiers.Any(SyntaxKind.StaticKeyword)).Select(member => "static at line " + Line(member)));
@@ -126,12 +138,38 @@ public class AnimatedBakeStagesTests
         AssertTokens(SyntaxFactory.ParseExpression(expected), method.ExpressionBody?.Expression ?? finalReturn?.Expression);
         if (finalReturn != null)
         {
+            foreach (var statement in method.Body.Statements.Take(method.Body.Statements.Count - 1))
+                AssertNoBakeEntryReferences(statement);
             var earlyReturns = method.Body.DescendantNodes(node => !(node is LocalFunctionStatementSyntax) && !(node is AnonymousFunctionExpressionSyntax))
                 .OfType<ReturnStatementSyntax>().Where(statement => statement != finalReturn);
-            Assert.All(earlyReturns, statement => Assert.True((statement.Expression as InvocationExpressionSyntax)?.Expression.ToString() == "Fail",
+            Assert.All(earlyReturns, statement => Assert.True(ReturnsFail(statement),
                 $"BuildAnimated returns before the transaction at line {Line(statement)}"));
         }
     }
+
+    static void AssertNoBakeEntryReferences(SyntaxNode code)
+    {
+        var candidates = code.DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Where(name => BakeEntries.Contains(name.Identifier.ValueText));
+        var bakerNames = new HashSet<string> { "UniversalBaker" };
+        foreach (var directive in code.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>())
+            if (directive.Alias != null && RightmostIdentifier(directive.Name) == "UniversalBaker")
+                bakerNames.Add(directive.Alias.Name.Identifier.ValueText);
+
+        Assert.Empty(candidates.Where(name => NamesTheBakesOwn(name)
+            || name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+                && bakerNames.Contains(RightmostIdentifier(access.Expression)))
+            .Select(name => name.Identifier.ValueText + " at line " + Line(name)));
+    }
+
+    static string RightmostIdentifier(SyntaxNode node) => node switch
+    {
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax qualified => qualified.Name.Identifier.ValueText,
+        _ => null
+    };
 
     static bool StartsAtCfg(ExpressionSyntax expression)
     {
@@ -188,8 +226,7 @@ public class AnimatedBakeStagesTests
         }
         Assert.Empty(methods.Where(method => method.AttributeLists.Count > 0).Select(method => method.Identifier.ValueText));   // [Conditional] compiles a call away
         Assert.Empty(methods.Where(method => method.Identifier.ValueText != "Run").SelectMany(method => method.DescendantNodes().OfType<IdentifierNameSyntax>())
-            .Where(name => name.Identifier.ValueText is "BuildAnimated" or "BuildAnimatedInner"
-                || (Stages.Contains(name.Identifier.ValueText) || name.Identifier.ValueText == "Run") && NamesTheBakesOwn(name))
+            .Where(name => (Stages.Contains(name.Identifier.ValueText) || name.Identifier.ValueText == "Run") && NamesTheBakesOwn(name))
             .Select(name => name.Identifier.ValueText + " at line " + Line(name)));
         var reached = ReachedFrom(byName["Run"], byName);
         Assert.Empty(byName.Keys.Where(name => name != "Run" && !reached.Contains(name)));
@@ -197,7 +234,8 @@ public class AnimatedBakeStagesTests
 
     // THE BAKE ENDS WHERE THE ONE METHOD ENDED IT: 57 times `return Fail(...)`, and once with the result. `return null;`
     // is a stage's last line and nothing else: anywhere above it, it would skip the rest of the stage and go on with the
-    // next. Held: how many exits each stage has. Not held: the condition before an exit, nor what it says.
+    // next. The rig checkpoint also throws on timeout, and the cancel handler must rethrow to reach the runner.
+    // The test counts the refusals in each stage. Their conditions and messages can change without altering the count.
     [Fact]
     public void A_stage_goes_on_only_from_its_last_line_and_ends_the_bake_only_by_Fail()
     {
@@ -216,12 +254,37 @@ public class AnimatedBakeStagesTests
             var last = body.Statements.Last();
             if (name == "Finish") Assert.StartsWith("return new BakeResult { ok = true,", last.ToString()); else AssertCode("return null;", last);
             var others = body.DescendantNodes(node => !(node is LocalFunctionStatementSyntax) && !(node is AnonymousFunctionExpressionSyntax)).OfType<ReturnStatementSyntax>().Where(statement => statement != last).ToArray();
-            Assert.Empty(others.Where(statement => (statement.Expression as InvocationExpressionSyntax)?.Expression.ToString() != "Fail").Select(statement => $"{name}: `{statement}` at line {Line(statement)}"));
+            Assert.Empty(others.Where(statement => !ReturnsFail(statement)).Select(statement => $"{name}: `{statement}` at line {Line(statement)}"));
             found.Add(name + " " + others.Length);
         }
+        var throws = Bake().DescendantNodes().Where(node => node is ThrowStatementSyntax || node is ThrowExpressionSyntax);
+        Assert.Collection(throws,
+            node =>
+            {
+                var timeout = Assert.IsType<ThrowStatementSyntax>(node);
+                var exception = Assert.IsType<ObjectCreationExpressionSyntax>(timeout.Expression);
+                Assert.Equal("TimeoutException", RightmostIdentifier(exception.Type));
+                Assert.Equal("RigCheckpoint", timeout.FirstAncestorOrSelf<LocalFunctionStatementSyntax>()?.Identifier.ValueText);
+                Assert.Equal("SlimRig", timeout.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText);
+            },
+            node =>
+            {
+                var rethrow = Assert.IsType<ThrowStatementSyntax>(node);
+                Assert.Null(rethrow.Expression);
+                var handler = rethrow.FirstAncestorOrSelf<CatchClauseSyntax>();
+                Assert.Equal("OperationCanceledException", RightmostIdentifier(handler?.Declaration?.Type));
+                Assert.Null(handler.Filter);
+                Assert.Same(rethrow, handler.Block.Statements.Last());
+                Assert.Equal("SlimRig", rethrow.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText);
+            });
+        Assert.Empty(Bake().DescendantNodes().OfType<GotoStatementSyntax>().Select(jump => $"`{jump}` at line {Line(jump)}"));   // it could skip the rest of a stage
         // an exit added to a stage or taken from one is a decision: change the table with it
         Assert.Equal(Stages.Select(stage => stage + " " + (expected.TryGetValue(stage, out int count) ? count : 0)), found);
     }
+
+    static bool ReturnsFail(ReturnStatementSyntax statement) =>
+        statement.Expression is InvocationExpressionSyntax invocation
+        && invocation.Expression is IdentifierNameSyntax name && name.Identifier.ValueText == "Fail";
 
     [Fact]
     public void No_method_of_the_bake_shadows_a_field_or_a_method_of_it()
@@ -229,6 +292,7 @@ public class AnimatedBakeStagesTests
         var names = Fields();
         Assert.Equal(86, names.Count);   // cfg, and the 85 locals of the one method that more than one method names now
         foreach (var method in Bake().Members.OfType<MethodDeclarationSyntax>()) names.Add(method.Identifier.ValueText);
+        names.Add("Fail");   // UniversalBaker's, and every exit is a call of it
         Assert.Empty(Bake().Members.OfType<MethodDeclarationSyntax>().SelectMany(method => method.DescendantNodes()).Select(DeclaredName)
             .Where(identifier => names.Contains(identifier.ValueText))
             .Select(identifier => $"{identifier.ValueText} at line {identifier.GetLocation().GetLineSpan().StartLinePosition.Line + 1}"));
@@ -255,22 +319,25 @@ public class AnimatedBakeStagesTests
     // fields they start as null, false or 0, and a stage that reads one too early builds. Held per field: the first stage
     // that sets it comes before every other stage that names it; in that stage the first statement that names it - itself
     // or through a helper it calls - is, at the stage's top level, `x = ...;` or a call that fills it by `out x`, and does
-    // not read it; and the field is listed under that stage's name. The fields a second stage writes as well are pinned.
+    // not read it; and the field is listed under that stage's name. A placeholder needs a value-producing assignment
+    // or out call in that stage. The fields a second stage writes as well are pinned.
     [Fact]
     public void Every_field_is_set_by_a_stage_before_any_stage_reads_it_and_is_listed_under_that_stage()
     {
         var byName = ByName();
         var fields = Fields(); fields.Remove("cfg");
         IEnumerable<IdentifierNameSyntax> Own(SyntaxNode node) => node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Where(identifier => fields.Contains(identifier.Identifier.ValueText) && NamesTheBakesOwn(identifier));
-        var mentions = byName.ToDictionary(method => method.Key, method => Own(method.Value).Select(identifier => (name: identifier.Identifier.ValueText, sets: IsWritten(Whole(identifier)))).ToArray());
+        var mentions = byName.ToDictionary(method => method.Key, method => Own(method.Value)
+            .Select(identifier => (name: identifier.Identifier.ValueText, target: Whole(identifier)))
+            .Select(mention => (mention.name, mention.target, sets: IsWritten(mention.target))).ToArray());
         var ofStage = Stages.ToDictionary(stage => stage, stage => new[] { stage }.Concat(ReachedFrom(byName[stage], byName)).Distinct().SelectMany(method => mentions[method]).ToArray());
 
         var listedUnder = new Dictionary<string, string>();
         string heading = null;
         foreach (var field in FieldLines())
         {
-            // a heading is a comment that is a stage's name and no more; any other comment is about the field
-            heading = field.GetLeadingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)).Select(trivia => trivia.ToString().Substring(2).Trim()).LastOrDefault(Stages.Contains) ?? heading;
+            // a heading is a comment that is a stage's name, alone or before a colon; any other comment is about the field
+            heading = field.GetLeadingTrivia().Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)).Select(trivia => trivia.ToString().Substring(2).Split(':')[0].Trim()).LastOrDefault(Stages.Contains) ?? heading;
             foreach (var variable in field.Declaration.Variables) { listedUnder[variable.Identifier.ValueText] = heading; Assert.Null(variable.Initializer); }
         }
 
@@ -288,6 +355,9 @@ public class AnimatedBakeStagesTests
             bool sets = said.Length == 1 && IsSetAtTopLevel(said[0], opening)
                 && !ReachedFrom(opening, byName).Any(method => mentions[method].Any(mention => mention.name == field));
             if (!sets) wrong.Add($"{field}: the first statement of {first} that names it (line {(opening == null ? 0 : Line(opening))}) does not set it at the stage's top level");
+            if (sets && Whole(said[0]).Parent is AssignmentExpressionSyntax start && IsPlaceholder(start.Right)
+                && !ofStage[first].Any(mention => mention.name == field && GivesValue(mention.target)))
+                wrong.Add($"{field}: {first} starts it as {start.Right}, and has no assignment or out call that could replace it");
             string setBy = string.Join(",", Stages.Where(stage => ofStage[stage].Any(mention => mention.name == field && mention.sets)));
             if (setBy != first) setAgain.Add(field + ": " + setBy);
             if (listedUnder[field] != first) wrong.Add($"{field}: listed under '{listedUnder[field]}', first set by {first}");
@@ -304,12 +374,27 @@ public class AnimatedBakeStagesTests
 
     static ExpressionSyntax Whole(IdentifierNameSyntax identifier) => identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier ? (ExpressionSyntax)access : identifier;
 
-    // written in any way: `x = ...`, `x |= ...`, `x ??= ...`, `x++`, `(x, y) = ...`, or handed over as `out x` or `ref x`
+    static bool IsPlaceholder(ExpressionSyntax value)
+    {
+        while (value is ParenthesizedExpressionSyntax parentheses)
+            value = parentheses.Expression;
+        return value.IsKind(SyntaxKind.NullLiteralExpression) || value.IsKind(SyntaxKind.FalseLiteralExpression)
+            || value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.DefaultExpression)
+            || value is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.ValueText.Length == 0;
+    }
+
+    static bool GivesValue(ExpressionSyntax target) =>
+        target.Parent is ArgumentSyntax argument && argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+        || target.Parent is AssignmentExpressionSyntax assignment && assignment.Left == target
+            && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && !IsPlaceholder(assignment.Right)
+            && !SyntaxFactory.AreEquivalent(target, assignment.Right);
+
+    // `x = ...`, `x |= ...`, `x ??= ...`, `x++`, `(x, y) = ...`, handed over as `out x` or `ref x`, or given a second name (`ref var y = ref x`)
     static bool IsWritten(ExpressionSyntax target)
     {
         if (target.Parent is ArgumentSyntax argument)
             return argument.Parent is TupleExpressionSyntax tuple ? IsWritten(tuple) : argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword);
-        return (target.Parent is AssignmentExpressionSyntax assignment && assignment.Left == target)
+        return (target.Parent is AssignmentExpressionSyntax assignment && assignment.Left == target) || target.Parent is RefExpressionSyntax
             || target.Parent.IsKind(SyntaxKind.PreIncrementExpression) || target.Parent.IsKind(SyntaxKind.PreDecrementExpression)
             || target.Parent.IsKind(SyntaxKind.PostIncrementExpression) || target.Parent.IsKind(SyntaxKind.PostDecrementExpression);
     }
