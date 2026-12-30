@@ -6,9 +6,10 @@ static class BakerSource
 {
     public static string Main() => Read("UniversalBaker.cs");
     public static string StaticBake() => Read("UniversalBaker.StaticBake.cs");
+    public static string AnimatedBake() => Read("UniversalBaker.AnimatedBake.cs");
 
-    // For assertions that count or locate text across both paths.
-    public static string ReadBoth() => Main() + Environment.NewLine + StaticBake();
+    // For assertions that count or locate text across the shared code and both bake paths.
+    public static string ReadBoth() => Main() + Environment.NewLine + AnimatedBake() + Environment.NewLine + StaticBake();
 
     static string Read(string file)
     {

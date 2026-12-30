@@ -350,7 +350,7 @@ namespace HumankindAssetFramework.Tests
             while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "editor", "UniversalBaker.cs"))) dir = dir.Parent;
             Assert.NotNull(dir);
             string Read(params string[] parts) => System.IO.File.ReadAllText(System.IO.Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray()));
-            string baker = BakerSource.Main(), window = Read("editor", "ModelFactoryWindow.cs"), registry = Read("editor", "ModelRegistry.cs");
+            string baker = BakerSource.AnimatedBake(), window = Read("editor", "ModelFactoryWindow.cs"), registry = Read("editor", "ModelRegistry.cs");
             string parse = Read("Patches", "UniversalInjectPatch.cs"), paint = Read("Patches", "UniversalInject.Combat.cs");
 
             Assert.Contains("cur.empireFlags = EditorGUILayout.Toggle(", window);
@@ -360,11 +360,11 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("public int[] tintMask = new int[4];", registry);
 
             int resize = baker.IndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int flag = baker.IndexOf("Texture2D tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;", StringComparison.Ordinal);
+            int flag = baker.IndexOf("tintMask = atlas != null ? EmpireFlagBake.Apply(fbxGo, atlas, name, cfg.empireFlags) : null;", StringComparison.Ordinal);
             int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", StringComparison.Ordinal);
             Assert.True(resize >= 0 && flag > resize && finalize > flag, "the flag bake uses the final resolution before compression");
-            Assert.Contains("\"_TintMask.asset\" };", baker);                             // swept with the other outputs: a re-bake with the box cleared leaves none
-            Assert.Contains("string tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : \"\";", baker);
+            Assert.Contains("\"_TintMask.asset\" };", BakerSource.Main());                             // swept with the other outputs: a re-bake with the box cleared leaves none
+            Assert.Contains("tintMaskGuid = tintMask != null ? AmplitudeGuid(tintMask) : \"\";", baker);
             Assert.Contains("tintMaskGuid = tintMaskGuid,", baker);
             Assert.Contains("d.tintMask = string.IsNullOrEmpty(r.tintMaskGuid) ? new int[4] : ModelRegistry.ParseGuid(r.tintMaskGuid);", window);
             Assert.Contains("clone.tintMask = new int[4];", window);                    // a clone owns no mask until its own bake

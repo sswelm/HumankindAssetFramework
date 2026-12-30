@@ -11,7 +11,7 @@
 // the one its name suggests, which is how the one method counted them.
 //
 // This is the STATIC bake only (units baked without a rig, districts, props, projectiles). The animated bake is
-// BuildAnimatedInner in UniversalBaker.cs.
+// UniversalBaker.AnimatedBake.cs.
 
 using Newtonsoft.Json.Linq;
 using System;
@@ -193,7 +193,7 @@ public static partial class UniversalBaker
             return null;
         }
 
-        // STATIC EXTRACTION CACHE-BUSTERS (review #5 — mirror BuildAnimatedInner's slim busters). With 'Reuse
+        // STATIC EXTRACTION CACHE-BUSTERS (review #5 — mirror AnimatedBake.CheckSlimCache's). With 'Reuse
         // extracted' on, the block below was skipped whenever the OBJ merely EXISTED, so a changed SOURCE FILE, a
         // changed CONVERTER, or a changed CONVERT ARG (grid / strip / reduce / double-sided — all of which shape the
         // extracted OBJ) was silently ignored and a stale OBJ re-baked (the "rotation doesn't respond" trap). Re-

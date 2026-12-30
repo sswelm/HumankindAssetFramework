@@ -317,9 +317,10 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("string flagGlb = markFlags ? MarkFlagSource(srcFile, name, wantFlags, markedMaterials, markedBanners, out cacheExtraction) : null;", baker);
             Assert.Contains("ConvertGlb(flagGlb ?? srcFile, converted.OutputDirectory, name, cfg.convertGrid)", baker);
             Assert.Contains("finally { DeleteTemporaryFbxGlb(flagGlb); }", baker);
-            int resize = baker.LastIndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
-            int mask = baker.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
-            int finalize = baker.IndexOf("FinalizeAtlas(atlas, name);", mask < 0 ? 0 : mask, StringComparison.Ordinal);
+            string staticBake = BakerSource.StaticBake();
+            int resize = staticBake.IndexOf("atlas = ResizeAtlas(atlas, cfg.atlasMaxDim);", StringComparison.Ordinal);
+            int mask = staticBake.IndexOf("StaticFlagMask(atlas, name, cfg, AtlasOnly(atlasRects, pagePlan), AtlasOnly(tintCells, pagePlan), AtlasOnly(bannerCells, pagePlan))", StringComparison.Ordinal);   // the atlas's own cells: a full-size picture has none
+            int finalize = staticBake.IndexOf("FinalizeAtlas(atlas, name);", StringComparison.Ordinal);
             Assert.True(resize >= 0 && mask > resize && finalize > mask, "the static flag mask uses the final atlas before compression");
             Assert.Contains("tintMaskGuid = tintMaskGuid, bbox = dims };", baker);                       // the static result carries the mask
             Assert.DoesNotContain("a static bake has no Flag bone", baker);

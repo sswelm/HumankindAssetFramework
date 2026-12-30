@@ -1030,7 +1030,7 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   and Cut (`GlbDisconnectedParts.cs`) is held by nothing; `PreviewRules.GameAlphaCut` is held only by the flag-tint Unity
   drill; the plugin's build stamp is a date with no commit; the four `donorAim*` fields are not in the re-arm sweep (the
   warning is once per process, not per session); the Codex clone's gates write no `started` line (its checkout has no
-  `PROGRESS.md` beside it); `TechTreeWindow.cs` 2,949 lines, `BuildAnimatedInner` 852, the atomic write by hand in 14 files.
+  `PROGRESS.md` beside it); `TechTreeWindow.cs` 2,949 lines, ~~`BuildAnimatedInner` 852~~ (split 2026-12-30), the atomic write by hand in 14 files.
 
 ## From the 2026-12-26 critical review (review 9)
 
@@ -1295,7 +1295,8 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   `test_parity_preflight.py` and `test_recipe_migrate.py`, run in CI since this section.)
 - **Maintainability**: ~~the static bake's `BuildInner` grew from 635 to 904 lines in ten days~~ (**SPLIT 2026-12-28**:
   `UniversalBaker.StaticBake`, 25 stage methods in a file of its own, 29 real bakes the same from the old code and the
-  new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines, is as it was); the atomic replace
+  new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines: **SPLIT 2026-12-30**, 22 stage methods, 36 real
+  bakes the same; "The animated bake in named stages"); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
   byte on 58 models; Testing.md, "The fuse run in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one

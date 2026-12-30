@@ -8502,7 +8502,8 @@ starts 25 stage methods in the order the statements always ran, and the 66 local
 fields, each listed under the stage that sets it. `BuildInner` keeps its signature and is five statements. The longest
 stage is `ExtractSource`, 150 lines (one `if` of the old method, moved whole); the next are `CombineMeshes` (117) and
 `PackAtlas` (91). `UniversalBaker.cs` went from 5,141 lines to 4,237. Nothing was meant to change in what a bake
-writes. The animated bake (`BuildAnimatedInner`, 852 lines) is not touched.
+writes. The animated bake (`BuildAnimatedInner`, 852 lines) was not touched by it; it was split on 2026-12-30 ("The
+animated bake in named stages", below).
 
 **How it was moved.** By the script that split the fuse run ("The fuse run in named stages", above), adapted (a
 one-off script outside the repository, `C:/tmp/haf-build/bake-stages-tool`): it reads the method with the compiler's
@@ -8958,6 +8959,99 @@ hand. What the push gate runs is the compile check and the unit tests, the four 
 - The Generate acceptance run above used a golden for an older revision of the recipe. That fixture needs
   a golden captured from the matching revision.
 - Nothing was run in the author's editor on screen or in the game. `RunStage4` (810 lines) is as it was.
+
+### The animated bake in named stages
+
+The animated bake - every unit with a rig - was one method, `BuildAnimatedInner` in `editor/UniversalBaker.cs`: 852
+lines (2026-12-30), the longest left in the bake core. It is now a class, `UniversalBaker.AnimatedBake`, in a file of
+its own (`editor/UniversalBaker.AnimatedBake.cs`): `Run()` starts 22 stage methods in the order the statements always
+ran, and the 85 locals that more than one method names now are fields, each listed under the stage that sets it first.
+Its local functions are five methods beside the stages. `BuildAnimatedInner` keeps its signature and is one line. The
+longest stages are `SlimRig` (101 lines), `ImportRig` (89) and `ExtractMaterials` (80). `UniversalBaker.cs` went from
+4,270 lines to 3,423. No change was meant in what a bake writes, and none was found.
+
+**How it was moved.** By the script that split the static bake ("The static bake in named stages", above), adapted (a
+one-off outside the repository, `C:/tmp/haf-anim-stages/tool`): it reads the method with the compiler's own model of
+the editor sources, finds which locals must become fields, and rewrites only their declarations (`string name = ...`
+became `name = ...`). A stage returns `BakeResult?`: `null` to go on, or the result that ends the bake, so each of the
+57 `return Fail(...)` stands in a stage word for word and `Run()` is one chain of `??`. By hand: the class's head, a
+comment line above the stages, two notes put beside the code they are about (the timing helper's, and the one on
+deciding early whether the bake packs an atlas), and four comment lines about code that is in another file or stage now
+(three said "below").
+
+**Changing the bake.** The head of `Tests/AnimatedBakeStagesTests.cs` says what a new line, stage, helper or shared
+value needs.
+
+**What was checked.** The line check, the name check, the bakes and the planted faults are one-off runs outside the
+repository (`C:/tmp/haf-anim-stages`); nothing in the push gate repeats them. The push gate runs the compile check and
+the unit tests, the six below among them.
+
+- *Line for line* (`check/lines.py`): of the method's 834 non-empty lines 755 stand unchanged and in order, 9 moved
+  unchanged with the two notes, 65 declare what is a field now and lost nothing but the type, 4 are the comments
+  reworded above, and 1 hands a field over (`out clipColl` for `out var clipColl`). `UniversalBaker.cs` is identical
+  before the method and after it.
+- *What every name means* (`names/`): old and new were each compiled with the other editor sources, and each name of
+  the old method looked up in the compiler's model beside the same name in the stages: 2,102 names, all the same
+  meaning; the 85 more in the new file are the declarations that became assignments.
+- *Unity's compiler* (`tools/editor_compile_check.sh`): passes, 211 sources. It gives 6 warnings before and 6 after.
+- *Unit tests*: 5,514 passed, 0 failed; six are new. Four older tests that read the bake's source read the new file.
+- *Real bakes, old code against new* (`BakeCompare.cs`, `compare.py`, `compare_files.py`). Unity 2021.3.1f1 in batch
+  mode, in two throw-away projects that hold a copy of the game SDK's assemblies and this package by a `file:` path:
+  one on master's `editor/` (`c1d1d227`), one on this one (its comments were touched up after; the code lines are
+  the same). 36 cases from a snapshot of the registry (`pack.json`) and of each model file. 20 on the C# route: a soldier with four
+  clips and with all nine roles, roles taken away with the slim reused, a re-bake that reuses, a bake without a Model
+  file, single and multi material, "Fix 100x oversize", the split, Pack mesh, the owner's colour on flags, surface detail,
+  a deploy conversion, an `.fbx` that the route hands to Blender (and its reuse), and the default route. 8 on Blender's
+  route, one of them a switch back to C#. 8 that must be refused. Each record holds the result, every Console line, every
+  mesh (positions, normals, tangents, texture coordinates, triangles, bone weights, bind poses, as the floats' bits),
+  the clips' curves, the textures' bytes, the materials, the prefabs' nodes and the extracted files. **All 36 are the
+  same**: 1,763 Console lines, 295 files with 98 meshes and 29 textures. The 28 bakes that succeed and the 8 refusals
+  are the same ones on both sides.
+- *What was masked in that comparison*, each traced first: times and the time of day, GUIDs and Unity's invented ids,
+  the two projects' folder names, file times in the cache notes, and the order of one Unity warning ("Main Object Name ... does
+  not match filename"), which is compared as a set. Text assets were compared again with only the ids taken out: 21
+  skeletons, 73 clip collections, 41 prefabs, 439 other assets, 46 cache notes, 20 `.obj`, all the same. The size of
+  Blender's own `.fbx` differs in 13 of 22, while everything Unity imports from them is the same.
+- *Is that noise?* Master's code was baked a second time in a fourth project, ten of the cases. Every record is the
+  same as its first bake but for four Console lines the editor writes at its first bake of a session. The warnings'
+  order differs there too, and so does the size of all 12 of Blender's `.fbx` that the same case wrote last in both
+  projects.
+- *Would the comparison have seen a difference?* Planted once, in a third project: `LoadSurfaceDetail` taken out of
+  `Run()`, on three cases. The two that ask for surface detail differ in the Console lines, and the one whose source
+  has the maps (`EarlyTanks`) in the atlas picture as well; the third, which does not ask for it, only in the timing
+  line the stage writes (and in the editor's first-bake lines).
+- *The Bake Tests' feature rows* (`BakeFeatureTest.RunTier1Section`, in the same two projects): 48 passed, 0 failed on
+  both sides, the text the same.
+- *What the compiler does not see* (`Tests/AnimatedBakeStagesTests.cs`, six tests that read the file as C# syntax): the
+  entry makes one run, both public overloads route through the transaction that restores a failed bake's old files,
+  and the stages cannot call the animated entry points again; `Run()` starts the 22 stages in order; every stage and
+  helper is reached and none starts another stage; a stage ends the bake only by
+  `Fail`, as often as the table says; no local takes a field's name; and every field is set by a stage before another
+  reads it - a compiler error while they were locals - with the five that more than one stage writes listed. A first
+  write through `out` must be a direct call in the opening statement so a conditional or deferred call cannot skip it.
+- *Planted faults*, each on a copy, the tests green on the unplanted file first: 33 of 33 fail a test by name, and 7
+  harmless edits pass all six (`plants.py` names each and holds its exact edit).
+- *Review.* One independent reader compared the move line by line and found no change in behaviour. What it found was
+  in the comments (among them one that said every GUID is checked: the atlas's is not, before and after) and in the
+  tests (a run started from another file of the class, writes by `|=`, `??=`, `++` or a tuple, harmless edits refused);
+  corrected, and the last six planted faults are its cases.
+- *PR #430 follow-up.* The original guards accepted six planted faults involving re-entry through `BuildAnimated`, a
+  skipped transaction, a conditional `out` write, or a missing static atlas resize. The revised guards reject all six
+  and accept a formatting change and a validation failure before the transaction. The 5,514 unit tests passed.
+
+**Limits.**
+
+- Of the 57 refusals six ran: a bad resource name, no movement clip, a clip that is not there on each route, no slim
+  file on each route. (The case without a name is turned away before the stages.) The other 51 stand as they were written.
+- Not baked: a `.blend` source, a bake refused for too many draw pieces, a model whose rig the C# route refuses for
+  another reason than its file type. The case with "a nation's flag" on is a model without a marked flag, so it made
+  no flag pages and no mask.
+- The tests hold no order inside a stage, as nothing did before: among others that the settings note is deleted before
+  the rig is slimmed, so that a failed run is not taken for a good one by the next bake.
+- Time was not measured. The harness counted 534 s on master's code and 482 s on this one, summed over the 36 cases,
+  one run each, with other work on the machine.
+- Nothing was run in the author's editor on screen or in the game, and the Bake Tests' other tiers were not run for
+  this split. `RunStage4` (810 lines) and the Model Factory window's `OnGUI` are as they were.
 
 ### A tiled cell holds the picture's own range
 
