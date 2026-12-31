@@ -80,11 +80,11 @@ row
       clone.disabled = false
       cur = clone
       selected = 0
-      sel = 0
       GUI.FocusControl(null)
       formDiffersFromRegistry = false
       loadedName = «»
       status = formStale ? «Cloned — ⚠ this window's form DIFFERS from the s…» : «Cloned — set a Resource name and Pawn descriptio…»
+      sel = 0
   greyed when selected <= 0
     GUILayout.Button(«Remove»)
       let name = selected > 0 && selected < existing.Length ? existing[selected] : null
@@ -147,7 +147,6 @@ row
                   Directory.Delete(undoDir, true)
                 catch Exception
                   cleanup = «Its snapshot '{Path.GetFileName(undoDir)}' could…» + …
-          sel = 0
           RefreshList()
           SelectEntry(0)
           status = removed ? «Removed '{name}' from the registry.» : result == RegistryRules.RemoveResult.NotPresent ? «'{name}' was not in the registry — nothing remov…» : unknown ? «Remove could NOT be confirmed — the registry may…» + … : «Remove FAILED — nothing was removed and no files…»
@@ -156,6 +155,9 @@ row
             UniversalBaker.SweepAllOutputs(name)
             AssetDatabase.Refresh()
             status += «Baked assets deleted (whitelisted outputs only).»
+          return true (from RemoveSelectedEntry)
+      return false (from RemoveSelectedEntry)
+        sel = 0
   if !string.IsNullOrEmpty(lastRemovedName)
     GUILayout.Button(«Undo remove»)
       UndoRemove()

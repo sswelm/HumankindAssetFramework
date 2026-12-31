@@ -18,7 +18,7 @@ using Xunit;
 public class ModelFactoryGuiTests
 {
     const string FileName = "ModelFactoryWindow.cs";
-    static readonly string[] Clicks = { };   // what one button does, cut out of the row it stands in
+    static readonly string[] Clicks = { "CloneForm", "RemoveSelectedEntry" };   // what one button does, cut out of the row it stands in
 
     static readonly Lazy<ClassDeclarationSyntax> Window = new Lazy<ClassDeclarationSyntax>(() => WindowOutline.Read(FileName, "ModelFactoryWindow"));
     static readonly Lazy<WindowOutline> outline = new Lazy<WindowOutline>(() => new WindowOutline(Window.Value, Clicks,
@@ -136,6 +136,11 @@ public class ModelFactoryGuiTests
         var applied = Call(Window.Value, "SelectEntry(sel)");
         Assert.Equal("sel != selected", Under(applied).First());
         Assert.True(back.All(set => set.SpanStart < applied.SpanStart), "the list's choice is applied before Clone or Remove set it");
+        // Remove says whether it did: yes only behind the dialog's Cancel, once the window stands on <New>
+        Assert.Equal("RemoveSelectedEntry()", Text(back[1].Ancestors().OfType<IfStatementSyntax>().First().Condition));
+        var answers = outline.Value.Method("RemoveSelectedEntry").DescendantNodes().OfType<ReturnStatementSyntax>().ToArray();
+        Assert.Equal(new[] { "return true; under choice != 1", "return false; under " }, answers.Select(answer => Text(answer) + " under " + Under(answer).FirstOrDefault()));
+        Assert.True(answers[0].SpanStart > Call(outline.Value.Method("RemoveSelectedEntry"), "SelectEntry(0)").SpanStart, "Remove answers yes before the window is put on <New>");
     }
 
     // WHAT DRAWS IS CALLED WHERE THE LIST CAN FOLLOW IT: as a statement of its own, from OnGUI or a method it draws with.
