@@ -30,7 +30,7 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=82      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=85      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=18
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"

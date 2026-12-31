@@ -406,6 +406,17 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0, R.Territory(0, 0, 0, 0, 5000));
         }
 
+        [Fact]
+        public void LargeDetectionValuesAreScaledBeforeTheyAreClamped()
+        {
+            long army = R.UnitGives(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 100 } } }").Naval,
+                                   "NavalUnit_Frigate", R.UnitClass.Sea, 30000000);
+            Assert.Equal(3000000000L, army);
+            Assert.Equal(1500000000, R.Territory(1500000000, 1500000000, 0, 0, 500));
+            Assert.Equal(1500000000, R.Territory(0, 0, 0, 3000000000L, 500));
+            Assert.Equal(int.MaxValue, R.Territory(0, 0, 0, 10000000000000L, int.MaxValue));
+        }
+
         // ---- what the Intelligence screen shows ----
 
         [Theory]
@@ -416,6 +427,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(1001, "2")]
         [InlineData(7500, "8")]
         [InlineData(12000, "12")]
+        [InlineData(int.MaxValue, "2147484")]
         public void AValueIsShownRoundedUpLikeTheGames(int raw, string shown) => Assert.Equal(shown, R.Shown(raw));
 
         [Fact]

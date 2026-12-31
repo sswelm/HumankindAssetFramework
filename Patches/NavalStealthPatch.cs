@@ -69,7 +69,7 @@ namespace HumankindAssetFramework
         static volatile R.Config config;      // read once per process, replaced whole, never mutated
         static volatile Bind bind;            // resolved on the main thread before anything is patched; read-only afterwards
         static volatile bool wanted;          // the file asks for the feature; Live follows once every method is rewritten
-        static volatile bool failed;          // a rewrite failed, now or on a later re-patch: the feature is off for this launch
+        static bool failed;                   // guarded by rewrittenMethods, as is hookedSaid
         static bool hookedSaid;
         // Harmony runs a transpiler again whenever ANYTHING patches its method again (HAF's own table hook does, on
         // the turn pass), so runs cannot be counted: the methods themselves are remembered.
@@ -447,20 +447,24 @@ namespace HumankindAssetFramework
         /// </summary>
         internal static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
         {
-            try { return RewriteOne(instructions, original, generator); }
+            var input = instructions.ToList();
+            try { return RewriteOne(input.Select(c => new CodeInstruction(c)).ToList(), original, generator); }
             catch (Exception ex)
             {
                 // also on a LATER re-patch by anyone (another plugin's transpiler in front of ours): one method that
                 // is not rewritten means the others must not act either. Every read branches on IsLive, so off is whole.
                 SwitchOff($"{original?.Name} could not be rewritten: {ex.Message}");
-                throw;
+                return input;
             }
         }
 
         static void SwitchOff(string why)
         {
-            failed = true;
-            Live = false;
+            lock (rewrittenMethods)
+            {
+                failed = true;
+                Live = false;
+            }
             if (Plugin.Once("navalstealth:off"))
                 Plugin.Log.LogWarning("[NavalStealth] switched OFF for this launch, the game's own stealth rule runs: " + why);
         }
@@ -474,23 +478,25 @@ namespace HumankindAssetFramework
         {
             if (problem != null) { SwitchOff("patching failed: " + problem.Message); return; }
             var b = bind;
-            if (b == null || failed) return;
+            if (b == null) return;
+            bool sayHooked;
             lock (rewrittenMethods)
-                foreach (var m in b.Targets) if (!rewrittenMethods.Contains(m)) return;
-            if (!hookedSaid)
             {
+                if (failed) return;
+                foreach (var m in b.Targets) if (!rewrittenMethods.Contains(m)) return;
+                sayHooked = !hookedSaid;
                 hookedSaid = true;
-                Plugin.Log.LogInfo($"[NavalStealth] hooked {b.Subjects.Sum(x => x.Length)} detection reads in {b.Targets.Length} methods of the stealth rule (inert without {R.FileName})");
+                if (wanted) Live = true;
             }
-            if (wanted) Live = true;
+            if (sayHooked)
+                Plugin.Log.LogInfo($"[NavalStealth] hooked {b.Subjects.Sum(x => x.Length)} detection reads in {b.Targets.Length} methods of the stealth rule (inert without {R.FileName})");
         }
 
-        static IEnumerable<CodeInstruction> RewriteOne(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
+        static IEnumerable<CodeInstruction> RewriteOne(List<CodeInstruction> code, MethodBase original, ILGenerator generator)
         {
             var b = bind ?? throw new InvalidOperationException("naval stealth detection is not bound");
             int which = Array.IndexOf(b.Targets, original);
             if (which < 0) throw new InvalidOperationException(original.Name + " is not a naval stealth target");
-            var code = instructions.ToList();
             var sites = FindSites(code, original, b, b.Subjects[which]);
             var live = ((Func<bool>)IsLive).Method;
             var against = ((Func<object, object, int>)RawAgainst).Method;
@@ -602,12 +608,13 @@ namespace HumankindAssetFramework
             public void Raise(int naval, int air) { if (naval > Naval) Naval = naval; if (air > Air) Air = air; }
         }
 
-        static void RaiseByUnit(Bind b, R.Config cfg, object unit, ref Pair best)
+        static void RaiseByUnit(Bind b, R.Config cfg, object unit, ref (long Naval, long Air) best)
         {
             var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
             if (f == null) return;
             int regular = b.UnitDetection(unit);
-            best.Raise(R.UnitGives(cfg.Naval, f.Name, f.Class, regular), R.UnitGives(cfg.Air, f.Name, f.Class, regular));
+            best.Naval = Math.Max(best.Naval, R.UnitGives(cfg.Naval, f.Name, f.Class, regular));
+            best.Air = Math.Max(best.Air, R.UnitGives(cfg.Air, f.Name, f.Class, regular));
         }
 
         /// <summary>What the infrastructure of a territory's city gives, and to which empire. Empire -1 = nothing.</summary>
@@ -644,9 +651,8 @@ namespace HumankindAssetFramework
         /// <summary>One empire's naval and air detection in one territory, from who stands there and what is built there right now.</summary>
         static Pair GivenBy(Bind b, R.Config cfg, object empireTerritory, int empire, City city)
         {
-            var given = new Pair();
-            if (empireTerritory == null) return given;
-            Pair army = given, squadron = given, district = given;
+            if (empireTerritory == null) return default;
+            (long Naval, long Air) army = default, squadron = default, district = default;
             object armies = b.Armies(empireTerritory);
             for (int i = 0, n = armies == null ? 0 : b.ArmyList.Count(armies); i < n; i++)
             {
@@ -667,13 +673,16 @@ namespace HumankindAssetFramework
                 object definition = b.DistrictDefinition(d);
                 string name = definition == null ? null : definitionNames.GetOrAdd(definition, x => b.DistrictName(x)?.ToString() ?? "");
                 int regular = b.DistrictDetection(d);
-                district.Raise(R.DistrictGives(cfg.Naval, name, regular), R.DistrictGives(cfg.Air, name, regular));
+                district.Naval = Math.Max(district.Naval, R.DistrictGives(cfg.Naval, name, regular));
+                district.Air = Math.Max(district.Air, R.DistrictGives(cfg.Air, name, regular));
             }
             bool its = city.Empire == empire;
             int factor = b.Factor(empireTerritory);
-            given.Naval = R.Territory(army.Naval, squadron.Naval, district.Naval, its ? city.Naval : 0, factor);
-            given.Air = R.Territory(army.Air, squadron.Air, district.Air, its ? city.Air : 0, factor);
-            return given;
+            return new Pair
+            {
+                Naval = R.Territory(army.Naval, squadron.Naval, district.Naval, its ? city.Naval : 0, factor),
+                Air = R.Territory(army.Air, squadron.Air, district.Air, its ? city.Air : 0, factor),
+            };
         }
 
         /// <summary>The game's own test in GetBestStealthDetection: empire i's detection counts against the observer.</summary>
@@ -758,9 +767,9 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// A squadron is about to strike, and the game has just noted whether it is hidden. While it is, and the air
-        /// value finds these aircraft, the best hostile air detection where they strike is taken off the stealth of
-        /// those that take part, in the game's own three steps (each unit, a refresh, the status). A squadron hides as
+        /// A squadron is about to strike, and the game has just noted whether it is hidden. While it is, the best
+        /// hostile air detection at the target wears down participating aircraft that can be found by the air value
+        /// in the game's own three steps (each unit, a refresh, the status). A squadron hides as
         /// its weakest unit does, so one at 0 is enough: the squadron is found and the strike is not hidden: its
         /// owner is named, and blamed where the game blames.
         /// What the game does by itself, and this leaves alone: the report of a strike that anti-air or a patrol fired at
@@ -768,32 +777,45 @@ namespace HumankindAssetFramework
         /// does not copy IsInvisible). A NUCLEAR strike is announced to every empire with its sender, so nothing is taken for one.
         /// ABOARD A SHIP THAT IS HIDDEN ITSELF nothing is taken: the game strips a ship of its stealth when the squadron
         /// on board is found, and a radar that sees missiles arrive does not see the submarine. The strike alone is
-        /// judged: hidden while the squadron has more stealth than the detection there.
+        /// judged, using the least stealth of the participating aircraft that can be found by the air value.
         /// </summary>
         internal static void Strike(StrikeBind s, object strike, object squadron, object group)
         {
             var b = bind; var cfg = config;
-            if (b == null || cfg == null || !(bool)s.Hidden.GetValue(strike) || !R.SeenStriking(KindOfUnits(b, cfg, squadron))) return;
+            if (b == null || cfg == null || !(bool)s.Hidden.GetValue(strike)) return;
             object owner = b.EmpireEntity(b.EmpireReference(squadron));
             if (owner == null || !b.MajorEmpire.IsInstanceOfType(owner) || (bool)s.Nuclear.Invoke(strike, null)) return;
             int index = s.TerritoryOf(strike);
             object territory = TerritoryAt(b, index);
             int air = territory == null ? 0 : BestAgainst(b, cfg, owner, territory).Air;
             if (air <= 0) return;
+
+            var exposed = new List<(object Unit, int Left)>();
+            int weakestStriker = int.MaxValue;
+            foreach (object unit in (IList)s.Strikers(group))
+            {
+                var facts = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
+                if (facts == null || !R.SeenStriking(facts.RevealedBy)) continue;
+                int stealth = s.UnitStealth(unit);
+                weakestStriker = Math.Min(weakestStriker, stealth);
+                exposed.Add((unit, R.AfterStrike(stealth, air)));
+            }
+            if (exposed.Count == 0) return;
+
             object ship = ShipOf(b, squadron);
-            int had = b.StealthLeft(squadron), left;
             bool apart = ship != null && b.StealthLeft(ship) > 0;
+            int had = apart ? weakestStriker : b.StealthLeft(squadron);
+            int left;
             if (apart) left = R.AfterStrike(had, air);
             else
             {
-                var strikers = (IList)s.Strikers(group);
-                for (int i = 0; i < strikers.Count; i++)
-                    s.SetUnitStealth(strikers[i], b.FromRaw.Invoke(null, new object[] { R.AfterStrike(s.UnitStealth(strikers[i]), air) }));
+                foreach (var striker in exposed)
+                    s.SetUnitStealth(striker.Unit, b.FromRaw.Invoke(null, new object[] { striker.Left }));
                 s.Refresh();
-                s.Status.Invoke(null, new object[] { squadron, true });
                 left = b.StealthLeft(squadron);
             }
             if (left <= 0) s.Hidden.SetValue(strike, false);
+            if (!apart) s.Status.Invoke(null, new object[] { squadron, true });
             // a strike that stays hidden is not given away in the log either
             Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {R.Shown(air)} there against {R.Shown(had)} stealth - " +
                                (left <= 0 ? $"the strike by empire {b.EmpireIndex(owner)} is seen" : apart ? "still hidden" : "still hidden, " + R.Shown(left) + " left") + (apart ? " (aboard a hidden ship: nothing is taken from either)" : ""));
@@ -990,6 +1012,7 @@ namespace HumankindAssetFramework
         // Harmony calls this after each method and once when it is through with the class; the exception is null on success
         static void Cleanup(Exception exception) => NavalStealth.Settle(exception);
 
+        [HarmonyPriority(Priority.Last)]
         static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator generator)
         {
             return NavalStealth.Rewrite(instructions, original, generator);
@@ -1017,7 +1040,7 @@ namespace HumankindAssetFramework
         {
             if (!NavalStealth.Live) return;
             try { NavalStealth.Strike(strike, __instance, __0, __2); }
-            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:strike:" + ex.GetType().Name, "[NavalStealth] an air strike could not be looked at where it strikes - the game's own rule stands (first occurrence): " + ex); }
+            catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:strike:" + ex.GetType().Name, "[NavalStealth] the air strike detection update failed (first occurrence): " + ex); }
         }
     }
 

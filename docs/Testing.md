@@ -9148,9 +9148,11 @@ game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
     they are based on the first both times; the phantoms, found by naval or air, lose the air 8 there and 1 under the patrol
     plane, never the naval value; the bombers, found by land, lose nothing. Strike after strike the ghosts have 13, 5
     and 0: the third is seen, and the game sends their owner its message once. 8 stealth against 8 is seen, 8.001 is not.
-    Of a wing of two only the one that strikes loses stealth, and the wing is found with its weakest;
+    In a mixed wing, air detection wears down only participating aircraft configured to be found by air;
   - **missiles from a hidden submarine:** 9 stealth against 8 is hidden, 8 is seen, and both times the submarine and the
-    missiles keep all they had; from a submarine that is found already they lose their stealth like any squadron. A missile strike from land costs stealth like a bomber's, a nuclear one nothing;
+    missiles keep all they had. When only part of a carrier's wing strikes, the strike uses the stealth of the
+    participating aircraft that can be detected by air. From a submarine that is found already, aircraft lose stealth
+    like any squadron. A missile strike from land costs stealth like a bomber's, a nuclear one nothing;
   - where the regular detection is 0 and the patrol plane's fixed 2 is all there is, the submarine and the seaplanes fall to 19;
   - **the warnings and the infiltration:** a territory's owner reads 3 turns for the submarine (4 unhooked), nothing
     for the one only a scout watches (5 unhooked) and 11 for the one under the patrol plane (nothing unhooked); with
@@ -9182,9 +9184,9 @@ game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
   - the one name in the file that is no unit, and the one that is no infrastructure, are each said once, after the definitions are there and not before;
 - **a game that changed is refused:** the turn pass's two reads are found for an army, then a squadron; the same
   method with the reads expected the other way round, with one more, or with one fewer, throws by name;
-- **a failure after going live switches the whole feature off:** reported through the hook class's own cleanup, it
-  leaves one warning, the rewritten methods and the air strike give the control's numbers again, and a later success does not switch
-  it back on;
+- **a later patch that changes a detection read switches the whole feature off:** Harmony installs a second
+  transpiler that changes the instruction sequence. HAF leaves one warning, the rewritten methods and the air strike
+  give the control's numbers again, and removing the second transpiler leaves the feature off;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
   rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
@@ -9247,8 +9249,6 @@ game's code, not run.
 The hint runs with the move, the target's territory and the selected army handed to it, and stops before the text is
 looked up in the game's language files.
 
-What it cannot show: the guard that the feature
-goes live only when every one of the nine methods is rewritten is exercised only by its failure report, not by a
-method that really fails to patch; the Intelligence screen's hooks are applied to the real widgets' methods, but no
-widget is drawn, so the look of the second number is unseen; the forces list's own snapshot is not in the round,
-only that the change is said before any screen copies.
+The drill checks the startup instruction patterns and an incompatible patch applied after startup. It runs the
+Intelligence screen's widget methods without drawing them and checks that a change is announced before any screen
+copies. The forces list's own snapshot is outside the fixture.

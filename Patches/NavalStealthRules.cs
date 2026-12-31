@@ -268,7 +268,7 @@ namespace HumankindAssetFramework
             spawnType == 1 ? UnitClass.Sea : spawnType == 2 || spawnType == 3 ? UnitClass.Air : UnitClass.Land;
 
         /// <summary>The game's fixed point product: (a x b) / 1000 in a long, truncated.</summary>
-        internal static int Times(int raw, int thousandths) => (int)((long)raw * thousandths / One);
+        internal static long Times(int raw, int thousandths) => (long)raw * thousandths / One;
 
         /// <summary>Which value wears this unit down: its own line in the file, else its class's.</summary>
         internal static Kind RevealedBy(Config cfg, string unitName, UnitClass cls) =>
@@ -279,10 +279,10 @@ namespace HumankindAssetFramework
         /// regular detection it has right now (so a veterancy or technology bonus on the regular value carries over;
         /// a fixed value does not move with those).
         /// </summary>
-        internal static int UnitGives(Giver giver, string unitName, UnitClass cls, int regularRaw) =>
+        internal static long UnitGives(Giver giver, string unitName, UnitClass cls, int regularRaw) =>
             unitName != null && giver.UnitFixed.TryGetValue(unitName, out int f) ? f : Math.Max(0, Times(regularRaw, giver.Share[(int)cls]));
 
-        internal static int DistrictGives(Giver giver, string districtName, int regularRaw) =>
+        internal static long DistrictGives(Giver giver, string districtName, int regularRaw) =>
             districtName != null && giver.DistrictFixed.TryGetValue(districtName, out int f) ? f : Math.Max(0, Times(regularRaw, giver.DistrictShare));
 
         /// <summary>What one built infrastructure gives: its own line in the file, else nothing.</summary>
@@ -291,11 +291,14 @@ namespace HumankindAssetFramework
 
         /// <summary>One empire's naval or air detection in one territory: the game's own formula for the regular value,
         /// (best army + best squadron + best district) x the empire's detection factor, with the sum of the city's
-        /// infrastructure inside the brackets. A sum beyond an int stays at the highest int.</summary>
-        internal static int Territory(int bestArmy, int bestSquadron, int bestDistrict, long infrastructure, int factorRaw)
+        /// infrastructure inside the brackets. Clamp the final result to the game's raw fixed-point range.</summary>
+        internal static int Territory(long bestArmy, long bestSquadron, long bestDistrict, long infrastructure, int factorRaw)
         {
-            long sum = Math.Min(int.MaxValue, bestArmy + (long)bestSquadron + bestDistrict + infrastructure);
-            return (int)Math.Max(0, Math.Min(int.MaxValue, sum * factorRaw / One));
+            long sum = bestArmy + bestSquadron + bestDistrict + infrastructure;
+            if (sum <= 0 || factorRaw <= 0) return 0;
+            // Compare before multiplying so an out-of-range product cannot overflow.
+            if (sum > (long)int.MaxValue * One / factorRaw) return int.MaxValue;
+            return (int)(sum * factorRaw / One);
         }
 
         /// <summary>
@@ -322,7 +325,7 @@ namespace HumankindAssetFramework
 
         /// <summary>A detection value as the game shows one: rounded UP to a whole number (its Rounding.Ceil).</summary>
         internal static string Shown(int raw) =>
-            (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            (raw <= 0 ? 0 : 1 + (raw - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// What the popup says about the three numbers, a line each, from the file's own settings: where the value comes

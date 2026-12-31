@@ -154,7 +154,8 @@ makes a hidden strike, and the victim's report says "Anonymous" for who did it, 
 the aircraft (below). With the file, hidden aircraft that the air value finds are
 looked at when they strike:
 
-1. The best hostile air detection in the target's territory is taken off the stealth of every aircraft that takes part.
+1. The best hostile air detection in the target's territory is taken off the stealth of each participating aircraft
+   whose configured detection values include air.
    Hostile is meant as in the rest of the rule: any empire whose detection counts against the striker there.
 2. If a squadron has nothing left, it is found, and the strike is **seen**: the victim reads which empire struck, and
    the strike counts against that empire wherever the game holds a known striker to account (a grievance when units are
@@ -178,8 +179,8 @@ fighters around it finds a bomber sooner than the station alone.
 - Aircraft with `"land"` or `"naval"` only are not looked at when they strike.
 - **Missiles and aircraft aboard a ship that is hidden itself** lose nothing, and neither does the ship. The game takes
   all stealth from a ship whose squadron is found, and a radar that sees missiles arrive should not show you the
-  submarine. The strike alone is judged: seen when the air detection is as high as the stealth the missiles have. The
-  report then says who fired and not from where, and the submarine does not appear on the map. (By the code, the
+  submarine. The strike is seen when air detection reaches the lowest stealth among the participating aircraft that
+  can be found by air detection. The report then names the attacker while the submarine stays hidden. (By the code, the
   missile's launch is drawn at the submarine in the unmodded game too: who is looking at that spot may see it rise.)
   Each strike is judged afresh.
 
