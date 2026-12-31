@@ -9214,6 +9214,15 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
   in the undo folder, which gets `-2` when two removals fall in the same second. A copy that ignores the answer of
   `RemoveSelectedEntry` was caught too, by its status line and not by a picture: after the first confirmed removal
   the window did not say `Removed`, and the run stopped there, with the 70 files up to that point the same.
+- *Every control, clicked:* the same editor pressed a grid of points over every page in six states (settings open, a
+  static entry, an animated one, a new one, a form that differs from the registry, a broken registry), at most a few
+  times a control, and typed a 7 and Enter where the keyboard went. After each press it compared the form, the window's
+  fields, the registry, the backup folder and what was asked or opened, then put all back. Bake, the Animation Lab's
+  opening, file pickers, dialogs, popups and pick lists were stand-ins that note how they are called; Save settings, Make
+  static, Reset, Validate pack and the two registry recoveries ran for real on the copies. 1,023 presses changed
+  something, in all 42 settings; old and new gave the same 1,023 records. A copy with three mistakes in clicks (the note
+  that Disable was touched, the entry that Reload takes, the guess after Browse) differed in 28 of them. Not told by
+  it: what Center does (the view already stood there), and a recovery from git that succeeds (the copy has no git).
 - *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: that
   version shortened a click to the calls it made, left out `DrawSettings` and `DrawPreview`, and followed only methods
   named in a table. Fifteen of the planted faults are from that review or its kind. A second reader, on the finished

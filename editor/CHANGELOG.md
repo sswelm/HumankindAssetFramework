@@ -95,7 +95,8 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 - **Model Factory: the window, no change in behaviour meant, none found** (2026-12-31). The code that draws the Model
   Factory was one method of 809 lines; it is a list of 38 lines now, and each row and section is a method of its own.
-  The window drew and answered clicks on Refresh, Clone, Remove and Undo remove the same before and after in a test editor.
+  In a test editor the window drew the same before and after, and settings and buttons answered clicks the same
+  (the bake itself was a stand-in).
   Not yet opened in the author's own.
 - **Vehicle Lab: the clips, no change in behaviour meant, none found** (2026-12-30). The code that writes a vehicle's
   clips on Generate was one method of 810 lines; it is 19 named stages now (`BlenderVehicleRig.Stage4Run`). The old
