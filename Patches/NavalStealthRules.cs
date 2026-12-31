@@ -55,7 +55,11 @@ namespace HumankindAssetFramework
         /// <summary>The look of the Intelligence screen's round pin when a territory has naval or air detection: {0} = the
         /// game's own text, {1} = the naval value, {2} = the air value. Two lines: the pin is a circle 64 wide, and a text
         /// that does not fit in it is cut by the game and closed with a dot.</summary>
-        internal const string DefaultPinText = "{0}\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
+        internal const string DefaultPinText = LandColour + "{0}" + ColourEnd + "\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
+
+        /// <summary>The pin's text of an earlier build, with the regular value in the game's white. As EarlierLabelText: a config
+        /// file that still holds it means the default of today.</summary>
+        internal const string EarlierPinText = "{0}\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
 
         /// <summary>The same for the pin's popup and the selected territory's line, which have the room for words. "Land" is the
         /// regular value's name there: what else it finds is in the popup's sentence (Explain).</summary>
@@ -74,7 +78,7 @@ namespace HumankindAssetFramework
 
         /// <summary>The two texts while the file uses security detection: {3} = the security value. The pin has no room for three
         /// numbers in a row, so it is two by two there: land and security above, naval and air below.</summary>
-        internal const string SecurityPinText = "{0}  " + SecurityColour + "{3}" + ColourEnd + "\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
+        internal const string SecurityPinText = LandColour + "{0}" + ColourEnd + "  " + SecurityColour + "{3}" + ColourEnd + "\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
         internal const string SecurityLabelText = DefaultLabelText + " " + SecurityColour + "Security {3}" + ColourEnd;
 
         /// <summary>The format to use: a person's own text as it is, with the security value behind it when it has no {3}. The
@@ -83,6 +87,7 @@ namespace HumankindAssetFramework
         {
             written = written ?? "";
             if (label && (SingleSpaced(written) == EarlierLabelText || SingleSpaced(written) == DefaultLabelText)) written = DefaultLabelText;
+            if (!label && written.Trim() == EarlierPinText) written = DefaultPinText;
             if (!security || written.Trim().Length == 0 || written.IndexOf("{3}", StringComparison.Ordinal) >= 0) return written;
             if (written.Trim() == (label ? DefaultLabelText : DefaultPinText)) return label ? SecurityLabelText : SecurityPinText;
             return written + (label ? " " : "  ") + SecurityColour + "{3}" + ColourEnd;
@@ -477,18 +482,16 @@ namespace HumankindAssetFramework
                 sb.Append('\n').Append(v == NavalValue ? NavalColour : v == AirValue ? AirColour : SecurityColour).Append(ValueNames[v + 1]).Append(ColourEnd)
                   .Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
                 Finds(sb, cfg, KindOf(v));
-                if (v == SecurityValue && UnitsFoundBy(cfg, Kind.Security)) sb.Append(" It finds the units that the settings file names for it.");
                 if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft lose that much stealth when they strike here.");
             }
             for (int c = 0; c < ClassNames.Length; c++)   // a class found by more than one value
             {
                 var kind = cfg.RevealedBy[c];
                 if ((kind & (kind - 1)) == 0) continue;
-                var names = new List<string>();
-                for (int i = 0; i < ValueNames.Length; i++) if ((kind & (Kind)(1 << i)) != 0) names.Add(ValueNames[i]);
-                sb.Append("\nHidden ").Append(ClassNames[c]).Append(" are found by the highest of ").Append(Listed(names)).Append('.');
+                sb.Append("\nHidden ").Append(ClassNames[c]).Append(" are found by the highest of ").Append(Listed(NamesOf(kind))).Append('.');
             }
-            if (cfg.UnitRevealedBy.Count > 0) sb.Append("\nSome units have a setting of their own.");
+            foreach (var kind in Mixed(cfg))              // and units with a line of their own that are
+                sb.Append("\nHidden ").Append(Listed(UnitsFoundBy(cfg, kind))).Append(" are found by the highest of ").Append(Listed(NamesOf(kind))).Append('.');
             int one = cfg.OneFactor;
             if (one >= One) sb.Append("\nEvery unit adds its full detection.");
             else if (one > 0)
@@ -504,10 +507,44 @@ namespace HumankindAssetFramework
             }
             return sb.ToString();
         }
-        static bool UnitsFoundBy(Config cfg, Kind value)
+        static List<string> NamesOf(Kind kind)
         {
-            foreach (var kind in cfg.UnitRevealedBy.Values) if ((kind & value) != 0) return true;
-            return false;
+            var names = new List<string>();
+            for (int i = 0; i < ValueNames.Length; i++) if ((kind & (Kind)(1 << i)) != 0) names.Add(ValueNames[i]);
+            return names;
+        }
+        // the units with a line of their own that exactly these values find, in the file's order; a long list is cut
+        const int MostNames = 8;
+        static List<string> UnitsFoundBy(Config cfg, Kind kind)
+        {
+            var names = new List<string>();
+            foreach (var line in cfg.UnitRevealedBy)
+                if (line.Value == kind && UnitWords(line.Key) is string words && !names.Contains(words)) names.Add(words);
+            if (names.Count <= MostNames) return names;
+            int more = names.Count - MostNames + 1;
+            names.RemoveRange(MostNames - 1, more);
+            names.Add(more.ToString(System.Globalization.CultureInfo.InvariantCulture) + " other kinds of units");
+            return names;
+        }
+        static List<Kind> Mixed(Config cfg)
+        {
+            var kinds = new List<Kind>();
+            foreach (var kind in cfg.UnitRevealedBy.Values) if ((kind & (kind - 1)) != 0 && !kinds.Contains(kind)) kinds.Add(kind);
+            return kinds;
+        }
+        /// <summary>A unit's name in words, from the game's internal one: "LandUnit_Era6_Common_SpecialForces" is "Special Forces".
+        /// The last part that is not a number; near what the game calls the unit, not always the same.</summary>
+        internal static string UnitWords(string name)
+        {
+            string last = name;
+            foreach (string part in name.Split('_')) if (part.Length > 0 && !char.IsDigit(part[0])) last = part;
+            var sb = new System.Text.StringBuilder(last.Length + 4);
+            for (int i = 0; i < last.Length; i++)
+            {
+                if (i > 0 && char.IsUpper(last[i]) && char.IsLower(last[i - 1])) sb.Append(' ');
+                sb.Append(last[i]);
+            }
+            return sb.ToString();
         }
         [ProcessLived("the four values as the popup writes them, in the order of ValueKeys; never written")]
         static readonly string[] ValueNames = { "Land", "Naval", "Air", "Security" };
@@ -520,6 +557,8 @@ namespace HumankindAssetFramework
             var names = new List<string>();
             for (int c = 0; c < ClassNames.Length; c++) if (cfg.RevealedBy[c] == kind) names.Add(ClassNames[c]);
             if (names.Count > 0) sb.Append(" It finds hidden ").Append(Listed(names)).Append('.');
+            var units = UnitsFoundBy(cfg, kind);
+            if (units.Count > 0) sb.Append(" It alone finds hidden ").Append(Listed(units)).Append('.');
         }
         static bool AnySeenStriking(Config cfg)
         {

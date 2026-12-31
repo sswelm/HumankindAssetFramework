@@ -1052,7 +1052,7 @@ static class NavalStealthGameDrill
         // ---- what the labels say, written by the game's own methods ----
         string said = $"{Pin(0, true, 0)}; {Pin(0, false, 1)}; {Pin(2, true, 0)}; {Pin(2, false, 0)}";
         Check("the pin: the hostile naval 7 and air 8 on a second line under the regular 6; with the switch the other way the player's own; 0 and 3 where only a scout watches; and the game's text alone where there is neither",
-              said == "6/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; 6 [StealthDetection]", said);
+              said == "<c=D08F70>6</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; <c=D08F70>6</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; <c=D08F70>6</c>/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; 6 [StealthDetection]", said);
         said = $"{SelectedLine(0, 1)}; {SelectedLine(2, 1)}";
         Check("the selected territory's line: your own naval 7 and air 8, and a naval 0 said where only a scout watches", said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 3</c>", said);
         Popup(99, 0); string untouched = Lines();
@@ -1061,7 +1061,7 @@ static class NavalStealthGameDrill
         Check("... in lines without the detection sign and its margin, that get smaller letters when they are wider than the popup; a popup before it that had no values was left as it is",
               untouched == LinesOfTheGame && Lines() == LinesWithRoom, untouched + " / " + Lines());
         Check("... and it says what the three numbers are, behind the game's own sentence",
-              about == NoOther + "\n<c=D08F70>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. Hidden aircraft lose that much stealth when they strike here.\nSome units have a setting of their own.", about);
+              about == NoOther + "\n<c=D08F70>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft. It alone finds hidden Corvette.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships. It alone finds hidden Sea Plane.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. It alone finds hidden Ghost, Cruise and Balloon. Hidden aircraft lose that much stealth when they strike here.\nHidden Phantom are found by the highest of Naval and Air.", about);
         said = $"{Popup(0, 1)}; {Popup(2, 0)}";
         Check("the popup for the empire that watches: your own naval 7 and air 8, and 9 and 6 against it (the third empire's hunter); and for the territory where only a scout watches: air 3 alone",
               said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 9</c> <c=F2C14E>Air 6</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 3</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", said);
@@ -1294,7 +1294,7 @@ static class NavalStealthGameDrill
         Check("the hint under the cursor: 2 and 11 turns for the spy, none where only a scout watches, 7 and 3 for the mixed army", said == "2 11 turns; -; 7 3 turns", said);
         said = $"{Pin(0, true, 0)}; {Pin(2, true, 0)}; {SelectedLine(0, 1)}";
         Check("the pin has two rows of two, land and security above, naval and air below; the selected line has all four",
-              said == "6  <c=C9A0FF>2</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6  <c=C9A0FF>0</c>/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> <c=C9A0FF>Security 2</c>", said);
+              said == "<c=D08F70>6</c>  <c=C9A0FF>2</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; <c=D08F70>6</c>  <c=C9A0FF>0</c>/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> <c=C9A0FF>Security 2</c>", said);
         said = Popup(0, 0);
         Check("the popup has the fourth value on both lines and says what it is", said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> <c=C9A0FF>Security 2</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c> <c=C9A0FF>Security 0</c>" && about.Contains("<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure."), said + " / " + about);
 

@@ -440,7 +440,7 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ThePinKeepsTheGamesTextAndGetsTheNavalAndAirValuesUnderIt()
         {
-            Assert.Equal("4\n<c=6EC6FF>2</c>  <c=F2C14E>3</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000, 3000));
+            Assert.Equal("<c=D08F70>4</c>\n<c=6EC6FF>2</c>  <c=F2C14E>3</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000, 3000));
             Assert.Equal("<c=D08F70>Land 4</c> <c=6EC6FF>Naval 2</c> <c=F2C14E>Air 3</c>", R.PinText(R.DefaultLabelText, "4", 2000, 3000));
             Assert.Equal("4 / 3 / 1", R.PinText("{0} / {1} / {2}", "4", 2500, 1000));
             // one of the two is enough
@@ -481,6 +481,16 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("<c=D08F70>Land {0}</c> <c=6EC6FF>Naval {1}</c> <c=F2C14E>Air {2}</c> <c=C9A0FF>Security {3}</c>", R.SecurityLabelText);
         }
 
+        [Fact]
+        public void TheDefaultPinOfAnEarlierBuildBecomesTodays_WithTheLandNumberInItsOwnColour()
+        {
+            const string earlier = "{0}\n<c=6EC6FF>{1}</c>  <c=F2C14E>{2}</c>";   // as a config file of 2026-12-30 holds it
+            Assert.Equal("<c=D08F70>{0}</c>\n<c=6EC6FF>{1}</c>  <c=F2C14E>{2}</c>", R.FormatFor(earlier, false, false));
+            Assert.Equal("<c=D08F70>{0}</c>  <c=C9A0FF>{3}</c>\n<c=6EC6FF>{1}</c>  <c=F2C14E>{2}</c>", R.FormatFor(earlier, false, true));
+            Assert.Equal(earlier, R.FormatFor(earlier, true, false));                   // as a text for the popup it is somebody's own
+            Assert.Equal("My " + earlier, R.FormatFor("My " + earlier, false, false));  // and so is one that was changed
+        }
+
         [Theory]
         [InlineData("5 [StealthDetection]", "5")]
         [InlineData("12[StealthDetection]", "12")]
@@ -492,7 +502,7 @@ namespace HumankindAssetFramework.Tests
         public void TheDetectionSignBehindTheGamesNumberGoesOnlyWhereOtherNumbersStandBesideIt(string game, string number)
         {
             Assert.Equal(number, R.WithoutSign(game));
-            Assert.Equal(number + "  <c=C9A0FF>1</c>\n<c=6EC6FF>3</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, game, 3000, 2000, false, 1000));
+            Assert.Equal("<c=D08F70>" + number + "</c>  <c=C9A0FF>1</c>\n<c=6EC6FF>3</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, game, 3000, 2000, false, 1000));
             Assert.Equal(game, R.PinText(R.SecurityPinText, game, 0, 0));
         }
 
@@ -504,9 +514,9 @@ namespace HumankindAssetFramework.Tests
         [InlineData("\"land\"", "\"naval\"", "\"land\"", "", " It finds hidden land units and aircraft.", " It finds hidden ships.", "")]
         [InlineData("\"land\"", "[\"land\",\"naval\"]", "\"naval\"", "", " It finds hidden land units.", " It finds hidden aircraft.", "\nHidden ships are found by the highest of Land and Naval.")]
         [InlineData("\"naval\"", "\"naval\"", "\"naval\"", "", "", " It finds hidden land units, ships and aircraft.", "")]
-        [InlineData("\"land\"", "\"land\"", "\"land\"", "\"NavalUnit_Submarine\": \"naval\"", " It finds hidden land units, ships and aircraft.", "", "\nSome units have a setting of their own.")]
+        [InlineData("\"land\"", "\"land\"", "\"land\"", "\"NavalUnit_Submarine\": \"naval\"", " It finds hidden land units, ships and aircraft.", " It alone finds hidden Submarine.", "")]
         [InlineData("[\"air\",\"naval\"]", "\"naval\"", "[\"land\",\"naval\",\"air\"]", "", "", " It finds hidden ships.", Strikes + "\nHidden land units are found by the highest of Naval and Air.\nHidden aircraft are found by the highest of Land, Naval and Air.")]
-        [InlineData("\"land\"", "\"naval\"", "\"land\"", "\"AirUnit_Bomber\": \"air\"", " It finds hidden land units and aircraft.", " It finds hidden ships.", Strikes + "\nSome units have a setting of their own.")]   // one unit is enough
+        [InlineData("\"land\"", "\"naval\"", "\"land\"", "\"AirUnit_Bomber\": \"air\"", " It finds hidden land units and aircraft.", " It finds hidden ships.", " It alone finds hidden Bomber." + Strikes)]   // one unit is enough
         public void ThePopupSaysWhichValueFindsWhat(string land, string sea, string air, string units, string byLand, string byNaval, string rest) =>
             Assert.Equal(LandIs + byLand + NavalIs + byNaval + AirIs + rest, R.Explain(Read("{ \"revealedBy\": { \"land\": " + land + ", \"sea\": " + sea + ", \"air\": " + air + ", \"units\": { " + units + " } } }")));
 
@@ -720,12 +730,35 @@ namespace HumankindAssetFramework.Tests
         [InlineData((int)(R.Kind.Naval | R.Kind.Air), 3)]
         public void SecurityCountsForWhatItFinds(int kind, int against) => Assert.Equal(against, R.Against((R.Kind)kind, 1, 2, 3, 4));
 
+        [Theory]
+        [InlineData("LandUnit_Era6_Common_SpecialForces", "Special Forces")]
+        [InlineData("LandUnit_Era5_AustriaHungary_EvidenzbureauAgents", "Evidenzbureau Agents")]
+        [InlineData("LandUnit_Era5_Common_Partisans_02", "Partisans")]
+        [InlineData("AirUnit_Era6_USA_B2Bombers", "B2Bombers")]
+        [InlineData("Spies", "Spies")]
+        [InlineData("_", "_")]
+        public void AUnitIsNamedInWords(string name, string words) => Assert.Equal(words, R.UnitWords(name));
+
+        [Fact]
+        public void ThePopupNamesTheUnitsWithALineOfTheirOwn()
+        {
+            Func<string, string> said = units => R.Explain(Read(@"{ ""revealedBy"": { ""units"": { " + units + " } } }"));
+            Assert.Contains("nothing. It alone finds hidden Spies, Special Forces and Commandos.", said(@"""L_Spies"": ""security"", ""L_SpecialForces"": ""security"", ""A_Commandos"": ""security"", ""B_Commandos_01"": ""security"""));   // one name once
+            Assert.Contains("Air</c> comes from aircraft. It finds hidden aircraft. Hidden", said(@"""L_Spies"": ""security"""));
+            string both = said(@"""L_Spies"": [ ""land"", ""security"" ], ""L_Agents"": [ ""security"", ""land"" ], ""N_Submarine"": [ ""naval"", ""air"" ]");
+            Assert.EndsWith("\nHidden Spies and Agents are found by the highest of Land and Security.\nHidden Submarine are found by the highest of Naval and Air.", both);
+            Assert.DoesNotContain("alone", both);
+            Func<int, string> many = n => said(string.Join(", ", Enumerable.Range(0, n).Select(i => "\"L_Kind" + (char)('A' + i) + "\": \"security\"")));
+            Assert.Contains("hidden Kind A, Kind B, Kind C, Kind D, Kind E, Kind F, Kind G and Kind H.", many(8));
+            Assert.Contains("hidden Kind A, Kind B, Kind C, Kind D, Kind E, Kind F, Kind G and 2 other kinds of units.", many(9));
+        }
+
         [Fact]
         public void ThePopupNamesTheFourthValueAndWhereItComesFrom()
         {
             string said = R.Explain(Read(Police));
-            Assert.Contains("\n<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure. It finds the units that the settings file names for it.", said);
-            Assert.EndsWith("\nSome units have a setting of their own.", said);
+            Assert.Contains("\n<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure. It alone finds hidden Spy.", said);
+            Assert.DoesNotContain("setting", said);   // the player reads which units, not that a file names some
             Assert.Contains("Hidden land units are found by the highest of Land and Security.", R.Explain(Read(@"{ ""revealedBy"": { ""land"": [ ""land"", ""security"" ] } }")));
         }
 
@@ -742,10 +775,10 @@ namespace HumankindAssetFramework.Tests
                 Assert.Equal("", R.FormatFor("", label, true));     // switched off stays off
                 Assert.Equal("", R.FormatFor(null, label, true));
             }
-            Assert.Equal("6  <c=C9A0FF>3</c>\n<c=6EC6FF>1</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, "6", 1000, 2000, false, 2001));
+            Assert.Equal("<c=D08F70>6</c>  <c=C9A0FF>3</c>\n<c=6EC6FF>1</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, "6", 1000, 2000, false, 2001));
             Assert.Equal("<c=D08F70>Land 6</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c> <c=C9A0FF>Security 0</c>", R.PinText(R.SecurityLabelText, "6", 0, 0, true, 0));
             Assert.Equal("6", R.PinText(R.SecurityPinText, "6", 0, 0, false, 0));
-            Assert.StartsWith("6  <c=C9A0FF>1</c>", R.PinText(R.SecurityPinText, "6", 0, 0, false, 1));
+            Assert.StartsWith("<c=D08F70>6</c>  <c=C9A0FF>1</c>", R.PinText(R.SecurityPinText, "6", 0, 0, false, 1));
         }
 
         // ---- a factor for each value ----

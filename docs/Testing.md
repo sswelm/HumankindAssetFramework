@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 187 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 195 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9271,7 +9271,7 @@ The popup's line of four values was wider than the popup in the game (2026-12-31
 what a label says, not how wide that is. The game's prefab gives the popup 360 and each of the two lines a picture of the detection sign
 in a margin of 28. The drill's two lines now have that margin and that picture, and it checks that both go
 while the values are there, that the label is told its widest and its smallest letter, and that all of it is given back
-when the popup has no values or the feature is off. Eleven more faults were planted there and in the texts, and six earlier ones again: all caught. The width the
+when the popup has no values or the feature is off. Eighteen more faults were planted there and in the texts, and seven earlier ones again: all caught. The width the
 letters really take is still for the eye.
 
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,

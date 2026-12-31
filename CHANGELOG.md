@@ -10,13 +10,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Spies can be found by police: a fourth detection value, security (2026-12-30; not yet seen in the game).**
+- **Spies can be found by police: a fourth detection value, security (2026-12-30; seen on the screen, not yet at work in the game).**
   `"securityDetection"` in `haf_naval_stealth.json` says who gives it (units, districts and above all infrastructure: City Watch,
   Police Force, Secret Police), and `"security"` under `revealedBy.units` which units it finds: in the example the spies,
   Commandos, Special Forces and Partisans. Ordinary armies then no longer find those. Scouts do, slowly: the example gives
-  each of them 1. The Intelligence screen shows it in violet, only while the file uses it; the word "Land" there is now light brown, and the detection sign makes room for the numbers in the pin and the popup. A file without it means what it meant. See
+  each of them 1. The Intelligence screen shows it in violet, only while the file uses it; the land value there is now light brown, and the detection sign makes room for the numbers in the pin and the popup. A file without it means what it meant. See
   [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#securitydetection-spies-and-police).
-- **More units can detect more (2026-12-30; not yet seen in the game).** In the game one unit in a territory detects as
+- **More units can detect more (2026-12-30; not yet seen at work in the game).** In the game one unit in a territory detects as
   much as twenty: only the best one counts. `"unitQuantity": { "diminishingFactor": 0.5 }` in `haf_naval_stealth.json`
   makes the others count too, sorted by strength: the strongest in full, the second for half, the third for a quarter
   (strongest + second x r + third x r² ...). Any factor from 0 (the game's rule, and what a file without it means) to 1 (every unit in
