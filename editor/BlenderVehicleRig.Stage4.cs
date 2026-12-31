@@ -1,4 +1,4 @@
-// BlenderVehicleRig.Stage4.cs - vehicle_rig.py's stage 4, the ACTIONS (lines 2905-3711), in C# (step (e) of the vehicle_rig port,
+// BlenderVehicleRig.Stage4.cs - vehicle_rig.py's stage 4, the ACTIONS (from the Spin action to the purge), in C# (step (e) of the vehicle_rig port,
 // 2026-10-17; docs/Review-Backlog.md item (5)). Parts e1 to e3:
 //   - the Spin action (bpy.data.actions.new: a name the existing actions take is made unique; bpy.data.actions stays sorted by name),
 //     the armature's active action; its slot (OB<armature>) appears with the first key;
@@ -12,9 +12,12 @@
 //     keeps the dial, the idler (static tracks: the rearmost cluster per side) the dial x the idler speed, snapped; keys at 0 and the
 //     clip on rotation_euler (XYZ); a ROTOR keyed every frame on rotation_quaternion about its local axle (Y, a tail X);
 //   - the ROWING stroke on Spin: the mirrored sweep and the lifted dip about each oar's local axes, keyed every frame;
+//   - the TREADS (d6): a link bone per wrap cell carried along the measured path, every frame keyed, or carriers and wrap bones with
+//     two keys each;
 //   - Furl: the sail struck or curled with drape, the flag flying or folded; explicit raised-sail and struck/folded-flag holds on Spin;
 //   - Deploy: trails swung about world up, a signed gun elevation on the same frames, and the same-direction warning;
-//   - Recoil: the far arm rotates for the kick and return, an optional lead-in, the deployed trails/gun held throughout;
+//   - Recoil: the far arm rotates for the kick and return, an optional lead-in, the deployed trails/gun held throughout; the
+//     ROLL-BACK beside it or alone: the RootRoll arm turned back and forward, the wheels on the ground rolling with it;
 //   - every authored key made LINEAR; the objects that are neither the rig's meshes nor the armature removed; the actions not named
 //     Spin/Deploy/Recoil/Furl purged (a line each); every non-armature object's animation data cleared.
 // The original pose keeps channels assigned after the last frame_set; other keyed channels take their curves at that frame. Evaluated
@@ -123,61 +126,143 @@ public static partial class BlenderVehicleRig
     // A rigid circuit can key every link over thousands of frames; poll within that loop.
     public static void RunStage4(BlenderRigAnim.Stage1 s, Args a, Action checkpoint)
     {
-        if (s.Fallback != null || s.Exits || s.Dies != null) return;
-        var st = s.VehicleState as RigState;
-        if (st == null) { s.Fallback = "stage 4: no rig from stage 3"; return; }
-        bool deployOn = st.Trails.Count > 0 && a.TrailSpread > 0.01;
-        bool recoilOn = st.Recoil && st.GunAxis != null;
-        bool rollOn = st.RollPivot != null;   // roll_geom: the roll-back arm was placed in stage 3
-        if (deployOn && (double.IsInfinity(a.TrailSpread) || float.IsInfinity((float)(a.TrailSpread * (Math.PI / 180.0)))
-            || (st.GunAxis != null && (double.IsNaN(a.GunDeployElev) || double.IsInfinity(a.GunDeployElev) || float.IsInfinity((float)(a.GunDeployElev * (Math.PI / 180.0)))))))
-        { s.Fallback = "stage 4: the Deploy clip of non-finite angles is not modelled yet"; return; }
-        if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames + (rollOn ? 1 : 0) > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames + 1 > MaxClipFrames))
-        { s.Fallback = "stage 4: the Deploy or Recoil clip of more than 100,000 frames is not modelled yet"; return; }
-        if (double.IsNaN(a.Degrees) || double.IsInfinity(a.Degrees) || double.IsNaN(a.RockHeading) || double.IsInfinity(a.RockHeading)
-            || double.IsNaN(a.RockPitchPhase) || double.IsInfinity(a.RockPitchPhase))
-        { s.Fallback = "stage 4: the clip of a non-finite Spin angle, rock heading or rock phase is not modelled yet"; return; }   // round()/sin() raise in Python
-        if (s.Objects.Any(o => o.EvalStale)) { s.Fallback = "stage 4: the evaluation of an object with a stale evaluated copy is not modelled yet"; return; }
-        if (st.Oars.Count > 0 && new[] { a.OarSweep, a.OarDip, a.OarLift, a.OarRake }.Any(v => double.IsNaN(v) || double.IsInfinity(v) || float.IsInfinity((float)(v * (Math.PI / 180.0)))))
-        { s.Fallback = "stage 4: the rowing stroke of non-finite angles is not modelled yet"; return; }
-        if ((st.SailClip && a.SailFold && a.SailFoldFrames > MaxClipFrames) || (st.FlagClip && a.FlagFoldOn && a.FlagFoldFrames > MaxClipFrames))
-        { s.Fallback = "stage 4: the Furl clip of more than 100,000 frames is not modelled yet"; return; }
-        var ad = s.Armature; var arm = st.Arm;
-        st.EvaluatedPose = VehiclePoseMats(ad);
-        // the shared clip
-        BigInteger frames = a.Frames;
-        var periods = new List<BigInteger> { frames };
-        if (a.RockOn) periods.Add(a.RockFrames);
-        if (st.Oars.Count > 0) periods.Add(a.OarFrames);
-        // rigid links: the whole loop in a whole number of spin cycles - every link is back at its own place on the last frame
-        if (a.TreadLinks && st.Tracks.Any(t => t.Job != null)) periods.Add(frames * st.Tracks.Where(t => t.Job != null).Max(t => t.Job.CircuitCycles));
-        BigInteger clipBig = periods.Max();
-        if (clipBig > MaxClipFrames) { s.Fallback = "stage 4: the clip of more than 100,000 frames is not modelled yet"; return; }
-        int clip = (int)clipBig;
+        new Stage4Run(s, a, checkpoint).Run();   // the actions, stage by stage: the class below (one method here until 2026-12-30)
+    }
+
+    // THE ACTIONS, STAGE BY STAGE (2026-12-30). Stage 4 was ONE method, RunStage4, of 810 lines: the parts of the head comment.
+    // They are methods now, run by Run() in the order they always ran, and what they share is the fields below, each listed
+    // under the stage that FIRST sets it. Three are set again by later stages: `active` (Activate) and `anyFrameSet` (FrameSet)
+    // through their helpers, `evaluatedGroundPose` by the wave rock. A list or a set may be made in one stage and filled in the
+    // next (`carrier`, `idler`), which no test sees. The code was MOVED by the script that split stage 3. It rewrote two things: the declaration
+    // of what became a field (`var arm = ...` is `arm = ...`), and the method's own `return;` - the run ends there - which is
+    // `return false;` in a stage. The statements and their order are the method's, and so are their comments, but for
+    // the heads: nine stages had none, and four spoke for more than the stage under them (wheels, rowing, roll-back, purge). The fourteen local functions are methods of the same names, each after the stage it
+    // stood in: a declaration runs nothing, so no statement changed its turn.
+    sealed class Stage4Run
+    {
+        readonly BlenderRigAnim.Stage1 s; readonly Args a; readonly Action checkpoint;   // the arguments of the run: never set again
+        // CheckScene
+        RigState st; bool deployOn; bool recoilOn; bool rollOn;
+        // FitSharedClip
+        BlenderRigAnim.ArmatureData ad; BlenderRigAnim.SceneObject arm; int clip; int spinRepeats; int rockRepeats; int oarRepeats;
+        // StartSpin
+        BlenderNames.NamePool pool; VehicleActionKeys spin; List<VehicleActionKeys> authored; VehicleActionKeys active;
+        Dictionary<(string bone, string prop, int index), List<BlenderDeploy.ArmKey>> curves; List<(string bone, string prop, int index)> curveOrder;
+        bool anyFrameSet; Dictionary<int, float[]> evaluatedGroundPose; HashSet<(string bone, string prop)> assignedSince; List<int> frameHistory;
+        Dictionary<(string bone, string prop), int> assignedAt; Dictionary<(string bone, string prop, int index), int> evaluatedAt;
+        // MeasureWheelDrive
+        List<(double m, float[] c, float[] sz, List<string> names, float[] axle, bool rotor, bool tail)> clusters; bool hadStatic; double ddRef;
+        HashSet<int> carrier; HashSet<int> idler; double beltAdv; List<(TrackInfo track, double advance)> rigidAdvances;
+        // MeasureGroundBand
+        double gzMin; double gzH;
+        // DecideWheelTurns
+        Dictionary<string, double> finalDeg; List<string> finalOrder; List<string> airborne; double degrees;
+        // KeyDeploy
+        List<(string bone, float[] q)> deployed; float[] gunWorldQ;
+
+        internal Stage4Run(BlenderRigAnim.Stage1 s, Args a, Action checkpoint) { this.s = s; this.a = a; this.checkpoint = checkpoint; }
+
+        // The stages, in the order the one method ran them. A stage returns false where the one method returned (s.Fallback says
+        // which shape is left to Blender, or an earlier stage had ended the job), and true to go on.
+        internal bool Run()
+        {
+            return CheckScene()            // a job this part does not model is left to Blender by name
+                && FitSharedClip()         // the clip every subsystem repeats over
+                && StartSpin()             // the Spin action; the pose state its keys are read back from
+                && KeyWaveRock()           // the body bone under the wave rock
+                && KeyRowing()             // the oars' stroke
+                && KeyFurl()               // sail and flag in their own action
+                && HoldSailAndFlag()       // sail and flag through Spin
+                && MeasureWheelDrive()     // what the wheels turn by: the drive wheel, each tread's advance
+                && FindWrapCarriers()      // the wheels a tread wraps; the idlers
+                && MeasureGroundBand()     // the band above the ground a rolling wheel stands in
+                && DecideWheelTurns()      // degrees per wheel, snapped to its spokes
+                && KeyWheels()             // the wheels and rotors
+                && KeyTreads()             // link bones along the path, or carriers and wrap bones
+                && SettleSpin()            // the pose at the last frame set
+                && RemoveLeftovers()       // objects that are not the rig's
+                && KeyDeploy()             // trails and gun
+                && KeyRecoil()             // barrel and roll-back; the breech clearance
+                && FinishActions()         // the authored actions' curves
+                && PurgeSourceActions();   // the actions of other names; other objects' animation data
+        }
+
+        // ---- which of the Deploy and Recoil clips this rig gets, and what is left to Blender by name: no rig from stage 3, angles that are
+        // no finite number, clips past the frame limit, a stale evaluated copy
+        bool CheckScene()
+        {
+            if (s.Fallback != null || s.Exits || s.Dies != null) return false;
+            st = s.VehicleState as RigState;
+            if (st == null) { s.Fallback = "stage 4: no rig from stage 3"; return false; }
+            deployOn = st.Trails.Count > 0 && a.TrailSpread > 0.01;
+            recoilOn = st.Recoil && st.GunAxis != null;
+            rollOn = st.RollPivot != null;   // roll_geom: the roll-back arm was placed in stage 3
+            if (deployOn && (double.IsInfinity(a.TrailSpread) || float.IsInfinity((float)(a.TrailSpread * (Math.PI / 180.0)))
+                || (st.GunAxis != null && (double.IsNaN(a.GunDeployElev) || double.IsInfinity(a.GunDeployElev) || float.IsInfinity((float)(a.GunDeployElev * (Math.PI / 180.0)))))))
+            { s.Fallback = "stage 4: the Deploy clip of non-finite angles is not modelled yet"; return false; }
+            if ((deployOn && a.TrailFrames > MaxClipFrames) || (recoilOn && a.RecoilLead + a.RecoilFrames + (rollOn ? 1 : 0) > MaxClipFrames) || (rollOn && a.RecoilLead + a.RollFrames + 1 > MaxClipFrames))
+            { s.Fallback = "stage 4: the Deploy or Recoil clip of more than 100,000 frames is not modelled yet"; return false; }
+            if (double.IsNaN(a.Degrees) || double.IsInfinity(a.Degrees) || double.IsNaN(a.RockHeading) || double.IsInfinity(a.RockHeading)
+                || double.IsNaN(a.RockPitchPhase) || double.IsInfinity(a.RockPitchPhase))
+            { s.Fallback = "stage 4: the clip of a non-finite Spin angle, rock heading or rock phase is not modelled yet"; return false; }   // round()/sin() raise in Python
+            if (s.Objects.Any(o => o.EvalStale)) { s.Fallback = "stage 4: the evaluation of an object with a stale evaluated copy is not modelled yet"; return false; }
+            if (st.Oars.Count > 0 && new[] { a.OarSweep, a.OarDip, a.OarLift, a.OarRake }.Any(v => double.IsNaN(v) || double.IsInfinity(v) || float.IsInfinity((float)(v * (Math.PI / 180.0)))))
+            { s.Fallback = "stage 4: the rowing stroke of non-finite angles is not modelled yet"; return false; }
+            if ((st.SailClip && a.SailFold && a.SailFoldFrames > MaxClipFrames) || (st.FlagClip && a.FlagFoldOn && a.FlagFoldFrames > MaxClipFrames))
+            { s.Fallback = "stage 4: the Furl clip of more than 100,000 frames is not modelled yet"; return false; }
+            return true;
+        }
+
+        // ---- the length of the shared clip, and how often each subsystem repeats over it
+        bool FitSharedClip()
+        {
+            ad = s.Armature; arm = st.Arm;
+            st.EvaluatedPose = VehiclePoseMats(ad);
+            // the shared clip
+            BigInteger frames = a.Frames;
+            var periods = new List<BigInteger> { frames };
+            if (a.RockOn) periods.Add(a.RockFrames);
+            if (st.Oars.Count > 0) periods.Add(a.OarFrames);
+            // rigid links: the whole loop in a whole number of spin cycles - every link is back at its own place on the last frame
+            if (a.TreadLinks && st.Tracks.Any(t => t.Job != null)) periods.Add(frames * st.Tracks.Where(t => t.Job != null).Max(t => t.Job.CircuitCycles));
+            BigInteger clipBig = periods.Max();
+            if (clipBig > MaxClipFrames) { s.Fallback = "stage 4: the clip of more than 100,000 frames is not modelled yet"; return false; }
+            clip = (int)clipBig;
+            spinRepeats = Fitted(frames);
+            rockRepeats = a.RockOn ? Fitted(a.RockFrames) : 0;
+            oarRepeats = st.Oars.Count > 0 ? Fitted(a.OarFrames) : 0;
+            return true;
+        }
+
         int Fitted(BigInteger period) { double r = PyRound((double)clip / (double)BigInteger.Max(BigInteger.One, period)); return (int)Math.Max(1.0, r); }
-        int spinRepeats = Fitted(frames);
-        int rockRepeats = a.RockOn ? Fitted(a.RockFrames) : 0;
-        int oarRepeats = st.Oars.Count > 0 ? Fitted(a.OarFrames) : 0;
 
         // bpy.data.actions.new("Spin"): unique among the actions there are; the armature's active action
-        var pool = new BlenderNames.NamePool();
-        foreach (var x in s.Actions) pool.Unique(x.Name);
-        var spin = new VehicleActionKeys(s, pool, "Spin"); var authored = new List<VehicleActionKeys> { spin }; var active = spin;
+        bool StartSpin()
+        {
+            pool = new BlenderNames.NamePool();
+            foreach (var x in s.Actions) pool.Unique(x.Name);
+            spin = new VehicleActionKeys(s, pool, "Spin"); authored = new List<VehicleActionKeys> { spin }; active = spin;
+            Activate(spin);
+            s.FrameStart = 0; s.FrameEnd = clip;
+            curves = spin.Curves; curveOrder = spin.Order;
+            anyFrameSet = false;
+            evaluatedGroundPose = null;
+            // frame_set(f) writes every keyed channel's curve value into the pose; a property the script assigns afterwards holds the assigned
+            // value until the next frame_set. Only the states something reads are materialised: the channels assigned since the last frame_set
+            // are kept, the rest take their curves at that frame (any key added since went to an assigned channel)
+            assignedSince = new HashSet<(string bone, string prop)>();
+            frameHistory = new List<int>();
+            assignedAt = new Dictionary<(string bone, string prop), int>();
+            evaluatedAt = new Dictionary<(string bone, string prop, int index), int>();
+            return true;
+        }
+
         void Activate(VehicleActionKeys x) { active = x; arm.Action = x.Data.Name; arm.Slot = x.Data.Slots.FirstOrDefault()?.Identifier; }
-        Activate(spin);
-        s.FrameStart = 0; s.FrameEnd = clip;
-        var curves = spin.Curves; var curveOrder = spin.Order;
-        bool anyFrameSet = false;
-        Dictionary<int, float[]> evaluatedGroundPose = null;
+
         void Insert(string bone, string prop, float[] values, int frame) => active.Insert(arm, bone, prop, values, frame);
-        // frame_set(f) writes every keyed channel's curve value into the pose; a property the script assigns afterwards holds the assigned
-        // value until the next frame_set. Only the states something reads are materialised: the channels assigned since the last frame_set
-        // are kept, the rest take their curves at that frame (any key added since went to an assigned channel)
-        var assignedSince = new HashSet<(string bone, string prop)>();
-        var frameHistory = new List<int>();
-        var assignedAt = new Dictionary<(string bone, string prop), int>();
-        var evaluatedAt = new Dictionary<(string bone, string prop, int index), int>();
+
         void FrameSet(int f) { anyFrameSet = true; s.FrameCurrent = f; frameHistory.Add(f); assignedSince.Clear(); }
+
         // frame_set(f) for the armature: every keyed channel takes its curve's value at f (BKE_fcurve evaluation of the BEZIER keys)
         // `only`: the bones whose state is read now - a channel left out keeps its place in the history and is evaluated when
         // something does read it (a link bone keyed on every frame of a long circuit is never read between its keys: evaluating
@@ -220,6 +305,7 @@ public static partial class BlenderVehicleRig
                 evaluatedAt[k3] = frameHistory.Count;
             }
         }
+
         void SetPose(string bone, string mode, float[] eul, float[] quat)
         {
             int id = st.BoneId[bone];
@@ -231,49 +317,53 @@ public static partial class BlenderVehicleRig
         }
 
         // ---- the WAVE ROCK on the body bone
-        if (a.RockOn)
+        bool KeyWaveRock()
         {
-            if (a.RockAxisArg == "X" || a.RockAxisArg == "Y") Note(s, "the rock's axis forced");
-            int rollI = HullLengthAxis(a.RockAxisArg, st.Objs.Select(ro =>
+            if (a.RockOn)
             {
-                LocalBox(ro.Mesh, out var lmn, out var lmx);
-                VehicleProbe.WorldBox(VehicleProbe.ToRowMajor(ro.World), lmn, lmx, out var rc, out var rs);
-                return (rc, rs);
-            }), out string why);
-            var rollAx = new float[3]; rollAx[rollI] = 1f;
-            if (Math.Abs(a.RockHeading) > 1e-6) Note(s, "the rock turned by a heading");
-            if (Math.Abs(a.RockHeading) > 1e-6) rollAx = RotateQt(rollAx, BlenderDeploy.QuaternionAxisAngle(new[] { 0f, 0f, 1f }, a.RockHeading * (Math.PI / 180.0)));
-            var pitchAx = Normalized(Cross(new[] { 0f, 0f, 1f }, rollAx));
-            string hull = st.BodyBone;
-            SetPose(hull, "XYZ", null, null);
-            BigInteger stepsBig = BigInteger.Max(BigInteger.Max(clip, 24 * rockRepeats), 16 * BigInteger.Max(a.RockRollCycles, a.RockPitchCycles) * rockRepeats);
-            if (stepsBig > 10 * MaxClipFrames) { s.Fallback = "stage 4: the rock of more than 1,000,000 samples is not modelled yet"; return; }
-            int steps = (int)stepsBig;
-            if (steps > clip) Note(s, "the rock sampled past one key per frame (keys replaced)");
-            if (rockRepeats > 1 || spinRepeats > 1) Note(s, "a subsystem repeating over the shared clip");
-            double rollAmp = a.RockDeg * (Math.PI / 180.0), pitchAmp = a.RockPitchDeg * (Math.PI / 180.0), phase = a.RockPitchPhase * (Math.PI / 180.0);
-            double rc2 = (double)a.RockRollCycles, pc2 = (double)a.RockPitchCycles;
-            for (int i = 0; i <= steps; i++)
-            {
-                double t = i / (double)steps;
-                int f = (int)PyRound(t * clip);
-                FrameSet(f);
-                // The ground test reads the evaluated mesh left by this frame_set, before the final rock sample is assigned.
-                // At the clip's end the curves still hold the preceding sample (also when several samples share that frame).
-                // Keep that evaluated pose separately: the original pose below must retain the final assigned sample.
-                if (i == steps) { EvaluatePose(f); evaluatedGroundPose = VehiclePoseMats(ad); st.EvaluatedPose = evaluatedGroundPose; }
-                var q1 = BlenderDeploy.QuaternionAxisAngle(rollAx, rollAmp * BlenderTrig.Sin(2.0 * Math.PI * rc2 * rockRepeats * t));
-                var q2 = BlenderDeploy.QuaternionAxisAngle(pitchAx, pitchAmp * BlenderTrig.Sin(2.0 * Math.PI * pc2 * rockRepeats * t + phase));
-                var eul = BlenderDeploy.QuatToEulXYZ((float[])BlenderPosedState.MulQtQt(q1, q2).Clone());   // to_euler('XYZ'): normalize_qt_qt, quat_to_eul
-                SetPose(hull, "XYZ", eul, null);
-                Insert(hull, "rotation_euler", eul, f);
+                if (a.RockAxisArg == "X" || a.RockAxisArg == "Y") Note(s, "the rock's axis forced");
+                int rollI = HullLengthAxis(a.RockAxisArg, st.Objs.Select(ro =>
+                {
+                    LocalBox(ro.Mesh, out var lmn, out var lmx);
+                    VehicleProbe.WorldBox(VehicleProbe.ToRowMajor(ro.World), lmn, lmx, out var rc, out var rs);
+                    return (rc, rs);
+                }), out string why);
+                var rollAx = new float[3]; rollAx[rollI] = 1f;
+                if (Math.Abs(a.RockHeading) > 1e-6) Note(s, "the rock turned by a heading");
+                if (Math.Abs(a.RockHeading) > 1e-6) rollAx = RotateQt(rollAx, BlenderDeploy.QuaternionAxisAngle(new[] { 0f, 0f, 1f }, a.RockHeading * (Math.PI / 180.0)));
+                var pitchAx = Normalized(Cross(new[] { 0f, 0f, 1f }, rollAx));
+                string hull = st.BodyBone;
+                SetPose(hull, "XYZ", null, null);
+                BigInteger stepsBig = BigInteger.Max(BigInteger.Max(clip, 24 * rockRepeats), 16 * BigInteger.Max(a.RockRollCycles, a.RockPitchCycles) * rockRepeats);
+                if (stepsBig > 10 * MaxClipFrames) { s.Fallback = "stage 4: the rock of more than 1,000,000 samples is not modelled yet"; return false; }
+                int steps = (int)stepsBig;
+                if (steps > clip) Note(s, "the rock sampled past one key per frame (keys replaced)");
+                if (rockRepeats > 1 || spinRepeats > 1) Note(s, "a subsystem repeating over the shared clip");
+                double rollAmp = a.RockDeg * (Math.PI / 180.0), pitchAmp = a.RockPitchDeg * (Math.PI / 180.0), phase = a.RockPitchPhase * (Math.PI / 180.0);
+                double rc2 = (double)a.RockRollCycles, pc2 = (double)a.RockPitchCycles;
+                for (int i = 0; i <= steps; i++)
+                {
+                    double t = i / (double)steps;
+                    int f = (int)PyRound(t * clip);
+                    FrameSet(f);
+                    // The ground test reads the evaluated mesh left by this frame_set, before the final rock sample is assigned.
+                    // At the clip's end the curves still hold the preceding sample (also when several samples share that frame).
+                    // Keep that evaluated pose separately: the original pose below must retain the final assigned sample.
+                    if (i == steps) { EvaluatePose(f); evaluatedGroundPose = VehiclePoseMats(ad); st.EvaluatedPose = evaluatedGroundPose; }
+                    var q1 = BlenderDeploy.QuaternionAxisAngle(rollAx, rollAmp * BlenderTrig.Sin(2.0 * Math.PI * rc2 * rockRepeats * t));
+                    var q2 = BlenderDeploy.QuaternionAxisAngle(pitchAx, pitchAmp * BlenderTrig.Sin(2.0 * Math.PI * pc2 * rockRepeats * t + phase));
+                    var eul = BlenderDeploy.QuatToEulXYZ((float[])BlenderPosedState.MulQtQt(q1, q2).Clone());   // to_euler('XYZ'): normalize_qt_qt, quat_to_eul
+                    SetPose(hull, "XYZ", eul, null);
+                    Insert(hull, "rotation_euler", eul, f);
+                }
+                s.Logs4.Add("VEHICLE wave rock: roll " + BlenderRigAnim.PyFixed(a.RockDeg, 1) + " deg x" + a.RockRollCycles + " about (" + P2(rollAx[0]) + "," + P2(rollAx[1]) + "," + P2(rollAx[2])
+                    + ") | pitch " + BlenderRigAnim.PyFixed(a.RockPitchDeg, 1) + " deg x" + a.RockPitchCycles + " phase " + BlenderRigAnim.PyFixed(a.RockPitchPhase, 0) + " about (" + P2(pitchAx[0]) + ","
+                    + P2(pitchAx[1]) + "," + P2(pitchAx[2]) + ") | " + clip + " frames, " + (steps + 1) + " keys on '" + hull + "' — " + why
+                    + (Math.Abs(a.RockHeading) > 1e-6 ? ", heading " + PySigned(BlenderRigAnim.PyFixed(a.RockHeading, 0)) + " deg" : ""));
+                Note(s, "the wave rock keys");
+                if (!EvaluateObjects(s, s.FrameCurrent)) return false;
             }
-            s.Logs4.Add("VEHICLE wave rock: roll " + BlenderRigAnim.PyFixed(a.RockDeg, 1) + " deg x" + a.RockRollCycles + " about (" + P2(rollAx[0]) + "," + P2(rollAx[1]) + "," + P2(rollAx[2])
-                + ") | pitch " + BlenderRigAnim.PyFixed(a.RockPitchDeg, 1) + " deg x" + a.RockPitchCycles + " phase " + BlenderRigAnim.PyFixed(a.RockPitchPhase, 0) + " about (" + P2(pitchAx[0]) + ","
-                + P2(pitchAx[1]) + "," + P2(pitchAx[2]) + ") | " + clip + " frames, " + (steps + 1) + " keys on '" + hull + "' — " + why
-                + (Math.Abs(a.RockHeading) > 1e-6 ? ", heading " + PySigned(BlenderRigAnim.PyFixed(a.RockHeading, 0)) + " deg" : ""));
-            Note(s, "the wave rock keys");
-            if (!EvaluateObjects(s, s.FrameCurrent)) return;
+            return true;
         }
 
         void SetLoc(string bone, float[] loc)
@@ -281,7 +371,7 @@ public static partial class BlenderVehicleRig
             assignedSince.Add((bone, "location")); assignedAt[(bone, "location")] = frameHistory.Count;
             ad.PoseProps[st.BoneId[bone]][0] = loc;
         }
-        // ---- ROWING, then Furl and the holds through Spin (vehicle_rig.py 2986-3177)
+
         float[] LocalAxis(string bone, float[] axis)
         {
             var m = MulMat4Row(VehicleProbe.ToRowMajor(arm.World), ad.Rest.MatrixLocal[st.BoneId[bone]]);
@@ -292,127 +382,152 @@ public static partial class BlenderVehicleRig
             for (int r = 0; r < 3; r++) { double d = 0.0; for (int k = 0; k < 3; k++) d += (double)(float)(inv[3 * r + k] * axis[k]); v[r] = (float)d; }
             return Normalized(v);
         }
+
         void KeyQ(string bone, float[] q, int f) { SetPose(bone, "QUATERNION", null, q); Insert(bone, "rotation_quaternion", q, f); }
+
         float[] IdentityQ() => new[] { 1f, 0f, 0f, 0f };
-        if (st.Oars.Count > 0)
+
+        // ---- ROWING: the oars' stroke on Spin
+        bool KeyRowing()
         {
-            double sweep = -a.OarSweep * (Math.PI / 180.0) * 0.5, dip = a.OarDip * (Math.PI / 180.0);
-            double lift = a.OarLift * (Math.PI / 180.0), rake = a.OarRake * (Math.PI / 180.0);
-            for (int oi = 0; oi < st.Oars.Count; oi++)
+            if (st.Oars.Count > 0)
             {
-                var oar = st.Oars[oi];
-                var lz = LocalAxis(oar.bone, new[] { 0f, 0f, 1f }); var ld = LocalAxis(oar.bone, oar.dip);
-                if (lz == null || ld == null) return;
-                SetPose(oar.bone, "QUATERNION", null, null);
-                for (int f = 0; f <= clip; f++)
+                double sweep = -a.OarSweep * (Math.PI / 180.0) * 0.5, dip = a.OarDip * (Math.PI / 180.0);
+                double lift = a.OarLift * (Math.PI / 180.0), rake = a.OarRake * (Math.PI / 180.0);
+                for (int oi = 0; oi < st.Oars.Count; oi++)
                 {
-                    double t = f / (double)clip, phi = 2.0 * Math.PI * oarRepeats * t;
-                    double ths = (rake + sweep * (-BlenderTrig.Cos(phi))) * oar.side;
-                    double thd = -lift + dip * BlenderTrig.Sin(phi); // dip axis already mirrors: no second side factor
-                    var q = BlenderPosedState.MulQtQt(BlenderDeploy.QuaternionAxisAngle(lz, ths), BlenderDeploy.QuaternionAxisAngle(ld, thd));
-                    if (q.Any(v => float.IsNaN(v) || float.IsInfinity(v))) { s.Fallback = "stage 4: the rowing stroke of non-finite angles is not modelled yet"; return; }
-                    KeyQ(oar.bone, q, f);
+                    var oar = st.Oars[oi];
+                    var lz = LocalAxis(oar.bone, new[] { 0f, 0f, 1f }); var ld = LocalAxis(oar.bone, oar.dip);
+                    if (lz == null || ld == null) return false;
+                    SetPose(oar.bone, "QUATERNION", null, null);
+                    for (int f = 0; f <= clip; f++)
+                    {
+                        double t = f / (double)clip, phi = 2.0 * Math.PI * oarRepeats * t;
+                        double ths = (rake + sweep * (-BlenderTrig.Cos(phi))) * oar.side;
+                        double thd = -lift + dip * BlenderTrig.Sin(phi); // dip axis already mirrors: no second side factor
+                        var q = BlenderPosedState.MulQtQt(BlenderDeploy.QuaternionAxisAngle(lz, ths), BlenderDeploy.QuaternionAxisAngle(ld, thd));
+                        if (q.Any(v => float.IsNaN(v) || float.IsInfinity(v))) { s.Fallback = "stage 4: the rowing stroke of non-finite angles is not modelled yet"; return false; }
+                        KeyQ(oar.bone, q, f);
+                    }
                 }
+                spin.Linear(k => k.bone.StartsWith("Oar_", StringComparison.Ordinal));
+                s.Logs4.Add("VEHICLE ROWING clip: " + st.Oars.Count + " oars sweep " + BlenderRigAnim.PyFixed(Math.Abs(a.OarSweep), 0)
+                    + " deg total arc (" + BlenderRigAnim.PyFixed(Math.Abs(a.OarSweep) * 0.5, 0) + " each way of centre) + dip " + BlenderRigAnim.PyFixed(a.OarDip, 0)
+                    + " deg, lift " + BlenderRigAnim.PyFixed(a.OarLift, 0) + " deg, rake " + BlenderRigAnim.PyFixed(a.OarRake, 0) + " deg, pivot " + BlenderRigAnim.PyFixed(a.OarPivot, 0)
+                    + "%, length " + BlenderRigAnim.PyFixed(a.OarLength, 0) + "%, " + oarRepeats + " cycle(s) over shared " + clip + "-frame 'Spin'");
+                Note(s, "the rowing stroke keys");
             }
-            spin.Linear(k => k.bone.StartsWith("Oar_", StringComparison.Ordinal));
-            s.Logs4.Add("VEHICLE ROWING clip: " + st.Oars.Count + " oars sweep " + BlenderRigAnim.PyFixed(Math.Abs(a.OarSweep), 0)
-                + " deg total arc (" + BlenderRigAnim.PyFixed(Math.Abs(a.OarSweep) * 0.5, 0) + " each way of centre) + dip " + BlenderRigAnim.PyFixed(a.OarDip, 0)
-                + " deg, lift " + BlenderRigAnim.PyFixed(a.OarLift, 0) + " deg, rake " + BlenderRigAnim.PyFixed(a.OarRake, 0) + " deg, pivot " + BlenderRigAnim.PyFixed(a.OarPivot, 0)
-                + "%, length " + BlenderRigAnim.PyFixed(a.OarLength, 0) + "%, " + oarRepeats + " cycle(s) over shared " + clip + "-frame 'Spin'");
-            Note(s, "the rowing stroke keys");
+            return true;
         }
 
-        int furlFrames = st.SailClip && a.SailFold ? (int)a.SailFoldFrames : 1;
-        if (st.SailClip || st.FlagClip)
+        // ---- FURL: the sail struck or curled, the flag flying or folded, in an action of its own
+        bool KeyFurl()
         {
-            var furl = new VehicleActionKeys(s, pool, "Furl"); authored.Add(furl); Activate(furl);
-            if (st.SailClip)
+            int furlFrames = st.SailClip && a.SailFold ? (int)a.SailFoldFrames : 1;
+            if (st.SailClip || st.FlagClip)
             {
-                var flipAxis = LocalAxis("Sail", new[] { 1f, 0f, 0f }); if (flipAxis == null) return;
-                KeyQ("Sail", IdentityQ(), 0);
-                if (a.SailFold && st.BoneId.ContainsKey("SailF1"))
+                var furl = new VehicleActionKeys(s, pool, "Furl"); authored.Add(furl); Activate(furl);
+                if (st.SailClip)
                 {
-                    KeyQ("Sail", IdentityQ(), furlFrames);
-                    double squash = BlenderTrig.Pow(1.0 - PyMin(0.98, a.SailFoldSag), 2.0);
-                    double jbase = (a.SailFoldAngle / 3.0) * (Math.PI / 180.0), previous = 0.0;
-                    for (int k = 1; k <= 3; k++)
+                    var flipAxis = LocalAxis("Sail", new[] { 1f, 0f, 0f }); if (flipAxis == null) return false;
+                    KeyQ("Sail", IdentityQ(), 0);
+                    if (a.SailFold && st.BoneId.ContainsKey("SailF1"))
                     {
-                        double th = jbase * k, draped = PyAtan2(BlenderTrig.Sin(th) * squash, BlenderTrig.Cos(th));
-                        while (draped < th - Math.PI) draped += 2.0 * Math.PI;
-                        while (draped > th + Math.PI) draped -= 2.0 * Math.PI;
-                        double delta = (draped - previous) * (a.SailFoldFlip ? -1.0 : 1.0); previous = draped;
-                        string bone = "SailF" + k;
-                        var axis = LocalAxis(bone, st.SailYard); if (axis == null) return;
-                        KeyQ(bone, IdentityQ(), 0); KeyQ(bone, BlenderDeploy.QuaternionAxisAngle(axis, delta), furlFrames);
-                        SetPose(bone, "QUATERNION", null, IdentityQ());
+                        KeyQ("Sail", IdentityQ(), furlFrames);
+                        double squash = BlenderTrig.Pow(1.0 - PyMin(0.98, a.SailFoldSag), 2.0);
+                        double jbase = (a.SailFoldAngle / 3.0) * (Math.PI / 180.0), previous = 0.0;
+                        for (int k = 1; k <= 3; k++)
+                        {
+                            double th = jbase * k, draped = PyAtan2(BlenderTrig.Sin(th) * squash, BlenderTrig.Cos(th));
+                            while (draped < th - Math.PI) draped += 2.0 * Math.PI;
+                            while (draped > th + Math.PI) draped -= 2.0 * Math.PI;
+                            double delta = (draped - previous) * (a.SailFoldFlip ? -1.0 : 1.0); previous = draped;
+                            string bone = "SailF" + k;
+                            var axis = LocalAxis(bone, st.SailYard); if (axis == null) return false;
+                            KeyQ(bone, IdentityQ(), 0); KeyQ(bone, BlenderDeploy.QuaternionAxisAngle(axis, delta), furlFrames);
+                            SetPose(bone, "QUATERNION", null, IdentityQ());
+                        }
+                        Note(s, "the sail curled in Furl");
                     }
-                    Note(s, "the sail curled in Furl");
+                    else { KeyQ("Sail", BlenderDeploy.QuaternionAxisAngle(flipAxis, Math.PI), furlFrames); Note(s, "the sail struck in Furl"); }
+                    SetPose("Sail", "QUATERNION", null, IdentityQ());
                 }
-                else { KeyQ("Sail", BlenderDeploy.QuaternionAxisAngle(flipAxis, Math.PI), furlFrames); Note(s, "the sail struck in Furl"); }
-                SetPose("Sail", "QUATERNION", null, IdentityQ());
+                if (st.FlagClip)
+                {
+                    KeyQ("Flag", IdentityQ(), 0);
+                    if (a.FlagFoldOn)
+                    {
+                        var axis = LocalAxis("Flag", st.FlagAxis); if (axis == null) return false;
+                        KeyQ("Flag", BlenderDeploy.QuaternionAxisAngle(axis, a.FlagFoldDeg * (Math.PI / 180.0)), (int)a.FlagFoldFrames);
+                        SetPose("Flag", "QUATERNION", null, IdentityQ()); Note(s, "the flag folded in Furl");
+                    }
+                    else KeyQ("Flag", IdentityQ(), furlFrames);
+                }
+                furl.Linear(); Activate(spin);
+                if (a.FlagFoldOn && st.FlagClip && !st.SailClip)
+                    s.Logs4.Add("VEHICLE 'Furl' stance: flags FOLD " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames
+                        + " frame(s) — Idle/reference Furl[0..0] (deployed), Movement Spin (folded), Pre-move Furl[0.." + a.FlagFoldFrames
+                        + "] (folds — the unit waits), After-move Furl[" + a.FlagFoldFrames + "..0] (redeploys), Keep bone translations OFF");
+                else
+                {
+                    string description = st.SailClip ? (a.SailFold ? "sails CURLED to the yard (hand-close roll, " + furlFrames + " frame(s), "
+                        + BlenderRigAnim.PyFixed(a.SailFoldAngle, 0) + " deg total, sag " + BlenderRigAnim.PyFixed(a.SailFoldSag, 2) + ")" : "sails FLIPPED below the keel")
+                        + (st.FlagClip ? ", flags keyed flying" : "") : "flags keyed flying (no sails)";
+                    s.Logs4.Add("VEHICLE 'Furl' stance: " + description + " — Idle/reference Furl[0..0] (deployed), "
+                        + (st.SailClip ? "Idle stance (override) Furl[" + furlFrames + ".." + furlFrames + "] (furled at anchor), " : "") + "Movement Spin, "
+                        + (a.SailFold && st.SailClip ? "Pre-move Furl[" + furlFrames + "..0] / After-move Furl[0.." + furlFrames + "] to PLAY the gather (or EMPTY for a one-tick swap)" : "After-move/Pre-move EMPTY")
+                        + ", Keep bone translations OFF");
+                }
+                Note(s, "the Furl stance");
             }
+            return true;
+        }
+
+        // ---- through Spin the sail stays raised, the flag struck or folded
+        bool HoldSailAndFlag()
+        {
+            if (st.SailClip)
+                foreach (string bone in a.SailFold ? new[] { "Sail", "SailF1", "SailF2", "SailF3" } : new[] { "Sail" })
+                    if (st.BoneId.ContainsKey(bone)) { KeyQ(bone, IdentityQ(), 0); KeyQ(bone, IdentityQ(), clip); }
             if (st.FlagClip)
             {
-                KeyQ("Flag", IdentityQ(), 0);
-                if (a.FlagFoldOn)
-                {
-                    var axis = LocalAxis("Flag", st.FlagAxis); if (axis == null) return;
-                    KeyQ("Flag", BlenderDeploy.QuaternionAxisAngle(axis, a.FlagFoldDeg * (Math.PI / 180.0)), (int)a.FlagFoldFrames);
-                    SetPose("Flag", "QUATERNION", null, IdentityQ()); Note(s, "the flag folded in Furl");
-                }
-                else KeyQ("Flag", IdentityQ(), furlFrames);
+                var axis = LocalAxis("Flag", a.FlagFoldOn ? st.FlagAxis : new[] { 1f, 0f, 0f }); if (axis == null) return false;
+                var q = BlenderDeploy.QuaternionAxisAngle(axis, a.FlagFoldOn ? a.FlagFoldDeg * (Math.PI / 180.0) : Math.PI);
+                KeyQ("Flag", q, 0); KeyQ("Flag", q, clip); SetPose("Flag", "QUATERNION", null, IdentityQ());
+                string description = a.FlagFoldOn ? "held FOLDED (" + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge)" : "held below the keel";
+                s.Logs4.Add("VEHICLE FLAG clip: " + (st.BannersShown ? "flags " : "banners ") + description + " through Spin 0.." + clip + " — visible/deployed at idle only" + (st.BannersShown ? " (the banners stay shown)" : ""));
             }
-            furl.Linear(); Activate(spin);
-            if (a.FlagFoldOn && st.FlagClip && !st.SailClip)
-                s.Logs4.Add("VEHICLE 'Furl' stance: flags FOLD " + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge over " + a.FlagFoldFrames
-                    + " frame(s) — Idle/reference Furl[0..0] (deployed), Movement Spin (folded), Pre-move Furl[0.." + a.FlagFoldFrames
-                    + "] (folds — the unit waits), After-move Furl[" + a.FlagFoldFrames + "..0] (redeploys), Keep bone translations OFF");
-            else
-            {
-                string description = st.SailClip ? (a.SailFold ? "sails CURLED to the yard (hand-close roll, " + furlFrames + " frame(s), "
-                    + BlenderRigAnim.PyFixed(a.SailFoldAngle, 0) + " deg total, sag " + BlenderRigAnim.PyFixed(a.SailFoldSag, 2) + ")" : "sails FLIPPED below the keel")
-                    + (st.FlagClip ? ", flags keyed flying" : "") : "flags keyed flying (no sails)";
-                s.Logs4.Add("VEHICLE 'Furl' stance: " + description + " — Idle/reference Furl[0..0] (deployed), "
-                    + (st.SailClip ? "Idle stance (override) Furl[" + furlFrames + ".." + furlFrames + "] (furled at anchor), " : "") + "Movement Spin, "
-                    + (a.SailFold && st.SailClip ? "Pre-move Furl[" + furlFrames + "..0] / After-move Furl[0.." + furlFrames + "] to PLAY the gather (or EMPTY for a one-tick swap)" : "After-move/Pre-move EMPTY")
-                    + ", Keep bone translations OFF");
-            }
-            Note(s, "the Furl stance");
-        }
-        if (st.SailClip)
-            foreach (string bone in a.SailFold ? new[] { "Sail", "SailF1", "SailF2", "SailF3" } : new[] { "Sail" })
-                if (st.BoneId.ContainsKey(bone)) { KeyQ(bone, IdentityQ(), 0); KeyQ(bone, IdentityQ(), clip); }
-        if (st.FlagClip)
-        {
-            var axis = LocalAxis("Flag", a.FlagFoldOn ? st.FlagAxis : new[] { 1f, 0f, 0f }); if (axis == null) return;
-            var q = BlenderDeploy.QuaternionAxisAngle(axis, a.FlagFoldOn ? a.FlagFoldDeg * (Math.PI / 180.0) : Math.PI);
-            KeyQ("Flag", q, 0); KeyQ("Flag", q, clip); SetPose("Flag", "QUATERNION", null, IdentityQ());
-            string description = a.FlagFoldOn ? "held FOLDED (" + BlenderRigAnim.PyFixed(a.FlagFoldDeg, 0) + " deg at the top hinge)" : "held below the keel";
-            s.Logs4.Add("VEHICLE FLAG clip: " + (st.BannersShown ? "flags " : "banners ") + description + " through Spin 0.." + clip + " — visible/deployed at idle only" + (st.BannersShown ? " (the banners stay shown)" : ""));
+            return true;
         }
 
-        // ---- the WHEELS: rolling contact, the spoke-symmetry snap, the rotors keyed every frame
-        var clusters = st.Clusters;
-        bool hadStatic = a.TracksStatic && a.Names.TryGetValue("tracks", out var tl) && tl.Count > 0;
-        double ddRef = (st.Tracks.Count > 0 || hadStatic) && st.TreadDriveDiameter > 1e-6
-            ? st.TreadDriveDiameter : PyMaxOf(clusters.Select(cl => cl.m));
-        var carrier = new HashSet<int>(); var idler = new HashSet<int>();
-        double beltAdv = 0.0;
-        var rigidAdvances = new List<(TrackInfo track, double advance)>();
-        // what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: LinkAdvance - the job's own
-        // figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
-        foreach (var tr in st.Tracks)
-            if (tr.Job != null)
-            {
-                double keyed = tr.Job.AdvCells * tr.Job.CellL;
-                if (a.TreadLinks)
+        // ---- the WHEELS, from here to KeyWheels. What they turn by: the clusters, the drive wheel's diameter, each belt's advance per
+        // spin cycle; and the empty sets of wrap carriers and idlers the next stage fills
+        bool MeasureWheelDrive()
+        {
+            clusters = st.Clusters;
+            hadStatic = a.TracksStatic && a.Names.TryGetValue("tracks", out var tl) && tl.Count > 0;
+            ddRef = (st.Tracks.Count > 0 || hadStatic) && st.TreadDriveDiameter > 1e-6
+                ? st.TreadDriveDiameter : PyMaxOf(clusters.Select(cl => cl.m));
+            carrier = new HashSet<int>(); idler = new HashSet<int>();
+            beltAdv = 0.0;
+            rigidAdvances = new List<(TrackInfo track, double advance)>();
+            // what the ground wheels roll against: each belt's advance per spin cycle AS KEYED (rigid links: LinkAdvance - the job's own
+            // figure only while the clip is that track's one circuit, which keeps every file from before 2026-12-08 as it was)
+            foreach (var tr in st.Tracks)
+                if (tr.Job != null)
                 {
-                    double advance = LinkAdvance(tr.Job, spinRepeats, out int circuits);
-                    if (circuits != 1 || tr.Job.CircuitCycles != Math.Max(1, spinRepeats)) keyed = advance;
-                    rigidAdvances.Add((tr, keyed));
+                    double keyed = tr.Job.AdvCells * tr.Job.CellL;
+                    if (a.TreadLinks)
+                    {
+                        double advance = LinkAdvance(tr.Job, spinRepeats, out int circuits);
+                        if (circuits != 1 || tr.Job.CircuitCycles != Math.Max(1, spinRepeats)) keyed = advance;
+                        rigidAdvances.Add((tr, keyed));
+                    }
+                    beltAdv = PyMax(beltAdv, keyed);
                 }
-                beltAdv = PyMax(beltAdv, keyed);
-            }
+            return true;
+        }
+
         double WheelBeltAdvance(int ci)
         {
             double advance = beltAdv, nearest = double.PositiveInfinity;
@@ -429,348 +544,388 @@ public static partial class BlenderVehicleRig
             }
             return advance;
         }
+
         // the live treads' wrap carriers: each tread's frontmost and rearmost cluster, the rear one the idler
-        foreach (var tr in st.Tracks)
+        bool FindWrapCarriers()
         {
-            if (tr.Front >= 0) carrier.Add(tr.Front);
-            if (tr.Rear >= 0) { carrier.Add(tr.Rear); idler.Add(tr.Rear); }
-        }
-        if (hadStatic && carrier.Count == 0 && clusters.Count > 0)
-        {
-            foreach (bool sidePos in new[] { true, false })
+            foreach (var tr in st.Tracks)
             {
-                var scls = Enumerable.Range(0, clusters.Count).Where(i => (clusters[i].c[1] >= 0) == sidePos && !st.OffTrack.Contains(i)).ToList();   // Secondary wheels carry no tread
-                if (scls.Count == 0) continue;
-                int fcl = scls[0], rcl = scls[0];
-                foreach (int i in scls) { if (clusters[i].c[0] > clusters[fcl].c[0]) fcl = i; if (clusters[i].c[0] < clusters[rcl].c[0]) rcl = i; }
-                carrier.Add(fcl); carrier.Add(rcl); idler.Add(rcl);
+                if (tr.Front >= 0) carrier.Add(tr.Front);
+                if (tr.Rear >= 0) { carrier.Add(tr.Rear); idler.Add(tr.Rear); }
             }
-            s.Logs4.Add("VEHICLE wrap carriers classified geometrically (static tracks): " + carrier.Count + " carrier(s), " + idler.Count + " idler(s)");
-            Note(s, "static tracks: the wrap carriers classified");
+            if (hadStatic && carrier.Count == 0 && clusters.Count > 0)
+            {
+                foreach (bool sidePos in new[] { true, false })
+                {
+                    var scls = Enumerable.Range(0, clusters.Count).Where(i => (clusters[i].c[1] >= 0) == sidePos && !st.OffTrack.Contains(i)).ToList();   // Secondary wheels carry no tread
+                    if (scls.Count == 0) continue;
+                    int fcl = scls[0], rcl = scls[0];
+                    foreach (int i in scls) { if (clusters[i].c[0] > clusters[fcl].c[0]) fcl = i; if (clusters[i].c[0] < clusters[rcl].c[0]) rcl = i; }
+                    carrier.Add(fcl); carrier.Add(rcl); idler.Add(rcl);
+                }
+                s.Logs4.Add("VEHICLE wrap carriers classified geometrically (static tracks): " + carrier.Count + " carrier(s), " + idler.Count + " idler(s)");
+                Note(s, "static tracks: the wrap carriers classified");
+            }
+            return true;
         }
+
         // the ground band: every scene mesh's bound_box corners in the world - Object.bound_box is the last evaluation's: after the rock's
         // frame_set the meshes skinned to the rig are deformed by its evaluated pose, before the final rock assignment
-        var poseMats = evaluatedGroundPose;
-        double gzMin = 0.0, gzH = 1.0; bool anyG = false; double gzMax = 0.0;
-        foreach (var o in s.Objects)
+        bool MeasureGroundBand()
         {
-            if (o.Type != "MESH" || o.Mesh == null || o.Mesh.Vertices == 0) continue;
-            var corners = poseMats != null && o.Mesh.ArmatureModifier == arm.Name ? DeformedCorners(o, arm, ad, poseMats, st) : WorldCorners(o);
-            if (poseMats != null && o.Mesh.ArmatureModifier == arm.Name) Note(s, "the ground band on the rock-deformed meshes");
-            foreach (var p in corners)
+            var poseMats = evaluatedGroundPose;
+            gzMin = 0.0; gzH = 1.0; bool anyG = false; double gzMax = 0.0;
+            foreach (var o in s.Objects)
             {
-                if (!anyG || p[2] < gzMin) gzMin = p[2];
-                if (!anyG || p[2] > gzMax) gzMax = p[2];
-                anyG = true;
-            }
-        }
-        if (anyG) gzH = gzMax - gzMin;
-        bool Grounded(int ci) => (clusters[ci].c[2] - 0.5 * clusters[ci].sz[2]) <= gzMin + 0.15 * PyMax(gzH, 1e-6);
-        var finalDeg = new Dictionary<string, double>(StringComparer.Ordinal); var finalOrder = new List<string>();
-        var airborne = new List<string>();
-        double degrees = a.Degrees;
-        for (int bi = 0; bi < st.ClusterBones.Count; bi++)
-        {
-            string bname = st.ClusterBones[bi];
-            double degI = degrees;
-            if (idler.Contains(bi))
-            {
-                degI = degrees * a.IdlerSpeedMul;
-                int nsym = WheelSymmetry(s, st, bname);
-                if (nsym > 0)
+                if (o.Type != "MESH" || o.Mesh == null || o.Mesh.Vertices == 0) continue;
+                var corners = poseMats != null && o.Mesh.ArmatureModifier == arm.Name ? DeformedCorners(o, arm, ad, poseMats, st) : WorldCorners(o);
+                if (poseMats != null && o.Mesh.ArmatureModifier == arm.Name) Note(s, "the ground band on the rock-deformed meshes");
+                foreach (var p in corners)
                 {
-                    double stepd = 360.0 / nsym, snap = PyRound(degI / stepd) * stepd;
-                    if (Math.Abs(snap) < 1e-6) snap = stepd * (degI >= 0 ? 1.0 : -1.0);
-                    s.Logs4.Add("VEHICLE idler " + bname + ": symmetry " + nsym + "-fold (" + BlenderRigAnim.PyFixed(stepd, 1) + " deg steps), auto pop-free " + BlenderRigAnim.PyFixed(snap, 1)
-                                + " deg (target " + BlenderRigAnim.PyFixed(degI, 1) + ")");
-                    degI = snap; Note(s, "an idler snapped to its spoke symmetry");
+                    if (!anyG || p[2] < gzMin) gzMin = p[2];
+                    if (!anyG || p[2] > gzMax) gzMax = p[2];
+                    anyG = true;
                 }
             }
-            else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor && !Grounded(bi))
-                airborne.Add(bname);
-            else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor)
+            if (anyG) gzH = gzMax - gzMin;
+            return true;
+        }
+
+        bool Grounded(int ci) => (clusters[ci].c[2] - 0.5 * clusters[ci].sz[2]) <= gzMin + 0.15 * PyMax(gzH, 1e-6);
+
+        // ---- how far each wheel turns over one spin cycle: a wheel on the ground by rolling contact (snapped to its spokes at a road
+        // speed of 1), an idler by the dial x the idler speed, snapped; a rotor, an airborne wheel and a tread's front carrier keep the dial
+        bool DecideWheelTurns()
+        {
+            finalDeg = new Dictionary<string, double>(StringComparer.Ordinal); finalOrder = new List<string>();
+            airborne = new List<string>();
+            degrees = a.Degrees;
+            for (int bi = 0; bi < st.ClusterBones.Count; bi++)
             {
-                // against a belt of link bones the wheels roll at the belt's advance per loop; without one, the drive wheel's rim ratio
-                double advance = WheelBeltAdvance(bi);
-                if (advance > 1e-6) degI = (advance / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
-                else degI = degrees * (ddRef / clusters[bi].m);
-                degI *= a.RoadSpeedMul;
-                if (Math.Abs(a.RoadSpeedMul - 1.0) < 1e-6)
+                string bname = st.ClusterBones[bi];
+                double degI = degrees;
+                if (idler.Contains(bi))
                 {
+                    degI = degrees * a.IdlerSpeedMul;
                     int nsym = WheelSymmetry(s, st, bname);
                     if (nsym > 0)
                     {
                         double stepd = 360.0 / nsym, snap = PyRound(degI / stepd) * stepd;
                         if (Math.Abs(snap) < 1e-6) snap = stepd * (degI >= 0 ? 1.0 : -1.0);
-                        degI = snap; Note(s, "a ground wheel snapped to its spoke symmetry");
+                        s.Logs4.Add("VEHICLE idler " + bname + ": symmetry " + nsym + "-fold (" + BlenderRigAnim.PyFixed(stepd, 1) + " deg steps), auto pop-free " + BlenderRigAnim.PyFixed(snap, 1)
+                                    + " deg (target " + BlenderRigAnim.PyFixed(degI, 1) + ")");
+                        degI = snap; Note(s, "an idler snapped to its spoke symmetry");
                     }
-                    else Note(s, "a ground wheel without a spoke symmetry");
                 }
-                else Note(s, "a ground wheel at a road speed off 1 (no snap)");
-            }
-            if (!finalDeg.ContainsKey(bname)) finalOrder.Add(bname);
-            finalDeg[bname] = degI;
-        }
-        foreach (string bname in st.ClusterBones)
-        {
-            int ci = int.Parse(bname.Split('_')[1], CultureInfo.InvariantCulture);
-            double dg = finalDeg.TryGetValue(bname, out var fdv) ? fdv : degrees;
-            if (ci < clusters.Count && clusters[ci].rotor)
-            {
-                double tot = (dg * spinRepeats) * (Math.PI / 180.0);
-                var lax = clusters[ci].tail ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
-                SetPose(bname, "QUATERNION", null, null);
-                for (int f = 0; f <= clip; f++)
+                else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor && !Grounded(bi))
+                    airborne.Add(bname);
+                else if (ddRef > 1e-6 && bi < clusters.Count && clusters[bi].m > 1e-6 && !carrier.Contains(bi) && !clusters[bi].rotor)
                 {
-                    FrameSet(f);
-                    if (bname == st.ClusterBones.Last() && f == clip) { EvaluatePose(f); st.EvaluatedPose = VehiclePoseMats(ad); }
-                    var q = BlenderDeploy.QuaternionAxisAngle(lax, tot * (f / (double)clip));
-                    SetPose(bname, "QUATERNION", null, q);
-                    Insert(bname, "rotation_quaternion", q, f);
+                    // against a belt of link bones the wheels roll at the belt's advance per loop; without one, the drive wheel's rim ratio
+                    double advance = WheelBeltAdvance(bi);
+                    if (advance > 1e-6) degI = (advance / (clusters[bi].m * 0.5)) * (180.0 / Math.PI) * (degrees >= 0 ? 1.0 : -1.0);
+                    else degI = degrees * (ddRef / clusters[bi].m);
+                    degI *= a.RoadSpeedMul;
+                    if (Math.Abs(a.RoadSpeedMul - 1.0) < 1e-6)
+                    {
+                        int nsym = WheelSymmetry(s, st, bname);
+                        if (nsym > 0)
+                        {
+                            double stepd = 360.0 / nsym, snap = PyRound(degI / stepd) * stepd;
+                            if (Math.Abs(snap) < 1e-6) snap = stepd * (degI >= 0 ? 1.0 : -1.0);
+                            degI = snap; Note(s, "a ground wheel snapped to its spoke symmetry");
+                        }
+                        else Note(s, "a ground wheel without a spoke symmetry");
+                    }
+                    else Note(s, "a ground wheel at a road speed off 1 (no snap)");
                 }
-                Note(s, "a rotor keyed every frame");
-                continue;
+                if (!finalDeg.ContainsKey(bname)) finalOrder.Add(bname);
+                finalDeg[bname] = degI;
             }
-            SetPose(bname, "XYZ", new float[3], null);
-            FrameSet(0);
-            SetPose(bname, "XYZ", new float[3], null);
-            Insert(bname, "rotation_euler", new float[3], 0);
-            FrameSet(clip);
-            if (bname == st.ClusterBones.Last()) { EvaluatePose(clip); st.EvaluatedPose = VehiclePoseMats(ad); }
-            var e = new[] { 0f, (float)((dg * spinRepeats) * (Math.PI / 180.0)), 0f };
-            SetPose(bname, "XYZ", e, null);
-            Insert(bname, "rotation_euler", e, clip);
-        }
-        if (st.ClusterBones.Count > 0) Note(s, "the wheels keyed");
-        var chg = finalOrder.Where(b => Math.Abs(finalDeg[b] - degrees) > 0.5).OrderBy(b => b, StringComparer.Ordinal).ToList();
-        if (finalOrder.Count > 0 && chg.Count > 0)
-            s.Logs4.Add("VEHICLE rolling-contact speeds (largest wheel keeps " + BlenderRigAnim.PyFixed(degrees, 0) + " deg): " + string.Join(", ", chg.Select(b => b + "=" + BlenderRigAnim.PyFixed(finalDeg[b], 1))));
-        if (airborne.Count > 0)
-        {
-            s.Logs4.Add("VEHICLE rolling-contact: " + airborne.Count + " wheel(s) above the ground band keep the dialed " + BlenderRigAnim.PyFixed(degrees, 0) + " deg (propellers/fans do not roll): "
-                        + string.Join(", ", airborne.OrderBy(b => b, StringComparer.Ordinal)));
-            Note(s, "an airborne wheel");
+            return true;
         }
 
-        // ---- the TREAD conveyor (d6, vehicle_rig.py 3573-3701): the wrap bones turn by the advance over the band's radius, the
-        // carriers slide by the advance along their region's flow, in the bone's own frame; two keys each, 0 and the clip's end
-        if (st.Tracks.Count > 0 && clusters.Count > 0)
+        // ---- the wheels and rotors keyed by those turns
+        bool KeyWheels()
         {
-            double driveD = st.TreadDriveDiameter, convDeg = degrees / 3.0;
-            double advance = Math.PI * driveD * (Math.Abs(convDeg) / 360.0);
-            float flow = degrees >= 0 ? 1f : -1f; double sign = degrees >= 0 ? 1.0 : -1.0;
-            // the evaluated pose the later stages read is the one of the LAST frame_set here, before what is assigned after it
-            int treadSets = st.Tracks.Sum(t => t.Job != null ? clip + 1 + 2 * t.Job.Runs.Count : 18), treadSet = 0;
-            void TreadFrameSet(int f)
+            foreach (string bname in st.ClusterBones)
             {
-                FrameSet(f);
-                if (++treadSet == treadSets) { EvaluatePose(f); st.EvaluatedPose = VehiclePoseMats(ad); }
-            }
-            void ToXyz(string bone)   // rotation_mode = 'XYZ': a bone still in QUATERNION reads its identity as the Euler (0, -0, 0)
-            {
-                bool wasQuat = !ad.RotMode.TryGetValue(st.BoneId[bone], out var oldMode) || oldMode == "QUATERNION";
-                SetPose(bone, "XYZ", null, null);
-                if (wasQuat) ad.PoseEuler[st.BoneId[bone]] = new[] { 0f, -0f, 0f };
-            }
-            for (int ti = 0; ti < st.Tracks.Count; ti++)
-            {
-                var t = st.Tracks[ti];
-                if (t.Job != null)
+                int ci = int.Parse(bname.Split('_')[1], CultureInfo.InvariantCulture);
+                double dg = finalDeg.TryGetValue(bname, out var fdv) ? fdv : degrees;
+                if (ci < clusters.Count && clusters[ci].rotor)
                 {
-                    // LINK BONES: every frame each wrap cell's bone is carried along the measured path - its pose matrix set whole
-                    // (rna_PoseChannel_matrix_set: into the bone's own space under its parent's pose at that frame, then location,
-                    // Euler and scale read back from it), location and rotation keyed; a straight run's shuttle bone slides
-                    var job = t.Job; string L2(int ci) => job.Prefix + "L" + ci.ToString("00", CultureInfo.InvariantCulture);
-                    double advLink = -job.AdvCells * job.CellL * (degrees >= 0 ? 1.0 : -1.0);
-                    int circuits = 1;
-                    if (a.TreadLinks) advLink = -LinkAdvance(job, spinRepeats, out circuits) * (degrees >= 0 ? 1.0 : -1.0);
-                    var qprev = new Dictionary<int, float[]>();
-                    var names2 = job.Cells.Select(L2).Concat(job.Runs.Select((r, ri) => job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture))).ToList();
-                    if (names2.Any(n => !st.BoneId.ContainsKey(n))) { s.Fallback = "stage 4: the tread's link bone under another name is not modelled yet"; return; }
-                    var p0s = new Dictionary<int, float[]>(); var t0s = new Dictionary<int, float[]>();
-                    foreach (int ci in job.Cells)
-                    {
-                        ToXyz(L2(ci));
-                        PathEval(job, job.SRest[ci], out var p0, out var t0); p0s[ci] = p0; t0s[ci] = t0;
-                    }
-                    // what a link's pose is set against: its parent chain's pose at the frame (the body bone under the wave rock)
-                    var parentChain = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (int ci in job.Cells) for (int pb = ad.Rest.Parent[st.BoneId[L2(ci)]]; pb >= 0; pb = ad.Rest.Parent[pb]) parentChain.Add(s.Names.BoneOfJoint[pb]);
+                    double tot = (dg * spinRepeats) * (Math.PI / 180.0);
+                    var lax = clusters[ci].tail ? new[] { 1f, 0f, 0f } : new[] { 0f, 1f, 0f };
+                    SetPose(bname, "QUATERNION", null, null);
                     for (int f = 0; f <= clip; f++)
                     {
-                        checkpoint?.Invoke();
-                        TreadFrameSet(f);
-                        EvaluatePose(f, parentChain); var poseNow = VehiclePoseMats(ad);
-                        foreach (int ci in job.Cells)
-                        {
-                            string bn = L2(ci); int id = st.BoneId[bn];
-                            int parent = ad.Rest.Parent[id];
-                            var rotscale = parent >= 0 ? VehicleProbe.MulM4(poseNow[parent], ad.Rest.OffsBone[id]) : ad.Rest.ArmMat[id];
-                            if (a.TreadLinks)
-                            {
-                                // a RIGID link: the chord between the cell's two ends, at rest and now - turned by the chords' angle about Y,
-                                // carried from the rest chord's middle to this one's; the pose read back as a quaternion kept on one side
-                                double h = 0.5 * job.CellL, s0 = job.SRest[ci], s1 = s0 + advLink * spinRepeats * f / clip;
-                                PathEval(job, s0 - h, out var a0, out _); PathEval(job, s0 + h, out var b0, out _);
-                                PathEval(job, s1 - h, out var a1, out _); PathEval(job, s1 + h, out var b1, out _);
-                                var c0 = Sub(b0, a0); var c1 = Sub(b1, a1);
-                                double th = BlenderTrig.Atan2(-(double)c1[2], c1[0]) - BlenderTrig.Atan2(-(double)c0[2], c0[0]);
-                                var mid1 = Scale(Add(a1, b1), 0.5f); var mid0 = Scale(Add(a0, b0), 0.5f);
-                                var rm = VehicleProbe.MatMulMathutils(LinkTranslation(mid1[0], mid1[1], mid1[2]), VehicleProbe.MatRotation(th, 'Y'));
-                                rm = VehicleProbe.MatMulMathutils(VehicleProbe.MatMulMathutils(rm, LinkTranslation(-mid0[0], -mid0[1], -mid0[2])), ad.Rest.MatrixLocal[id]);
-                                var rbasis = BlenderDeploy.PoseFromChannel(BlenderEigen.InvertM4(rotscale), VehicleProbe.ToColumnMajor(rm));
-                                VehicleProbe.Mat4ToLocRotSize(rbasis, out var rloc, out var rrot, out var rsize);
-                                var qn = VehicleProbe.Mat3NormalizedToQuat(rrot);
-                                if (qprev.TryGetValue(ci, out var qp) && VehicleProbe.DotQt(qp, qn) < 0.0f) qn = new[] { (float)(qn[0] * -1.0f), (float)(qn[1] * -1.0f), (float)(qn[2] * -1.0f), (float)(qn[3] * -1.0f) };
-                                qprev[ci] = qn;
-                                SetLoc(bn, rloc); SetPose(bn, "QUATERNION", null, qn); ad.PoseProps[id][2] = rsize;
-                                Insert(bn, "location", rloc, f); Insert(bn, "rotation_quaternion", qn, f);
-                                continue;
-                            }
-                            PathEval(job, job.SRest[ci] + advLink * spinRepeats * f / clip, out var p1, out var t1);
-                            var poseM = VehicleProbe.ToColumnMajor(LinkPoseMatrix(p0s[ci], t0s[ci], p1, t1, ad.Rest.MatrixLocal[id]));
-                            var basis = BlenderDeploy.PoseFromChannel(BlenderEigen.InvertM4(rotscale), poseM);
-                            VehicleProbe.Mat4ToLocRotSize(basis, out var loc, out var rot, out var size);
-                            var eul = BlenderDeploy.Mat3ToEulXYZ(rot);
-                            SetLoc(bn, loc); SetPose(bn, "XYZ", eul, null); ad.PoseProps[id][2] = size;
-                            Insert(bn, "location", loc, f); Insert(bn, "rotation_euler", eul, f);
-                        }
+                        FrameSet(f);
+                        if (bname == st.ClusterBones.Last() && f == clip) { EvaluatePose(f); st.EvaluatedPose = VehiclePoseMats(ad); }
+                        var q = BlenderDeploy.QuaternionAxisAngle(lax, tot * (f / (double)clip));
+                        SetPose(bname, "QUATERNION", null, q);
+                        Insert(bname, "rotation_quaternion", q, f);
                     }
-                    for (int ri = 0; ri < job.Runs.Count; ri++)
-                    {
-                        string bn = job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture); var run = job.Runs[ri];
-                        PathEval(job, job.SRest[run[run.Count / 2]], out _, out var tm);
-                        var worldVec = Scale(tm, (float)advLink);
-                        var bm = MulMat4Row(VehicleProbe.ToRowMajor(arm.World), ad.Rest.MatrixLocal[st.BoneId[bn]]);
-                        var inv3 = VehicleProbe.Inverted3(new[] { bm[0], bm[1], bm[2], bm[4], bm[5], bm[6], bm[8], bm[9], bm[10] });
-                        if (inv3 == null) { s.Fallback = "stage 4: the tread's shuttle bone with no inverse is not modelled yet"; return; }
-                        var local = new float[3];
-                        for (int r = 0; r < 3; r++) { double dsum = 0.0; for (int k = 0; k < 3; k++) dsum += (double)(float)(inv3[3 * r + k] * worldVec[k]); local[r] = (float)dsum; }
-                        ToXyz(bn);
-                        TreadFrameSet(0);
-                        SetLoc(bn, new float[3]);
-                        Insert(bn, "location", new float[3], 0);
-                        TreadFrameSet(clip);
-                        var endLoc = Scale(local, (float)spinRepeats);
-                        SetLoc(bn, endLoc);
-                        Insert(bn, "location", endLoc, clip);
-                    }
-                    if (a.TreadLinks)
-                    {
-                        s.Logs4.Add("VEHICLE tread '" + t.Part + "' RIGID LINKS circuit: " + job.Cells.Count + " link bones, the whole loop " + BlenderRigAnim.PyFixed(job.L, 2) + (circuits > 1 ? " " + circuits + " times" : "") + " in " + clip + " frames (" + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + " per spin cycle)");
-                        Note(s, "rigid links: every link keyed round the whole loop");
-                        continue;
-                    }
-                    s.Logs4.Add("VEHICLE tread '" + t.Part + "' HYBRID conveyor: " + job.Cells.Count + " link bones on wraps + " + job.Runs.Count + " shuttle(s), advance " + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + "/loop");
-                    Note(s, "the tread's link bones carried along the path, every frame keyed");
+                    Note(s, "a rotor keyed every frame");
                     continue;
                 }
-                double pMeas = t.Pitch, adv = 0.04 <= pMeas && pMeas <= 0.3 ? pMeas : advance;
-                s.Logs4.Add("VEHICLE tread '" + t.Part + "' advance: " + BlenderRigAnim.PyFixed(adv, 3) + "/loop ("
-                            + (adv == pMeas ? "= measured link pitch" : "quantum fallback, pitch " + BlenderRigAnim.PyFixed(pMeas, 3) + " rejected") + ")");
-                var wrapCl = new[] { t.Front, t.Rear, t.RoadF, t.RoadR };
-                for (int k = 0; k < 4; k++)
-                {
-                    string wbn = t.Bones[5 + k];
-                    double R = t.BandRot.TryGetValue(wbn, out var br) ? br : 0.0;
-                    if (R <= 1e-6) { double dOwn = wrapCl[k] >= 0 && clusters[wrapCl[k]].m > 1e-6 ? clusters[wrapCl[k]].m : driveD; R = dOwn * 0.5; }
-                    double theta = (adv / R) * (180.0 / Math.PI) * sign;
-                    SetPose(wbn, "XYZ", null, null);
-                    FrameSet(0);
-                    SetPose(wbn, "XYZ", new float[3], null);
-                    Insert(wbn, "rotation_euler", new float[3], 0);
-                    FrameSet(clip);
-                    var we = new[] { 0f, (float)((theta * spinRepeats) * (Math.PI / 180.0)), 0f };
-                    SetPose(wbn, "XYZ", we, null);
-                    Insert(wbn, "rotation_euler", we, clip);
-                }
-                var moves = new (string bone, float[] dir)[]
-                {
-                    (t.Bones[0], Scale(new[] { -1f, 0f, 0f }, flow)), (t.Bones[1], Scale(new[] { 1f, 0f, 0f }, flow)),
-                    (t.Bones[2], Scale(t.FDir, flow)), (t.Bones[3], Scale(t.RDir, flow)), (t.Bones[4], Scale(t.RtDir, flow)),
-                };
-                for (int k = 0; k < moves.Length; k++)
-                {
-                    var (bname, dir) = moves[k];
-                    var unit = LocalAxis(bname, dir); if (unit == null) { s.Fallback = "stage 4: a tread carrier bone with no inverse is not modelled yet"; return; }
-                    var local = Scale(unit, (float)adv);
-                    // rotation_mode = 'XYZ' on a bone still in QUATERNION converts its rotation (BKE_rotMode_change_values): the identity
-                    // quaternion's XYZ Euler is (0, -0, 0) - atan2f(-m[0][2], cy) of a zero
-                    bool wasQuat = !ad.RotMode.TryGetValue(st.BoneId[bname], out var oldMode) || oldMode == "QUATERNION";
-                    SetPose(bname, "XYZ", null, null);
-                    if (wasQuat) ad.PoseEuler[st.BoneId[bname]] = new[] { 0f, -0f, 0f };
-                    FrameSet(0);
-                    SetLoc(bname, new float[3]);
-                    Insert(bname, "location", new float[3], 0);
-                    FrameSet(clip);
-                    if (ti == st.Tracks.Count - 1 && k == moves.Length - 1) { EvaluatePose(clip); st.EvaluatedPose = VehiclePoseMats(ad); }
-                    var end = Scale(local, (float)spinRepeats);
-                    SetLoc(bname, end);
-                    Insert(bname, "location", end, clip);
-                }
+                SetPose(bname, "XYZ", new float[3], null);
+                FrameSet(0);
+                SetPose(bname, "XYZ", new float[3], null);
+                Insert(bname, "rotation_euler", new float[3], 0);
+                FrameSet(clip);
+                if (bname == st.ClusterBones.Last()) { EvaluatePose(clip); st.EvaluatedPose = VehiclePoseMats(ad); }
+                var e = new[] { 0f, (float)((dg * spinRepeats) * (Math.PI / 180.0)), 0f };
+                SetPose(bname, "XYZ", e, null);
+                Insert(bname, "rotation_euler", e, clip);
             }
-            s.Logs4.Add("VEHICLE tread conveyor v5: " + st.Tracks.Count + " tread(s), tread quantum " + BlenderRigAnim.PyFixed(convDeg, 1) + " deg (wheels " + BlenderRigAnim.PyFixed(degrees, 1)
-                        + "), advance " + BlenderRigAnim.PyFixed(advance, 3) + "/loop (drive d=" + BlenderRigAnim.PyFixed(driveD, 2) + "): wraps ride DEDICATED wrap bones, ramps slide their slope, straights shuttle");
-            Note(s, "the tread conveyor keyed on its carrier and wrap bones");
+            if (st.ClusterBones.Count > 0) Note(s, "the wheels keyed");
+            var chg = finalOrder.Where(b => Math.Abs(finalDeg[b] - degrees) > 0.5).OrderBy(b => b, StringComparer.Ordinal).ToList();
+            if (finalOrder.Count > 0 && chg.Count > 0)
+                s.Logs4.Add("VEHICLE rolling-contact speeds (largest wheel keeps " + BlenderRigAnim.PyFixed(degrees, 0) + " deg): " + string.Join(", ", chg.Select(b => b + "=" + BlenderRigAnim.PyFixed(finalDeg[b], 1))));
+            if (airborne.Count > 0)
+            {
+                s.Logs4.Add("VEHICLE rolling-contact: " + airborne.Count + " wheel(s) above the ground band keep the dialed " + BlenderRigAnim.PyFixed(degrees, 0) + " deg (propellers/fans do not roll): "
+                            + string.Join(", ", airborne.OrderBy(b => b, StringComparer.Ordinal)));
+                Note(s, "an airborne wheel");
+            }
+            return true;
         }
 
-        if (anyFrameSet && !EvaluateObjects(s, s.FrameCurrent)) return;
-        if (anyFrameSet) { EvaluatePose(s.FrameCurrent); ad.PoseMats = VehiclePoseMats(ad); }
-        spin.Linear();
+        // ---- the TREADS (d6): a link bone per wrap cell carried along the measured path, every frame keyed; or the conveyor: the wrap
+        // bones turn by the advance over the band's radius and the carriers slide by the advance along their region's flow, in the
+        // bone's own frame, two keys each, 0 and the clip's end
+        bool KeyTreads()
+        {
+            if (st.Tracks.Count > 0 && clusters.Count > 0)
+            {
+                double driveD = st.TreadDriveDiameter, convDeg = degrees / 3.0;
+                double advance = Math.PI * driveD * (Math.Abs(convDeg) / 360.0);
+                float flow = degrees >= 0 ? 1f : -1f; double sign = degrees >= 0 ? 1.0 : -1.0;
+                // the evaluated pose stage 5 of the rig reads is the one of the LAST frame_set, before what is assigned after it (a barrel recoil sets it again)
+                int treadSets = st.Tracks.Sum(t => t.Job != null ? clip + 1 + 2 * t.Job.Runs.Count : 18), treadSet = 0;
+                void TreadFrameSet(int f)
+                {
+                    FrameSet(f);
+                    if (++treadSet == treadSets) { EvaluatePose(f); st.EvaluatedPose = VehiclePoseMats(ad); }
+                }
+                void ToXyz(string bone)   // rotation_mode = 'XYZ': a bone still in QUATERNION reads its identity as the Euler (0, -0, 0)
+                {
+                    bool wasQuat = !ad.RotMode.TryGetValue(st.BoneId[bone], out var oldMode) || oldMode == "QUATERNION";
+                    SetPose(bone, "XYZ", null, null);
+                    if (wasQuat) ad.PoseEuler[st.BoneId[bone]] = new[] { 0f, -0f, 0f };
+                }
+                for (int ti = 0; ti < st.Tracks.Count; ti++)
+                {
+                    var t = st.Tracks[ti];
+                    if (t.Job != null)
+                    {
+                        // LINK BONES: every frame each wrap cell's bone is carried along the measured path - its pose matrix set whole
+                        // (rna_PoseChannel_matrix_set: into the bone's own space under its parent's pose at that frame, then location,
+                        // Euler and scale read back from it), location and rotation keyed; a straight run's shuttle bone slides
+                        var job = t.Job; string L2(int ci) => job.Prefix + "L" + ci.ToString("00", CultureInfo.InvariantCulture);
+                        double advLink = -job.AdvCells * job.CellL * (degrees >= 0 ? 1.0 : -1.0);
+                        int circuits = 1;
+                        if (a.TreadLinks) advLink = -LinkAdvance(job, spinRepeats, out circuits) * (degrees >= 0 ? 1.0 : -1.0);
+                        var qprev = new Dictionary<int, float[]>();
+                        var names2 = job.Cells.Select(L2).Concat(job.Runs.Select((r, ri) => job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture))).ToList();
+                        if (names2.Any(n => !st.BoneId.ContainsKey(n))) { s.Fallback = "stage 4: the tread's link bone under another name is not modelled yet"; return false; }
+                        var p0s = new Dictionary<int, float[]>(); var t0s = new Dictionary<int, float[]>();
+                        foreach (int ci in job.Cells)
+                        {
+                            ToXyz(L2(ci));
+                            PathEval(job, job.SRest[ci], out var p0, out var t0); p0s[ci] = p0; t0s[ci] = t0;
+                        }
+                        // what a link's pose is set against: its parent chain's pose at the frame (the body bone under the wave rock)
+                        var parentChain = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (int ci in job.Cells) for (int pb = ad.Rest.Parent[st.BoneId[L2(ci)]]; pb >= 0; pb = ad.Rest.Parent[pb]) parentChain.Add(s.Names.BoneOfJoint[pb]);
+                        for (int f = 0; f <= clip; f++)
+                        {
+                            checkpoint?.Invoke();
+                            TreadFrameSet(f);
+                            EvaluatePose(f, parentChain); var poseNow = VehiclePoseMats(ad);
+                            foreach (int ci in job.Cells)
+                            {
+                                string bn = L2(ci); int id = st.BoneId[bn];
+                                int parent = ad.Rest.Parent[id];
+                                var rotscale = parent >= 0 ? VehicleProbe.MulM4(poseNow[parent], ad.Rest.OffsBone[id]) : ad.Rest.ArmMat[id];
+                                if (a.TreadLinks)
+                                {
+                                    // a RIGID link: the chord between the cell's two ends, at rest and now - turned by the chords' angle about Y,
+                                    // carried from the rest chord's middle to this one's; the pose read back as a quaternion kept on one side
+                                    double h = 0.5 * job.CellL, s0 = job.SRest[ci], s1 = s0 + advLink * spinRepeats * f / clip;
+                                    PathEval(job, s0 - h, out var a0, out _); PathEval(job, s0 + h, out var b0, out _);
+                                    PathEval(job, s1 - h, out var a1, out _); PathEval(job, s1 + h, out var b1, out _);
+                                    var c0 = Sub(b0, a0); var c1 = Sub(b1, a1);
+                                    double th = BlenderTrig.Atan2(-(double)c1[2], c1[0]) - BlenderTrig.Atan2(-(double)c0[2], c0[0]);
+                                    var mid1 = Scale(Add(a1, b1), 0.5f); var mid0 = Scale(Add(a0, b0), 0.5f);
+                                    var rm = VehicleProbe.MatMulMathutils(LinkTranslation(mid1[0], mid1[1], mid1[2]), VehicleProbe.MatRotation(th, 'Y'));
+                                    rm = VehicleProbe.MatMulMathutils(VehicleProbe.MatMulMathutils(rm, LinkTranslation(-mid0[0], -mid0[1], -mid0[2])), ad.Rest.MatrixLocal[id]);
+                                    var rbasis = BlenderDeploy.PoseFromChannel(BlenderEigen.InvertM4(rotscale), VehicleProbe.ToColumnMajor(rm));
+                                    VehicleProbe.Mat4ToLocRotSize(rbasis, out var rloc, out var rrot, out var rsize);
+                                    var qn = VehicleProbe.Mat3NormalizedToQuat(rrot);
+                                    if (qprev.TryGetValue(ci, out var qp) && VehicleProbe.DotQt(qp, qn) < 0.0f) qn = new[] { (float)(qn[0] * -1.0f), (float)(qn[1] * -1.0f), (float)(qn[2] * -1.0f), (float)(qn[3] * -1.0f) };
+                                    qprev[ci] = qn;
+                                    SetLoc(bn, rloc); SetPose(bn, "QUATERNION", null, qn); ad.PoseProps[id][2] = rsize;
+                                    Insert(bn, "location", rloc, f); Insert(bn, "rotation_quaternion", qn, f);
+                                    continue;
+                                }
+                                PathEval(job, job.SRest[ci] + advLink * spinRepeats * f / clip, out var p1, out var t1);
+                                var poseM = VehicleProbe.ToColumnMajor(LinkPoseMatrix(p0s[ci], t0s[ci], p1, t1, ad.Rest.MatrixLocal[id]));
+                                var basis = BlenderDeploy.PoseFromChannel(BlenderEigen.InvertM4(rotscale), poseM);
+                                VehicleProbe.Mat4ToLocRotSize(basis, out var loc, out var rot, out var size);
+                                var eul = BlenderDeploy.Mat3ToEulXYZ(rot);
+                                SetLoc(bn, loc); SetPose(bn, "XYZ", eul, null); ad.PoseProps[id][2] = size;
+                                Insert(bn, "location", loc, f); Insert(bn, "rotation_euler", eul, f);
+                            }
+                        }
+                        for (int ri = 0; ri < job.Runs.Count; ri++)
+                        {
+                            string bn = job.Prefix + "S" + ri.ToString("00", CultureInfo.InvariantCulture); var run = job.Runs[ri];
+                            PathEval(job, job.SRest[run[run.Count / 2]], out _, out var tm);
+                            var worldVec = Scale(tm, (float)advLink);
+                            var bm = MulMat4Row(VehicleProbe.ToRowMajor(arm.World), ad.Rest.MatrixLocal[st.BoneId[bn]]);
+                            var inv3 = VehicleProbe.Inverted3(new[] { bm[0], bm[1], bm[2], bm[4], bm[5], bm[6], bm[8], bm[9], bm[10] });
+                            if (inv3 == null) { s.Fallback = "stage 4: the tread's shuttle bone with no inverse is not modelled yet"; return false; }
+                            var local = new float[3];
+                            for (int r = 0; r < 3; r++) { double dsum = 0.0; for (int k = 0; k < 3; k++) dsum += (double)(float)(inv3[3 * r + k] * worldVec[k]); local[r] = (float)dsum; }
+                            ToXyz(bn);
+                            TreadFrameSet(0);
+                            SetLoc(bn, new float[3]);
+                            Insert(bn, "location", new float[3], 0);
+                            TreadFrameSet(clip);
+                            var endLoc = Scale(local, (float)spinRepeats);
+                            SetLoc(bn, endLoc);
+                            Insert(bn, "location", endLoc, clip);
+                        }
+                        if (a.TreadLinks)
+                        {
+                            s.Logs4.Add("VEHICLE tread '" + t.Part + "' RIGID LINKS circuit: " + job.Cells.Count + " link bones, the whole loop " + BlenderRigAnim.PyFixed(job.L, 2) + (circuits > 1 ? " " + circuits + " times" : "") + " in " + clip + " frames (" + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + " per spin cycle)");
+                            Note(s, "rigid links: every link keyed round the whole loop");
+                            continue;
+                        }
+                        s.Logs4.Add("VEHICLE tread '" + t.Part + "' HYBRID conveyor: " + job.Cells.Count + " link bones on wraps + " + job.Runs.Count + " shuttle(s), advance " + BlenderRigAnim.PyFixed(Math.Abs(advLink), 3) + "/loop");
+                        Note(s, "the tread's link bones carried along the path, every frame keyed");
+                        continue;
+                    }
+                    double pMeas = t.Pitch, adv = 0.04 <= pMeas && pMeas <= 0.3 ? pMeas : advance;
+                    s.Logs4.Add("VEHICLE tread '" + t.Part + "' advance: " + BlenderRigAnim.PyFixed(adv, 3) + "/loop ("
+                                + (adv == pMeas ? "= measured link pitch" : "quantum fallback, pitch " + BlenderRigAnim.PyFixed(pMeas, 3) + " rejected") + ")");
+                    var wrapCl = new[] { t.Front, t.Rear, t.RoadF, t.RoadR };
+                    for (int k = 0; k < 4; k++)
+                    {
+                        string wbn = t.Bones[5 + k];
+                        double R = t.BandRot.TryGetValue(wbn, out var br) ? br : 0.0;
+                        if (R <= 1e-6) { double dOwn = wrapCl[k] >= 0 && clusters[wrapCl[k]].m > 1e-6 ? clusters[wrapCl[k]].m : driveD; R = dOwn * 0.5; }
+                        double theta = (adv / R) * (180.0 / Math.PI) * sign;
+                        SetPose(wbn, "XYZ", null, null);
+                        FrameSet(0);
+                        SetPose(wbn, "XYZ", new float[3], null);
+                        Insert(wbn, "rotation_euler", new float[3], 0);
+                        FrameSet(clip);
+                        var we = new[] { 0f, (float)((theta * spinRepeats) * (Math.PI / 180.0)), 0f };
+                        SetPose(wbn, "XYZ", we, null);
+                        Insert(wbn, "rotation_euler", we, clip);
+                    }
+                    var moves = new (string bone, float[] dir)[]
+                    {
+                        (t.Bones[0], Scale(new[] { -1f, 0f, 0f }, flow)), (t.Bones[1], Scale(new[] { 1f, 0f, 0f }, flow)),
+                        (t.Bones[2], Scale(t.FDir, flow)), (t.Bones[3], Scale(t.RDir, flow)), (t.Bones[4], Scale(t.RtDir, flow)),
+                    };
+                    for (int k = 0; k < moves.Length; k++)
+                    {
+                        var (bname, dir) = moves[k];
+                        var unit = LocalAxis(bname, dir); if (unit == null) { s.Fallback = "stage 4: a tread carrier bone with no inverse is not modelled yet"; return false; }
+                        var local = Scale(unit, (float)adv);
+                        // rotation_mode = 'XYZ' on a bone still in QUATERNION converts its rotation (BKE_rotMode_change_values): the identity
+                        // quaternion's XYZ Euler is (0, -0, 0) - atan2f(-m[0][2], cy) of a zero
+                        bool wasQuat = !ad.RotMode.TryGetValue(st.BoneId[bname], out var oldMode) || oldMode == "QUATERNION";
+                        SetPose(bname, "XYZ", null, null);
+                        if (wasQuat) ad.PoseEuler[st.BoneId[bname]] = new[] { 0f, -0f, 0f };
+                        FrameSet(0);
+                        SetLoc(bname, new float[3]);
+                        Insert(bname, "location", new float[3], 0);
+                        FrameSet(clip);
+                        if (ti == st.Tracks.Count - 1 && k == moves.Length - 1) { EvaluatePose(clip); st.EvaluatedPose = VehiclePoseMats(ad); }
+                        var end = Scale(local, (float)spinRepeats);
+                        SetLoc(bname, end);
+                        Insert(bname, "location", end, clip);
+                    }
+                }
+                s.Logs4.Add("VEHICLE tread conveyor v5: " + st.Tracks.Count + " tread(s), tread quantum " + BlenderRigAnim.PyFixed(convDeg, 1) + " deg (wheels " + BlenderRigAnim.PyFixed(degrees, 1)
+                            + "), advance " + BlenderRigAnim.PyFixed(advance, 3) + "/loop (drive d=" + BlenderRigAnim.PyFixed(driveD, 2) + "): wraps ride DEDICATED wrap bones, ramps slide their slope, straights shuttle");
+                Note(s, "the tread conveyor keyed on its carrier and wrap bones");
+            }
+            return true;
+        }
+
+        // ---- the pose the keys leave at the scene's frame; Spin's keys made linear
+        bool SettleSpin()
+        {
+            if (anyFrameSet && !EvaluateObjects(s, s.FrameCurrent)) return false;
+            if (anyFrameSet) { EvaluatePose(s.FrameCurrent); ad.PoseMats = VehiclePoseMats(ad); }
+            spin.Linear();
+            return true;
+        }
 
         // strip the leftovers: every object that is neither a kept mesh nor the armature
-        var keep = new HashSet<BlenderRigAnim.SceneObject>(st.Objs) { arm };
-        foreach (var o in s.Objects.ToList())
-            if (!keep.Contains(o)) { s.Objects.Remove(o); s.Names.ObjectPool.Remove(o.Name); Note(s, "a leftover object removed before export"); }
+        bool RemoveLeftovers()
+        {
+            var keep = new HashSet<BlenderRigAnim.SceneObject>(st.Objs) { arm };
+            foreach (var o in s.Objects.ToList())
+                if (!keep.Contains(o)) { s.Objects.Remove(o); s.Names.ObjectPool.Remove(o.Name); Note(s, "a leftover object removed before export"); }
+            return true;
+        }
 
         // Deploy inserts keys without frame_set: the original trails and gun keep their deployed assignments.
-        var deployed = new List<(string bone, float[] q)>();
-        float[] gunWorldQ = null;   // the gun's deploy lift as a WORLD rotation about the trunnion (the script's deployed_world), for the clearance
-        if (deployOn)
+        bool KeyDeploy()
         {
-            var dep = new VehicleActionKeys(s, pool, "Deploy"); authored.Add(dep); Activate(dep);
-            var opened = new List<string>(); var signs = new List<double>();
-            var up = new[] { 0f, 0f, 1f };
-            foreach (var trail in st.Trails)
+            deployed = new List<(string bone, float[] q)>();
+            gunWorldQ = null;   // the gun's deploy lift as a WORLD rotation about the trunnion (the script's deployed_world), for the clearance
+            if (deployOn)
             {
-                var test = RotateQt(Sub(trail.spade, trail.hinge), BlenderDeploy.QuaternionAxisAngle(up, 5.0 * (Math.PI / 180.0)));
-                double sign = Math.Abs(Add(trail.hinge, test)[0]) > Math.Abs(trail.spade[0]) ? 1.0 : -1.0;
-                var local = LocalAxis(trail.bone, up); if (local == null) return;
-                KeyQ(trail.bone, IdentityQ(), 0);
-                var q = BlenderDeploy.QuaternionAxisAngle(local, a.TrailSpread * (Math.PI / 180.0) * sign);
-                KeyQ(trail.bone, q, (int)a.TrailFrames); deployed.Add((trail.bone, (float[])q.Clone()));
-                opened.Add(PyStrRepr(trail.bone) + ": " + PyStrRepr((sign > 0 ? "out" : "in") + " " + BlenderRigAnim.PyFixed(a.TrailSpread, 0) + " deg")); signs.Add(sign);
+                var dep = new VehicleActionKeys(s, pool, "Deploy"); authored.Add(dep); Activate(dep);
+                var opened = new List<string>(); var signs = new List<double>();
+                var up = new[] { 0f, 0f, 1f };
+                foreach (var trail in st.Trails)
+                {
+                    var test = RotateQt(Sub(trail.spade, trail.hinge), BlenderDeploy.QuaternionAxisAngle(up, 5.0 * (Math.PI / 180.0)));
+                    double sign = Math.Abs(Add(trail.hinge, test)[0]) > Math.Abs(trail.spade[0]) ? 1.0 : -1.0;
+                    var local = LocalAxis(trail.bone, up); if (local == null) return false;
+                    KeyQ(trail.bone, IdentityQ(), 0);
+                    var q = BlenderDeploy.QuaternionAxisAngle(local, a.TrailSpread * (Math.PI / 180.0) * sign);
+                    KeyQ(trail.bone, q, (int)a.TrailFrames); deployed.Add((trail.bone, (float[])q.Clone()));
+                    opened.Add(PyStrRepr(trail.bone) + ": " + PyStrRepr((sign > 0 ? "out" : "in") + " " + BlenderRigAnim.PyFixed(a.TrailSpread, 0) + " deg")); signs.Add(sign);
+                }
+                if (a.GunDeployElev != 0.0 && st.GunAxis != null)
+                {
+                    // At a muzzle pivot GunAxis has zero length (or float32 residue). Elevation, like recoil, follows
+                    // the complete bore; GunAxis still supplies the trunnion's position for the clearance below.
+                    var bore = st.GunBore ?? st.GunAxis;
+                    var bar = Sub(bore[1], bore[0]); var axis = Cross(bar, up);
+                    if (VecLength(axis) < 1e-4) axis = new[] { 1f, 0f, 0f };
+                    axis = Normalized(axis);
+                    var test = RotateQt(bar, BlenderDeploy.QuaternionAxisAngle(axis, 5.0 * (Math.PI / 180.0)));
+                    double sign = test[2] > bar[2] ? 1.0 : -1.0;
+                    var local = LocalAxis("Gun", axis); if (local == null) return false;
+                    KeyQ("Gun", IdentityQ(), 0);
+                    var q = BlenderDeploy.QuaternionAxisAngle(local, Math.Abs(a.GunDeployElev) * (Math.PI / 180.0) * sign * (a.GunDeployElev > 0 ? 1.0 : -1.0));
+                    KeyQ("Gun", q, (int)a.TrailFrames); deployed.Add(("Gun", (float[])q.Clone()));
+                    gunWorldQ = BlenderDeploy.QuaternionAxisAngle(axis, Math.Abs(a.GunDeployElev) * (Math.PI / 180.0) * sign * (a.GunDeployElev > 0 ? 1.0 : -1.0));
+                    s.Logs4.Add("VEHICLE DEPLOY gun: elevate " + BlenderRigAnim.PyFixed(a.GunDeployElev, 1) + " deg about world (" + P2(axis[0]) + ", " + P2(axis[1]) + ", " + P2(axis[2]) + ") over 0.." + a.TrailFrames + " frames");
+                }
+                dep.Linear(); Activate(spin);
+                s.Logs4.Add("VEHICLE DEPLOY clip: " + opened.Count + " trail(s) {" + string.Join(", ", opened) + "} over 0.." + a.TrailFrames + " frames");
+                if (signs.Count == 2 && signs[0] == signs[1])
+                    s.Logs4.Add("VEHICLE TRAIL *** WARNING: both trails were given the SAME swing direction (" + (signs[0] > 0 ? "out" : "in") + ") — a split-trail carriage must MIRROR, so one of these is sweeping INWARD through the other. The sign test assumes the gun is square to an axis; straighten it with the Orientation dials (yaw to a multiple of 90) and re-generate, then check the Deploy clip on the turntable.");
+                Note(s, "the Deploy clip");
+                if (deployed.Any(d => d.bone == "Gun")) Note(s, "the gun raised through Deploy");
+                if (signs.Count == 2 && signs[0] == signs[1]) Note(s, "the same-direction trail warning");
             }
-            if (a.GunDeployElev != 0.0 && st.GunAxis != null)
-            {
-                // At a muzzle pivot GunAxis has zero length (or float32 residue). Elevation, like recoil, follows
-                // the complete bore; GunAxis still supplies the trunnion's position for the clearance below.
-                var bore = st.GunBore ?? st.GunAxis;
-                var bar = Sub(bore[1], bore[0]); var axis = Cross(bar, up);
-                if (VecLength(axis) < 1e-4) axis = new[] { 1f, 0f, 0f };
-                axis = Normalized(axis);
-                var test = RotateQt(bar, BlenderDeploy.QuaternionAxisAngle(axis, 5.0 * (Math.PI / 180.0)));
-                double sign = test[2] > bar[2] ? 1.0 : -1.0;
-                var local = LocalAxis("Gun", axis); if (local == null) return;
-                KeyQ("Gun", IdentityQ(), 0);
-                var q = BlenderDeploy.QuaternionAxisAngle(local, Math.Abs(a.GunDeployElev) * (Math.PI / 180.0) * sign * (a.GunDeployElev > 0 ? 1.0 : -1.0));
-                KeyQ("Gun", q, (int)a.TrailFrames); deployed.Add(("Gun", (float[])q.Clone()));
-                gunWorldQ = BlenderDeploy.QuaternionAxisAngle(axis, Math.Abs(a.GunDeployElev) * (Math.PI / 180.0) * sign * (a.GunDeployElev > 0 ? 1.0 : -1.0));
-                s.Logs4.Add("VEHICLE DEPLOY gun: elevate " + BlenderRigAnim.PyFixed(a.GunDeployElev, 1) + " deg about world (" + P2(axis[0]) + ", " + P2(axis[1]) + ", " + P2(axis[2]) + ") over 0.." + a.TrailFrames + " frames");
-            }
-            dep.Linear(); Activate(spin);
-            s.Logs4.Add("VEHICLE DEPLOY clip: " + opened.Count + " trail(s) {" + string.Join(", ", opened) + "} over 0.." + a.TrailFrames + " frames");
-            if (signs.Count == 2 && signs[0] == signs[1])
-                s.Logs4.Add("VEHICLE TRAIL *** WARNING: both trails were given the SAME swing direction (" + (signs[0] > 0 ? "out" : "in") + ") — a split-trail carriage must MIRROR, so one of these is sweeping INWARD through the other. The sign test assumes the gun is square to an axis; straighten it with the Orientation dials (yaw to a multiple of 90) and re-generate, then check the Deploy clip on the turntable.");
-            Note(s, "the Deploy clip");
-            if (deployed.Any(d => d.bone == "Gun")) Note(s, "the gun raised through Deploy");
-            if (signs.Count == 2 && signs[0] == signs[1]) Note(s, "the same-direction trail warning");
+            return true;
         }
-        // the ROLL-BACK, keyed into the Recoil clip (the active action): the RootRoll arm turned by distance / radius times the travel
-        // curve, the wheels on the ground by distance / their radius times the same curve, the way a wheel pushed back rolls; every frame keyed.
+
         // _roll_travel(f): back over the first 3/10 of the frames (1 - (1 - x)^2), held to 4/10, forward over the rest (1 - x^2 (3 - 2x));
         // the frame splits whole-number arithmetic, the curve products and sums of doubles in the script's order.
-        // Insert alone, no SetPose: the script assigns each key's value to the pose bone and puts back what the bone held.
         double RollTravel(int f, int n)
         {
             int fb = Math.Max(1, (n * 3) / 10), fh = Math.Max(fb, (n * 4) / 10);
@@ -780,6 +935,10 @@ public static partial class BlenderVehicleRig
             double y = (double)(f - fh) / (n - fh);
             return 1.0 - y * y * (3.0 - 2.0 * y);
         }
+
+        // the ROLL-BACK, keyed into the Recoil clip (the active action): the RootRoll arm turned by distance / radius times the travel
+        // curve, the wheels on the ground by distance / their radius times the same curve, the way a wheel pushed back rolls; every frame keyed.
+        // Insert alone, no SetPose: the script assigns each key's value to the pose bone and puts back what the bone held.
         bool KeyRollBack(VehicleActionKeys rec, int start)
         {
             int n = a.RollFrames;
@@ -826,110 +985,126 @@ public static partial class BlenderVehicleRig
             Note(s, turned.Count > 0 ? "the roll-back's wheels turned" : tracked ? "the roll-back of a tracked vehicle" : "the roll-back with no wheel on the ground");
             return true;
         }
-        if (recoilOn)
-        {
-            var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
-            var local = LocalAxis("RecoilArm", st.RecoilAxis); if (local == null) return;
-            // a zero span never reaches here: stage 3 makes no arm for it (the script's warning since 2026-11-07), so st.Recoil is false
-            double theta = st.RecoilSlide / st.RecoilRadius;
-            var test = RotateQt(Sub(st.RecoilCentre, st.RecoilPivot), BlenderDeploy.QuaternionAxisAngle(st.RecoilAxis, theta));
-            double sign = Dot(Sub(Add(st.RecoilPivot, test), st.RecoilCentre), st.RecoilBore) < 0 ? 1.0 : -1.0;
-            int kick = (int)Math.Max(1.0, PyRound((double)a.RecoilFrames * 0.15));
-            int lead = (int)a.RecoilLead, total = (int)(a.RecoilLead + a.RecoilFrames);
-            KeyQ("RecoilArm", IdentityQ(), 0);
-            if (lead > 0) KeyQ("RecoilArm", IdentityQ(), lead);
-            KeyQ("RecoilArm", BlenderDeploy.QuaternionAxisAngle(local, theta * sign), lead + kick);
-            KeyQ("RecoilArm", IdentityQ(), total);
-            // If barrel recoil sets the combined clip's end, give it a sampled frame at rest too.
-            if (rollOn && a.RecoilFrames > a.RollFrames) Insert("RecoilArm", "rotation_quaternion", IdentityQ(), total + 1);
-            foreach (var d in deployed) { KeyQ(d.bone, (float[])d.q.Clone(), 0); Insert(d.bone, "rotation_quaternion", d.q, total); }
-            rec.Linear();
-            double length = st.GunBore != null ? VecLength(Sub(st.GunBore[1], st.GunBore[0])) : st.RecoilSlide;
-            s.Logs4.Add("VEHICLE RECOIL clip: 'RecoilArm' slides " + BlenderRigAnim.PyFixed(a.RecoilDist, 2) + " of a " + BlenderRigAnim.PyFixed(length, 1) + "-unit tube (" + BlenderRigAnim.PyFixed(length * a.RecoilDist, 2)
-                + " units) back over " + kick + " frame(s), returns over " + (a.RecoilFrames - kick) + " after a " + lead + "-frame lead-in, holding the deployed pose ("
-                + (deployed.Count == 0 ? "nothing to hold" : string.Join(", ", deployed.Select(d => d.bone).OrderBy(b => b, StringComparer.Ordinal))) + ") — needs Keep bone translations at bake");
-            // view_layer.update evaluates the active Recoil action at the current frame, without changing that frame.
-            // RNA writeback only changes unequal values (in particular, constant -0 keeps an original +0).
-            // This is an armature action-change update, not a time change. Unrelated object actions are not
-            // evaluated here; without an earlier frame_set their matrices still hold the stage-three values.
-            foreach (var k in rec.Order)
-            {
-                float v = BlenderFCurve.Evaluate(rec.Curves[k], s.FrameCurrent, constant: true);
-                var q = ad.PoseProps[st.BoneId[k.bone]][1]; if (q[k.index] != v) q[k.index] = v;
-            }
-            ad.PoseMats = VehiclePoseMats(ad);
-            st.EvaluatedPose = ad.PoseMats;
-            // BREECH CLEARANCE, the script's block (fixed 2026-11-07: it searched Mesh_RecoilArm while the tube rides Barrel as
-            // Mesh_Barrel, so no rig printed one): the lowest static vertex against the barrel's lowest point, deployed (the lift
-            // about the trunnion as a world rotation) and slid fully back. The vector maths in float32 as mathutils does it -
-            // (world @ co) - trun + back, rotated, + trun -; the difference and its print in double.
-            // A tube part of a Gun group whose Two-sided box is checked is a mesh of its own on the same bone (Mesh___two__<part>,
-            // st.TwoOnBarrel): it slides with the tube, so it is measured with it and is not ground (2026-12-03).
-            bool OnBarrel(BlenderRigAnim.SceneObject o) => o.Name == "Mesh_Barrel" || st.TwoOnBarrel.Contains(o.Name);
-            var statics = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0 && !OnBarrel(o)).ToList();
-            var barrels = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && OnBarrel(o)).ToList();
-            if (statics.Count > 0 && barrels.Count > 0)
-            {
-                float ground = float.PositiveInfinity;
-                foreach (var o in statics)
-                {
-                    var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
-                    for (int v = 0; v < o.Mesh.Vertices; v++) { float z = MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]); if (z < ground) ground = z; }
-                }
-                var trun = st.GunAxis[0]; var back = Scale(st.RecoilBore, -(float)st.RecoilSlide);   // -_bore_d * _slide: the negation exact, the product float32
-                float lowest = float.PositiveInfinity;
-                foreach (var o in barrels)
-                {
-                    var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
-                    for (int v = 0; v < o.Mesh.Vertices; v++)
-                    {
-                        float x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
-                        var p = new[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) };
-                        p = Add(Sub(p, trun), back);
-                        if (gunWorldQ != null) p = RotateQt(p, gunWorldQ);
-                        p = Add(p, trun);
-                        if (p[2] < lowest) lowest = p[2];
-                    }
-                }
-                double clear = (double)lowest - ground;
-                if (clear < 0)
-                {
-                    s.Logs4.Add("VEHICLE RECOIL *** WARNING: at full recoil the breech reaches Z " + BlenderRigAnim.PyFixed(lowest, 2) + ", " + BlenderRigAnim.PyFixed(-clear, 2) + " BELOW the model's lowest static point (Z " + BlenderRigAnim.PyFixed(ground, 2)
-                        + ") — it will punch through the ground. Lower the recoil fraction (a real gun shortens its stroke as it elevates, for this exact reason) or lower the deploy elevation.");
-                    Note(s, "the breech clearance warning");
-                }
-                else { s.Logs4.Add("VEHICLE RECOIL breech clearance at full recoil: " + BlenderRigAnim.PyFixed(clear, 2) + " above the model's lowest static point (Z " + BlenderRigAnim.PyFixed(ground, 2) + ")"); Note(s, "the breech clearance line"); }
-            }
-            if (rollOn) { if (!KeyRollBack(rec, lead)) return; Note(s, "the roll-back keyed beside the barrel's recoil"); }
-            Activate(spin); Note(s, "the Recoil clip");
-            if (lead > 0) Note(s, "the recoil lead-in hold");
-            if (deployed.Count > 0) Note(s, "the deployed pose held through Recoil");
-        }
-        else if (rollOn)
-        {
-            // the roll-back without a barrel recoil: the Recoil clip holds the carriage's travel alone, and the deployed pose through it.
-            // The pose bones keep what they held (the script puts each back after its keys): only curves are added.
-            var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
-            int lead = (int)a.RecoilLead;
-            foreach (var d in deployed) { Insert(d.bone, "rotation_quaternion", d.q, 0); Insert(d.bone, "rotation_quaternion", d.q, lead + a.RollFrames + 1); }
-            if (!KeyRollBack(rec, lead)) return;
-            Activate(spin); Note(s, "the roll-back alone in the Recoil clip");
-            if (lead > 0) Note(s, "the roll-back lead-in hold");
-            if (deployed.Count > 0) Note(s, "the deployed pose held through the roll-back");
-        }
-        ad.PoseMats = VehiclePoseMats(ad);
-        foreach (var x in authored) x.Finish();
 
-        // the actions not authored here
-        foreach (var x in s.Actions.ToList())
+        // ---- RECOIL: the barrel's kick with the roll-back beside it, or the roll-back alone
+        bool KeyRecoil()
         {
-            if (x.Name == "Spin" || x.Name == "Deploy" || x.Name == "Recoil" || x.Name == "Furl") continue;
-            s.Logs4.Add("VEHICLE purged leftover source clip '" + x.Name + "' (only 'Spin'/'Deploy'/'Recoil'/'Furl' are authored here)");
-            s.Actions.Remove(x); Note(s, "a leftover source clip purged");
-            foreach (var o in s.Objects) if (o.Action == x.Name) { o.Action = null; o.Slot = null; }   // bpy.data.actions.remove unlinks its users
+            if (recoilOn)
+            {
+                var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
+                var local = LocalAxis("RecoilArm", st.RecoilAxis); if (local == null) return false;
+                // a zero span never reaches here: stage 3 makes no arm for it (the script's warning since 2026-11-07), so st.Recoil is false
+                double theta = st.RecoilSlide / st.RecoilRadius;
+                var test = RotateQt(Sub(st.RecoilCentre, st.RecoilPivot), BlenderDeploy.QuaternionAxisAngle(st.RecoilAxis, theta));
+                double sign = Dot(Sub(Add(st.RecoilPivot, test), st.RecoilCentre), st.RecoilBore) < 0 ? 1.0 : -1.0;
+                int kick = (int)Math.Max(1.0, PyRound((double)a.RecoilFrames * 0.15));
+                int lead = (int)a.RecoilLead, total = (int)(a.RecoilLead + a.RecoilFrames);
+                KeyQ("RecoilArm", IdentityQ(), 0);
+                if (lead > 0) KeyQ("RecoilArm", IdentityQ(), lead);
+                KeyQ("RecoilArm", BlenderDeploy.QuaternionAxisAngle(local, theta * sign), lead + kick);
+                KeyQ("RecoilArm", IdentityQ(), total);
+                // If barrel recoil sets the combined clip's end, give it a sampled frame at rest too.
+                if (rollOn && a.RecoilFrames > a.RollFrames) Insert("RecoilArm", "rotation_quaternion", IdentityQ(), total + 1);
+                foreach (var d in deployed) { KeyQ(d.bone, (float[])d.q.Clone(), 0); Insert(d.bone, "rotation_quaternion", d.q, total); }
+                rec.Linear();
+                double length = st.GunBore != null ? VecLength(Sub(st.GunBore[1], st.GunBore[0])) : st.RecoilSlide;
+                s.Logs4.Add("VEHICLE RECOIL clip: 'RecoilArm' slides " + BlenderRigAnim.PyFixed(a.RecoilDist, 2) + " of a " + BlenderRigAnim.PyFixed(length, 1) + "-unit tube (" + BlenderRigAnim.PyFixed(length * a.RecoilDist, 2)
+                    + " units) back over " + kick + " frame(s), returns over " + (a.RecoilFrames - kick) + " after a " + lead + "-frame lead-in, holding the deployed pose ("
+                    + (deployed.Count == 0 ? "nothing to hold" : string.Join(", ", deployed.Select(d => d.bone).OrderBy(b => b, StringComparer.Ordinal))) + ") — needs Keep bone translations at bake");
+                // view_layer.update evaluates the active Recoil action at the current frame, without changing that frame.
+                // RNA writeback only changes unequal values (in particular, constant -0 keeps an original +0).
+                // This is an armature action-change update, not a time change. Unrelated object actions are not
+                // evaluated here; without an earlier frame_set their matrices still hold the stage-three values.
+                foreach (var k in rec.Order)
+                {
+                    float v = BlenderFCurve.Evaluate(rec.Curves[k], s.FrameCurrent, constant: true);
+                    var q = ad.PoseProps[st.BoneId[k.bone]][1]; if (q[k.index] != v) q[k.index] = v;
+                }
+                ad.PoseMats = VehiclePoseMats(ad);
+                st.EvaluatedPose = ad.PoseMats;
+                // BREECH CLEARANCE, the script's block (fixed 2026-11-07: it searched Mesh_RecoilArm while the tube rides Barrel as
+                // Mesh_Barrel, so no rig printed one): the lowest static vertex against the barrel's lowest point, deployed (the lift
+                // about the trunnion as a world rotation) and slid fully back. The vector maths in float32 as mathutils does it -
+                // (world @ co) - trun + back, rotated, + trun -; the difference and its print in double.
+                // A tube part of a Gun group whose Two-sided box is checked is a mesh of its own on the same bone (Mesh___two__<part>,
+                // st.TwoOnBarrel): it slides with the tube, so it is measured with it and is not ground (2026-12-03).
+                bool OnBarrel(BlenderRigAnim.SceneObject o) => o.Name == "Mesh_Barrel" || st.TwoOnBarrel.Contains(o.Name);
+                var statics = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && o.Mesh.Vertices > 0 && !OnBarrel(o)).ToList();
+                var barrels = s.Objects.Where(o => o.Type == "MESH" && o.Mesh != null && OnBarrel(o)).ToList();
+                if (statics.Count > 0 && barrels.Count > 0)
+                {
+                    float ground = float.PositiveInfinity;
+                    foreach (var o in statics)
+                    {
+                        var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
+                        for (int v = 0; v < o.Mesh.Vertices; v++) { float z = MulPointRow(it, 2, P[3 * v], P[3 * v + 1], P[3 * v + 2]); if (z < ground) ground = z; }
+                    }
+                    var trun = st.GunAxis[0]; var back = Scale(st.RecoilBore, -(float)st.RecoilSlide);   // -_bore_d * _slide: the negation exact, the product float32
+                    float lowest = float.PositiveInfinity;
+                    foreach (var o in barrels)
+                    {
+                        var it = VehicleProbe.ToRowMajor(o.World); var P = o.Mesh.Positions;
+                        for (int v = 0; v < o.Mesh.Vertices; v++)
+                        {
+                            float x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
+                            var p = new[] { MulPointRow(it, 0, x, y, z), MulPointRow(it, 1, x, y, z), MulPointRow(it, 2, x, y, z) };
+                            p = Add(Sub(p, trun), back);
+                            if (gunWorldQ != null) p = RotateQt(p, gunWorldQ);
+                            p = Add(p, trun);
+                            if (p[2] < lowest) lowest = p[2];
+                        }
+                    }
+                    double clear = (double)lowest - ground;
+                    if (clear < 0)
+                    {
+                        s.Logs4.Add("VEHICLE RECOIL *** WARNING: at full recoil the breech reaches Z " + BlenderRigAnim.PyFixed(lowest, 2) + ", " + BlenderRigAnim.PyFixed(-clear, 2) + " BELOW the model's lowest static point (Z " + BlenderRigAnim.PyFixed(ground, 2)
+                            + ") — it will punch through the ground. Lower the recoil fraction (a real gun shortens its stroke as it elevates, for this exact reason) or lower the deploy elevation.");
+                        Note(s, "the breech clearance warning");
+                    }
+                    else { s.Logs4.Add("VEHICLE RECOIL breech clearance at full recoil: " + BlenderRigAnim.PyFixed(clear, 2) + " above the model's lowest static point (Z " + BlenderRigAnim.PyFixed(ground, 2) + ")"); Note(s, "the breech clearance line"); }
+                }
+                if (rollOn) { if (!KeyRollBack(rec, lead)) return false; Note(s, "the roll-back keyed beside the barrel's recoil"); }
+                Activate(spin); Note(s, "the Recoil clip");
+                if (lead > 0) Note(s, "the recoil lead-in hold");
+                if (deployed.Count > 0) Note(s, "the deployed pose held through Recoil");
+            }
+            else if (rollOn)
+            {
+                // the roll-back without a barrel recoil: the Recoil clip holds the carriage's travel alone, and the deployed pose through it.
+                // The pose bones keep what they held (the script puts each back after its keys): only curves are added.
+                var rec = new VehicleActionKeys(s, pool, "Recoil"); authored.Add(rec); Activate(rec);
+                int lead = (int)a.RecoilLead;
+                foreach (var d in deployed) { Insert(d.bone, "rotation_quaternion", d.q, 0); Insert(d.bone, "rotation_quaternion", d.q, lead + a.RollFrames + 1); }
+                if (!KeyRollBack(rec, lead)) return false;
+                Activate(spin); Note(s, "the roll-back alone in the Recoil clip");
+                if (lead > 0) Note(s, "the roll-back lead-in hold");
+                if (deployed.Count > 0) Note(s, "the deployed pose held through the roll-back");
+            }
+            return true;
         }
-        foreach (var o in s.Objects) if (o.Type != "ARMATURE" && o.Action != null) { o.Action = null; o.Slot = null; Note(s, "an object's animation data cleared"); }
-        if (!anyFrameSet) Note(s, "no frame set in stage 4 (the scene's current frame kept)");
+
+        // ---- the authored curves into their actions
+        bool FinishActions()
+        {
+            ad.PoseMats = VehiclePoseMats(ad);
+            foreach (var x in authored) x.Finish();
+            return true;
+        }
+
+        // the actions not named Spin, Deploy, Recoil or Furl, and the animation data of every object but the armature
+        bool PurgeSourceActions()
+        {
+            foreach (var x in s.Actions.ToList())
+            {
+                if (x.Name == "Spin" || x.Name == "Deploy" || x.Name == "Recoil" || x.Name == "Furl") continue;
+                s.Logs4.Add("VEHICLE purged leftover source clip '" + x.Name + "' (only 'Spin'/'Deploy'/'Recoil'/'Furl' are authored here)");
+                s.Actions.Remove(x); Note(s, "a leftover source clip purged");
+                foreach (var o in s.Objects) if (o.Action == x.Name) { o.Action = null; o.Slot = null; }   // bpy.data.actions.remove unlinks its users
+            }
+            foreach (var o in s.Objects) if (o.Type != "ARMATURE" && o.Action != null) { o.Action = null; o.Slot = null; Note(s, "an object's animation data cleared"); }
+            if (!anyFrameSet) Note(s, "no frame set in stage 4 (the scene's current frame kept)");
+            return true;
+        }
     }
 
     /// <summary>scene.frame_set(f)'s depsgraph evaluation for the objects (the armature's pose: EvaluatePose): every

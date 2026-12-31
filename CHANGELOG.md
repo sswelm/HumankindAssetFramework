@@ -154,6 +154,23 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The rig's action stage in named stages (2026-12-30; no change in behaviour meant, none found).** `RunStage4`, the
+  810-line method that writes a vehicle's clips (Spin, Furl, Deploy, Recoil), is the class `BlenderVehicleRig.Stage4Run`
+  in the same file: 19 stage methods run in the old order, its 14 local functions as methods, 37 shared locals as
+  fields, each of its 26 returns a `return false;` that ends the run. Old code and new give the same scene, log and file
+  on all 385 jobs of the vehicle_rig drill (77 saved recipes, 308 fixtures; 323 of them run this stage; one-off), and
+  Blender parity passes, 14 of 14 steps, with 374 of the 385 equal to Blender through the export and 11 left by name as
+  before. Six tests hold what the compiler does not see, by rules now shared with stage 3 (65 planted faults, one-off,
+  each fail one by name). Not run in the author's editor on screen or in the game. See [Testing.md](docs/Testing.md),
+  "The action stage in named stages".
+- **The animated bake in named stages (2026-12-30; no change in behaviour meant, none found).** `BuildAnimatedInner`, the
+  852-line method that bakes a unit with a rig, is the class `UniversalBaker.AnimatedBake` in a file of its own: 22
+  stage methods run in the old order, 85 shared locals as fields, each of its 57 refusals word for word in its stage.
+  Moved by the script that split the static bake. By one-off checks outside the repository: the names mean to the
+  compiler what they meant, and 45 cases in Unity (35 bakes of 14 models, 10 meant to be refused) come out the same
+  from master's code and this one - meshes, clips, textures, skeletons, prefabs, Console lines. In the repository: six
+  tests hold what the compiler no longer sees (one-off: 64 of 70 planted faults fail one by name). Not run in the
+  author's editor on screen or in the game. See [Testing.md](docs/Testing.md), "The animated bake in named stages".
 - **The Vehicle Lab window in named panels (2026-12-29; no change in behaviour meant, none found).** `OnGUI` of
   the Vehicle Lab, the 1,254-line method that drew the whole window, is 40 lines that call the window's sections in
   order: 16 new private methods of the same class, three of them inside the parts section. Moved by a one-off Roslyn

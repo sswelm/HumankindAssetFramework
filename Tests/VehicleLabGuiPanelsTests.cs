@@ -16,7 +16,7 @@ using Xunit;
 // panel drawn twice, or no more, or from somewhere else than its place in the window; another list handed to it than
 // the one its caller made; and a panel that sets its own `list` - while the window was one method that changed the
 // list for every section after it, and now it would change it for that panel alone, and still build.
-// They read syntax, not meaning (the rules of StaticBakeStagesTests, FuseRunStagesTests and VehicleRigStage3RunTests,
+// They read syntax, not meaning (the rules of StaticBakeStagesTests, FuseRunStagesTests and VehicleRigRunRules,
 // on a window), and they stop at a panel's door. NOT held here: what a panel draws inside itself (but for the three
 // places where one panel leans on another, in the parts section), so not a row moved from one panel to another, two
 // bodies exchanged under their names, a `return` in a panel that draws no other, or GUI.enabled and the indent left

@@ -207,6 +207,7 @@ public class TexturePageRulesTests
         string body = BakerSource.StaticBake();
         // only with the box, and only the static bake
         Assert.Contains("if (cfg.texturePages) pagePlan = PlanTexturePages(name, cfg, canShareCells, albs, albedoIds, ownCell, tileSpans, nationCells);", body);
+        Assert.DoesNotContain("texturePages", BakerSource.AnimatedBake());
         Assert.DoesNotContain("texturePages", baker.Substring(0, still).Substring(baker.IndexOf("static BakeResult BuildAnimatedInner(BakeConfig cfg)", StringComparison.Ordinal)));
         // a picture leaves the atlas only when nothing reads it by its cell and it does not tile
         Assert.Contains("bool tiles = span.RU != 1 || span.RV != 1 || span.TiledU || span.TiledV;", baker);

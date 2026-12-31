@@ -531,7 +531,7 @@ namespace HumankindAssetFramework.Tests
             int asset = staticBake.IndexOf("AssetDatabase.CreateAsset(chunk, \"Assets/Resources/\" + chunk.name + \".asset\");", StringComparison.Ordinal);
             Assert.True(pack > 0 && pack < flag && flag < asset);
             // animated: the fragments of a split, before they become assets
-            string main = BakerSource.Main();
+            string main = BakerSource.AnimatedBake();
             int packAnim = main.IndexOf("if (cfg.packMesh) packedQuads = PackForGame(chunks, chunks.Count, name);", StringComparison.Ordinal);
             int assetAnim = main.IndexOf("foreach (var ch in chunks) AssetDatabase.CreateAsset(ch, \"Assets/Resources/\" + ch.name + \".asset\");", StringComparison.Ordinal);
             Assert.True(packAnim > 0 && packAnim < assetAnim);
