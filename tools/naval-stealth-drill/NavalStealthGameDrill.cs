@@ -1,0 +1,1219 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.Serialization;
+using HarmonyLib;
+using HumankindAssetFramework;
+using R = HumankindAssetFramework.NavalStealthRules;
+
+// Drive the naval stealth hooks (Patches/NavalStealthPatch.cs) on the installed game's own assemblies, without
+// launching the game.
+//
+// What is the game's code here: the property engine (SimulationController, its descriptors, compounds and
+// references), every entity class, StealthAncillary.GetBestStealthDetection, and the methods under test as HAF
+// rewrote them: the stealth loss of a turn, the under-detection test, the turns-left counts, the regeneration shown
+// for a territory, the two warnings of a new turn (through the game's own Notify, into the empire's own list), the
+// experience of an infiltration, and the step of an air strike that notes whether the squadron is hidden, with what
+// follows when a squadron is found (the message to its owner, the ship that loses its stealth with it).
+// What is NOT: the descriptors (the drill's own: a unit's detection and stealth pool, and a copy of the game's
+// formula for a territory's detection, since the game's data bundles are not loaded), the unit, district and infrastructure
+// definitions (bare objects with a name, in a database object of the game's own class), the world (three tiles), and
+// five stubs: an entity registering itself with the sandbox, the refresh callback, the invisible status a stealth
+// change sets (for a squadron in an air strike only the status itself: the rest of that method is the game's), the question for that status (answered here by "has any stealth left", which is when the game sets it),
+// and the formula that turns an infiltration's detection into experience (it is game data; the detection it is handed
+// is what is checked).
+// What it cannot show: nothing is drawn. The Intelligence screen's DATA is the game's own code (the round over the
+// snapshots, the copy of the detection values, the hand-over that tells the screen to redraw), and so are the methods
+// that write the pin's, the popup's and the selected line's labels; the text each label is given is what is checked.
+// The popup goes the game's whole way: it fills its request, the answer comes, the game clears the request, the
+// labels are written. The game's language files are not there: a sentence is its English default.
+//
+//   <exe> <Humankind_Data/Managed> <a scratch folder>      HAF_DRILL_STAGE=nofile: the hooks applied WITHOUT a file
+static class NavalStealthGameDrill
+{
+    const BindingFlags ALL = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+    const string SIM = "Amplitude.Mercury.Simulation.", DATA = "Amplitude.Mercury.Data.Simulation.", FWS = "Amplitude.Framework.Simulation.";
+    static string Managed;
+    static int fails, checks;
+    static readonly List<string> log = new List<string>();
+    static void Check(string what, bool ok, string detail = "")
+    {
+        checks++;
+        Console.WriteLine((ok ? "PASS  " : "FAIL  ") + what + (detail != "" ? "   [" + detail + "]" : ""));
+        if (!ok) fails++;
+    }
+
+    static Assembly framework, firstpass, dataAsm;
+    static Assembly amplitude, screens;
+    static Type T(string full) => firstpass.GetType(full, false) ?? framework.GetType(full, false) ?? dataAsm.GetType(full, false) ?? screens.GetType(full, false) ?? amplitude.GetType(full, true);
+    static Type tController, tStaticString, tFixed, tAncillary;
+    static object repository, ancillary;
+
+    static FieldInfo Field(Type t, string name)
+    {
+        for (var cur = t; cur != null; cur = cur.BaseType)
+        {
+            var f = cur.GetField(name, ALL | BindingFlags.DeclaredOnly);
+            if (f != null) return f;
+        }
+        throw new InvalidOperationException(t.Name + "." + name + " not found");
+    }
+    static object Get(object o, string name) => Field(o.GetType(), name).GetValue(o);
+    static void Set(object o, string name, object value) => Field(o.GetType(), name).SetValue(o, value);
+    static object Call(object o, string name, params object[] args)
+    {
+        foreach (var m in o.GetType().GetMethods(ALL))
+            if (m.Name == name && m.GetParameters().Length == args.Length) return m.Invoke(o, args);
+        throw new InvalidOperationException(o.GetType().Name + "." + name + "/" + args.Length + " not found");
+    }
+    static object SS(string s) => Activator.CreateInstance(tStaticString, new object[] { s });
+    static object FP(int raw) => tFixed.GetMethod("FixedPointFromRawValue", ALL).Invoke(null, new object[] { raw });
+    static int Raw(object fixedPoint) => (int)Field(tFixed, "RawValue").GetValue(fixedPoint);
+    static int Value(object entity, string property) => Raw(entity.GetType().GetMethod("GetPropertyValue", new[] { typeof(string) }).Invoke(entity, new object[] { property }));
+    static void Refresh() => repository.GetType().GetMethod("RefreshAll", ALL).Invoke(repository, null);
+
+    static bool striking;   // true: the game's own UpdateStealthStatus runs, for a squadron (an army's also moves it off forbidden ground, which this world does not have)
+    public static bool Status(object unitCollection) => striking && unitCollection.GetType().Name == "Squadron";
+    public static bool Skip() => false;   // a Harmony prefix: the game's method body does not run
+    public static bool Invisible(object __instance, ref bool __result) { __result = Value(__instance, "StealthValue") > 0; return false; }
+
+    // ---- entities, through the game's own allocator ----
+    static ulong nextId = 1000;
+    static object New(string type)
+    {
+        object e = tController.GetMethod("AllocateSimulationEntity").MakeGenericMethod(T(SIM + type)).Invoke(null, null);
+        // the id the sandbox would hand out (its registration is stubbed): the engine's reference lists are keyed by it
+        Set(e, "ClientUniqueId", nextId++);
+        return e;
+    }
+    static void AddTo(object owner, string list, object element) => Call(Get(owner, list), "Add", element);
+    static void Point(object owner, string reference, object target) => Call(Get(owner, reference), "SetEntity", target);
+    static void Tag(object entity, string descriptor) => entity.GetType().GetMethod("AddDescriptor", new[] { tStaticString }).Invoke(entity, new[] { SS(descriptor) });
+
+    // ---- descriptors: the drill's own data ----
+    static object Effect(string target, int operation, string fromProperty, int constantRaw = 0)
+    {
+        var tEffect = T(FWS + "Description.PropertyEffect");
+        var e = Activator.CreateInstance(tEffect);
+        var tOperation = tEffect.GetField("ToTargetOperation").FieldType;
+        Set(e, "TargetProperty", target);
+        Set(e, "ToTargetOperation", Enum.Parse(tOperation, operation == 0 ? "Add" : "Mult"));
+        var stack = Array.CreateInstance(tOperation, 1);
+        stack.SetValue(Enum.Parse(tOperation, fromProperty != null ? "GetPropertyFromSource" : "GetFromConstantValue"), 0);
+        Set(e, "RpnOperationStack", stack);
+        Set(e, "PropertyLocalName", fromProperty != null ? new[] { fromProperty } : new string[0]);
+        var constants = Array.CreateInstance(tFixed, fromProperty != null ? 0 : 1);
+        if (fromProperty == null) constants.SetValue(FP(constantRaw), 0);
+        Set(e, "ConstantStack", constants);
+        return e;
+    }
+    static void SetName(object element, string name)
+    {
+        for (var c = element.GetType(); c != null; c = c.BaseType)
+        {
+            var p = c.GetProperty("Name", ALL | BindingFlags.DeclaredOnly);
+            var set = p != null && p.PropertyType == tStaticString ? p.GetSetMethod(true) : null;
+            if (set != null) { set.Invoke(element, new[] { SS(name) }); return; }
+        }
+        throw new InvalidOperationException(element.GetType().Name + ".Name has no setter");
+    }
+    static object Descriptor(string name, string startType, params object[] effects)
+    {
+        var tDescriptor = T(FWS + "Description.Descriptor");
+        var d = FormatterServices.GetUninitializedObject(tDescriptor);
+        SetName(d, name);
+        Set(d, "StartingType", T(SIM + startType));
+        var tEffect = tDescriptor.GetField("Effects").FieldType.GetElementType();
+        var list = Array.CreateInstance(tEffect, effects.Length == 0 ? 0 : 1);
+        if (effects.Length > 0)
+        {
+            object effect = Activator.CreateInstance(tEffect);
+            var tPath = tEffect.GetField("Path").FieldType;
+            object path = Activator.CreateInstance(tPath);
+            tPath.GetField("PropertyToFollow").SetValue(path, new string[0]);
+            tPath.GetField("Validations").SetValue(path, Array.CreateInstance(tPath.GetField("Validations").FieldType.GetElementType(), 0));
+            tEffect.GetField("Path").SetValue(effect, path);
+            var all = Array.CreateInstance(T(FWS + "Description.PropertyEffect"), effects.Length);
+            for (int i = 0; i < effects.Length; i++) all.SetValue(effects[i], i);
+            tEffect.GetField("PropertyEffects").SetValue(effect, all);
+            list.SetValue(effect, 0);
+        }
+        Set(d, "Effects", list);
+        return d;
+    }
+    // The game's own asset (StealthDetectionDescriptor): the three bests added, then multiplied by the factor.
+    static object Formula(string name, int factorRaw) => Descriptor(name, "MajorEmpireTerritory",
+        Effect("DetectionFactorBonus", 0, null, factorRaw),
+        Effect("DetectionForTerritory", 0, "BestDetectionFromArmy"),
+        Effect("DetectionForTerritory", 0, "BestDetectionFromDistrict"),
+        Effect("DetectionForTerritory", 0, "BestDetectionFromSquadron"),
+        Effect("DetectionForTerritory", 1, "DetectionFactorBonus"));
+
+    // ---- the fixture ----
+    const int E = 3, TERRITORIES = 4;
+    static object[] empires = new object[E], territories = new object[TERRITORIES], records = new object[TERRITORIES * E];
+    static readonly Dictionary<string, object> definitions = new Dictionary<string, object>();
+    static object[,] embassy = new object[E, E];   // [of, toward]
+    static object subArmy, spyArmy, corvetteArmy, mixedArmy, buoy, farSub, farSpy, seaplanes, bombers;
+    static object missileBoat, missiles;   // a submarine with a squadron of missiles aboard, where only a scout watches
+    static object ghost, phantom, balloon; // found by the air value: a squadron, one found by the higher of naval and air, and an army
+    static object wing;                    // two aircraft found by the air value, of which one strikes
+    static object cruiseBoat, cruise;      // a submarine with missiles aboard that the air value finds
+    static object city;                    // empire 1's, every territory belongs to it
+    static object lone, loneWing;          // a submarine and seaplanes where the regular detection is 0 and a fixed naval value is all there is
+    static object register;                // the sandbox's register of entities by id
+    static object snapshot; static Type tSnapshots;
+    static readonly List<object> hiddenUnits = new List<object>();
+
+    static object Definition(string type, string name)
+    {
+        if (definitions.TryGetValue(name, out var have)) return have;
+        var d = FormatterServices.GetUninitializedObject(type.IndexOf('.') >= 0 ? T(type) : T(DATA + type));
+        SetName(d, name);
+        return definitions[name] = d;
+    }
+    static object Unit(string definitionType, string definitionName, string descriptor)
+    {
+        object u = New("Unit");
+        Set(u, "UnitDefinition", Definition(definitionType, definitionName));
+        Tag(u, descriptor);
+        return u;
+    }
+    static object Army(int empire, params object[] units) => Collection("Army", "Armies", empire, 0, units);
+    static object Squadron(int empire, params object[] units) => Collection("Squadron", "Squadrons", empire, 0, units);
+    static object Collection(string type, string list, int empire, int tile, object[] units)
+    {
+        object a = New(type);
+        foreach (var u in units) AddTo(a, "Units", u);
+        Point(a, "Empire", empires[empire]);
+        Set(a, "WorldPosition", Tile(Field(a.GetType(), "WorldPosition").FieldType, tile));
+        AddTo(empires[empire], list, a);
+        return a;
+    }
+    // A world position on row 0: its tile index is its column (the game's width x row + column).
+    static object Tile(Type worldPosition, int column)
+    {
+        object position = Activator.CreateInstance(worldPosition);
+        var fHex = Field(worldPosition, "hexagonPosition");
+        object hex = fHex.GetValue(position);
+        Field(hex.GetType(), "Column").SetValue(hex, Convert.ChangeType(column, Field(hex.GetType(), "Column").FieldType));
+        fHex.SetValue(position, hex);
+        return position;
+    }
+    static object Hidden(string definitionType, string definitionName, string descriptor)
+    {
+        object u = Unit(definitionType, definitionName, descriptor);
+        hiddenUnits.Add(u);
+        return u;
+    }
+    static void ResetStealth() => SetStealth(21000);
+    static void SetStealth(int raw)
+    {
+        foreach (var u in hiddenUnits)
+            u.GetType().GetMethod("SetEditablePropertyValue", new[] { typeof(string), tFixed }).Invoke(u, new[] { "StealthValue", FP(raw) });
+        Refresh();
+    }
+    static void SetOne(object unit, int raw)
+    {
+        unit.GetType().GetMethod("SetEditablePropertyValue", new[] { typeof(string), tFixed }).Invoke(unit, new[] { "StealthValue", FP(raw) });
+        Refresh();
+    }
+    static void Protect(int of, int toward, bool on)
+    {
+        var f = Field(embassy[of, toward].GetType(), "CurrentAbilities");
+        f.SetValue(embassy[of, toward], Enum.ToObject(f.FieldType, on ? Convert.ToUInt64(Enum.Parse(f.FieldType, "ProtectAgainstDetection")) : 0UL));
+    }
+
+    static void BuildWorld()
+    {
+        var sandbox = T("Amplitude.Mercury.Sandbox.Sandbox");
+        var compile = T(FWS + "Compiler").GetMethod("CompileDescriptors", ALL);
+        var all = new[]
+        {
+            Descriptor("U_Sub", "Unit", Effect("StealthMax", 0, null, 30000), Effect("StealthRegen", 0, null, 3000)),
+            Descriptor("U_Spy", "Unit", Effect("StealthMax", 0, null, 30000), Effect("StealthRegen", 0, null, 2000)),
+            Descriptor("U_Destroyer", "Unit", Effect("StealthDetection", 0, null, 3000)),
+            Descriptor("U_Scout", "Unit", Effect("StealthDetection", 0, null, 5000)),
+            Descriptor("U_Hunter", "Unit", Effect("StealthDetection", 0, null, 1000)),
+            Descriptor("U_Patrol", "Unit"),
+            Descriptor("D_Buoy", "District", Effect("StealthDetection", 0, null, 1000)),
+            Descriptor("GameEffect_DistrictStatus_None", "District"), Descriptor("Effect_Unit_Bombarding", "Unit"),
+            Formula("Formula", 1000), Formula("FormulaBonus", 1500),
+        };
+        var typed = Array.CreateInstance(all[0].GetType(), all.Length);
+        all.CopyTo(typed, 0);
+        compile.Invoke(null, new object[] { typed });
+
+        New("WorldConstants");   // the engine's world entity: every allocation reads its constants
+        for (int i = 0; i < E; i++) { empires[i] = New("MajorEmpire"); Set(empires[i], "Index", i); }
+        Field(sandbox, "MajorEmpires").SetValue(null, CastArray(empires, T(SIM + "MajorEmpire")));
+        Field(sandbox, "NumberOfMajorEmpires").SetValue(null, E);
+        for (int i = 0; i < E; i++) Set(empires[i], "DiplomaticRelationByOtherEmpireIndex", Array.CreateInstance(T(SIM + "DiplomaticRelation"), E));
+        for (int i = 0; i < E; i++)
+            for (int j = i + 1; j < E; j++)
+            {
+                object relation = New("DiplomaticRelation");
+                Set(relation, "LeftEmpireIndex", i); Set(relation, "RightEmpireIndex", j);
+                embassy[i, j] = New("DiplomaticAmbassy"); embassy[j, i] = New("DiplomaticAmbassy");
+                Point(relation, "LeftAmbassy", embassy[i, j]); Point(relation, "RightAmbassy", embassy[j, i]);
+                ((Array)Get(empires[i], "DiplomaticRelationByOtherEmpireIndex")).SetValue(relation, j);
+                ((Array)Get(empires[j], "DiplomaticRelationByOtherEmpireIndex")).SetValue(relation, i);
+            }
+
+        for (int t = 0; t < TERRITORIES; t++)
+        {
+            territories[t] = New("Territory"); Set(territories[t], "Index", t);
+            for (int e = 0; e < E; e++)
+            {
+                object record = records[t * E + e] = New("MajorEmpireTerritory");
+                Point(record, "Territory", territories[t]); Point(record, "MajorEmpire", empires[e]);
+                AddTo(territories[t], "MajorEmpireTerritoryPerEmpireIndex", record);
+                Tag(record, t == 1 && e == 1 ? "FormulaBonus" : "Formula");
+            }
+        }
+        ancillary = FormatterServices.GetUninitializedObject(tAncillary);
+        Set(ancillary, "majorEmpireTerritories", CastArray(records, T(SIM + "MajorEmpireTerritory")));
+        Set(ancillary, "mutex", new object());   // the lock of the game's own Dirtyfy (no constructor ran)
+        Field(sandbox, "StealthAncillary").SetValue(null, ancillary);
+
+        // three tiles: tile 0 in territory 0, tile 1 in territory 2, tile 2 in territory 3; no district on any
+        var tWorld = T(SIM + "World");
+        object world = FormatterServices.GetUninitializedObject(tWorld);
+        var fTiles = Field(tWorld, "TileInfo");
+        object tiles = Activator.CreateInstance(fTiles.FieldType);
+        var tTile = fTiles.FieldType.GetGenericArguments()[0];
+        var tileData = Array.CreateInstance(tTile, 3);
+        for (int i = 0; i < 3; i++)
+        {
+            object tile = Activator.CreateInstance(tTile);
+            Field(tTile, "TerritoryIndex").SetValue(tile, (short)(i == 0 ? 0 : i + 1));
+            tileData.SetValue(tile, i);
+        }
+        Field(fTiles.FieldType, "Data").SetValue(tiles, tileData);
+        fTiles.SetValue(world, tiles);
+        Field(sandbox, "World").SetValue(null, world);
+        var maps = tWorld.GetNestedType("Maps", ALL);
+        var fDistricts = Field(maps, "DistrictMap");
+        fDistricts.SetValue(null, Array.CreateInstance(fDistricts.FieldType.GetElementType(), 3));
+
+        // TERRITORY 0 - empire 1: a scout (regular 5) with a destroyer (regular 3), a sonar buoy (regular 1), a patrol plane.
+        // The scout is the army's FIRST unit (the engine keeps a list in the order of the ids): the ship that gives the
+        // naval value is not the first one read.
+        object detectors = Army(1, Unit("LandUnitDefinition", "LandUnit_Scout", "U_Scout"), Unit("NavalUnitDefinition", "NavalUnit_Destroyer", "U_Destroyer"));
+        AddTo(records[0 * E + 1], "ArmiesOnTerritory", detectors);
+        buoy = New("District");
+        Set(buoy, "DistrictDefinition", Definition(ConcreteDistrictDefinition(), "Extension_Buoy"));
+        Tag(buoy, "D_Buoy"); Tag(buoy, "GameEffect_DistrictStatus_None");
+        AddTo(records[0 * E + 1], "DistrictsOnTerritory", buoy);
+        AddTo(records[0 * E + 1], "SquadronsOnTerritory", Unit("AirUnitDefinition", "AirUnit_Patrol", "U_Patrol"));
+        // ... empire 2: a hunter (regular 1; naval 9 by the file)
+        AddTo(records[0 * E + 2], "ArmiesOnTerritory", Army(2, Unit("NavalUnitDefinition", "NavalUnit_Hunter", "U_Hunter")));
+        // TERRITORY 1 - empire 1, with a 1.5 detection factor: a scout and a destroyer, and a second buoy
+        // (a value fixed in the file stands under the empire's factor like any other)
+        AddTo(records[1 * E + 1], "ArmiesOnTerritory", Army(1, Unit("LandUnitDefinition", "LandUnit_Scout", "U_Scout"), Unit("NavalUnitDefinition", "NavalUnit_Destroyer", "U_Destroyer")));
+        object buoy2 = New("District");
+        Set(buoy2, "DistrictDefinition", Definition(ConcreteDistrictDefinition(), "Extension_Buoy"));
+        Tag(buoy2, "D_Buoy"); Tag(buoy2, "GameEffect_DistrictStatus_None");
+        AddTo(records[1 * E + 1], "DistrictsOnTerritory", buoy2);
+        // TERRITORY 2 - empire 1: a scout alone
+        AddTo(records[2 * E + 1], "ArmiesOnTerritory", Army(1, Unit("LandUnitDefinition", "LandUnit_Scout", "U_Scout")));
+
+        // TERRITORY 3 - empire 1: a patrol plane alone (regular 0; naval 2 by the file)
+        AddTo(records[3 * E + 1], "SquadronsOnTerritory", Unit("AirUnitDefinition", "AirUnit_Patrol", "U_Patrol"));
+
+        // empire 0's hidden armies on tile 0 (territory 0)
+        subArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"));
+        spyArmy = Army(0, Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy"));
+        corvetteArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Corvette", "U_Sub"));
+        mixedArmy = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"), Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy"));
+        // ... two hidden squadrons over tile 0: seaplanes (found by the naval value, by their own line) and bombers
+        seaplanes = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_SeaPlane", "U_Sub"));
+        bombers = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Bomber", "U_Sub"));
+        // ... and on tile 1 (territory 2, where only a scout watches) a submarine and a spy
+        farSub = Collection("Army", "Armies", 0, 1, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
+        farSpy = Collection("Army", "Armies", 0, 1, new[] { Hidden("LandUnitDefinition", "LandUnit_Spy", "U_Spy") });
+        // ... and there a submarine with missiles aboard (an air unit with no line of its own: found by the regular value)
+        missileBoat = Collection("Army", "Armies", 0, 1, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
+        missiles = Collection("Squadron", "Squadrons", 0, 1, new[] { Hidden("AirUnitDefinition", "AirUnit_Missile", "U_Sub") });
+        Aboard(true);
+        lone = Collection("Army", "Armies", 0, 2, new[] { Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub") });
+        loneWing = Collection("Squadron", "Squadrons", 0, 2, new[] { Hidden("AirUnitDefinition", "AirUnit_SeaPlane", "U_Sub") });
+        ghost = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"));
+        phantom = Collection("Squadron", "Squadrons", 0, 1, new[] { Hidden("AirUnitDefinition", "AirUnit_Phantom", "U_Sub") });
+        balloon = Army(0, Hidden("LandUnitDefinition", "LandUnit_Balloon", "U_Sub"));
+        wing = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"), Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"));
+        cruiseBoat = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"));
+        cruise = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Cruise", "U_Sub"));
+        Point(cruiseBoat, "DependentSquadron", cruise);
+        Point(cruise, "AircraftCarrierArmy", cruiseBoat);
+        foreach (var name in new[] { "Infrastructure_Radar1", "Infrastructure_Radar2", "Infrastructure_Listening", "Infrastructure_Plain" }) Definition("SettlementImprovementDefinition", name);
+        BuildServices();
+        Protect(0, 2, true);   // empire 0 and empire 2 have an agreement: 2's detection does not count against 0
+        ResetStealth();
+    }
+    // what the warnings and the infiltration ask for: the register of entities, the list of relations, a scenario
+    // controller that is not editing, every empire's notification list, and an owner (empire 1) for every territory
+    static object relations;
+    static void BuildServices()
+    {
+        var sandbox = T("Amplitude.Mercury.Sandbox.Sandbox");
+        register = Activator.CreateInstance(Field(sandbox, "SimulationEntityRepository").FieldType, true);
+        Field(sandbox, "SimulationEntityRepository").SetValue(null, register);
+        foreach (var (_, collection) in Named()) Call(register, "RegisterSimulationEntity", collection);
+        foreach (var striker in new[] { wing, cruise, cruiseBoat }.Concat(hiddenUnits)) Call(register, "RegisterSimulationEntity", striker);   // a strike names its units by id
+        var tDiplomacy = Field(sandbox, "DiplomaticAncillary").FieldType;
+        relations = FormatterServices.GetUninitializedObject(tDiplomacy);
+        // the game's order: 0-1, 0-2, 1-2
+        Func<int, int, object> between = (i, j) => ((Array)Get(empires[i], "DiplomaticRelationByOtherEmpireIndex")).GetValue(j);
+        Set(relations, "DiplomaticRelations", CastArray(new[] { between(0, 1), between(0, 2), between(1, 2) }, T(SIM + "DiplomaticRelation")));
+        Field(sandbox, "DiplomaticAncillary").SetValue(null, relations);
+        Field(sandbox, "ScenarioController").SetValue(null, FormatterServices.GetUninitializedObject(Field(sandbox, "ScenarioController").FieldType));
+        var fMail = Field(empires[0].GetType(), "DepartmentOfCommunication");
+        for (int i = 0; i < E; i++) Set(empires[i], "DepartmentOfCommunication", Activator.CreateInstance(fMail.FieldType, new[] { empires[i] }));
+        var priorities = (IDictionary)Field(fMail.FieldType, "notificationPriorityByNotificationType").GetValue(null);
+        foreach (var name in new[] { "StealthActivityNotificationData", "StealthSoonOutOfStealthNotificationData", "StealthCollectionRevealedNotificationData" })
+        {
+            var data = firstpass.GetTypes().Single(t => t.Name == name);
+            if (!priorities.Contains(data)) priorities.Add(data, Activator.CreateInstance(priorities.GetType().GetGenericArguments()[1]));
+        }
+        city = New("Settlement");
+        Point(city, "Empire", empires[1]);
+        object centre = New("District");
+        Point(centre, "Settlement", city);
+        foreach (var t in territories) Point(t, "AdministrativeDistrict", centre);
+    }
+    // one family of the city's infrastructure with these steps built, in the game's own list
+    static void Build(string family, params string[] steps)
+    {
+        object families = Get(city, "SettlementImprovements");
+        object row = Activator.CreateInstance(families.GetType().GetGenericArguments()[0]);
+        var built = (IList)Activator.CreateInstance(Field(row.GetType(), "BuiltImprovements").FieldType);
+        foreach (var step in steps) built.Add(definitions[step]);
+        Set(row, "Family", SS(family)); Set(row, "BuiltImprovements", built);
+        Call(families, "Add", row);
+    }
+    static int Own(int territory, int empire) => NavalStealth.Own(R.NavalValue, territory, empire);
+    static int Against(int territory, int empire) => NavalStealth.Against(R.NavalValue, territory, empire);
+    static int OwnAir(int territory, int empire) => NavalStealth.Own(R.AirValue, territory, empire);
+    static int AgainstAir(int territory, int empire) => NavalStealth.Against(R.AirValue, territory, empire);
+    static IEnumerable<(string, object)> Named() => new[]
+    {
+        ("sub", subArmy), ("spy", spyArmy), ("corvette", corvetteArmy), ("mixed", mixedArmy), ("farSub", farSub), ("farSpy", farSpy),
+        ("missileBoat", missileBoat), ("lone", lone), ("seaplanes", seaplanes), ("bombers", bombers), ("missiles", missiles), ("loneWing", loneWing),
+        ("ghost", ghost), ("phantom", phantom), ("balloon", balloon),
+    };
+    static void Pass(string name)
+    {
+        var m = tAncillary.GetMethod(name, ALL);
+        m.Invoke(ancillary, new object[] { Activator.CreateInstance(m.GetParameters()[0].ParameterType), "drill" });
+    }
+    static List<object> Mail(int empire, string dataType)
+    {
+        var list = (IList)Get(Get(empires[empire], "DepartmentOfCommunication"), "Notifications");
+        var found = list.Cast<object>().Select(n => Get(n, "Data")).Where(d => d.GetType().Name == dataType).ToList();
+        list.Clear();
+        return found;
+    }
+    // the warning to the OWNER of a territory with this hidden army in it: "territory:turns left"
+    static string Activity(params (int territory, object army)[] where)
+    {
+        ResetStealth();
+        foreach (var t in territories) { Set(t, "IsUnderStealthActivity", false); Call(Get(t, "Armies"), "RemoveAll"); }
+        foreach (var (t, army) in where) AddTo(territories[t], "Armies", army);
+        Pass("NewTurnBegin_SendNotificationForStealthActivity");
+        return string.Join(" ", Mail(1, "StealthActivityNotificationData").Select(d => Get(d, "TerritoryIndex") + ":" + Get(d, "TurnCountdown")));
+    }
+    // the warning to the hidden army's OWN empire, one turn before it is found, with this much stealth left
+    static string Soon(int stealthRaw)
+    {
+        SetStealth(stealthRaw);
+        Pass("NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon");
+        var ids = Mail(0, "StealthSoonOutOfStealthNotificationData").Select(d => Get(d, "CollectionGUID").ToString()).ToList();
+        ResetStealth();
+        return string.Join(" ", Named().Where(n => ids.Contains(Id(n.Item2).ToString())).Select(n => n.Item1));
+    }
+    const string Revealed = "StealthCollectionRevealedNotificationData";
+    static object Id(object entity) => Get(entity, "GUID");
+    // the detection an infiltration's experience is computed from, for this army on this tile
+    static int handed;
+    public static bool Experience(object variableValues) { handed = Raw(((Array)variableValues).GetValue(1)); return false; }
+    static int Infiltration(object army, int tile)
+    {
+        handed = -1;
+        var m = T(SIM + "AgentAncillary").GetMethod("GiveInfiltrationExperienceGainFor", ALL);
+        object info = Activator.CreateInstance(m.GetParameters()[0].ParameterType.GetElementType());
+        Set(info, "InfiltrationType", Enum.Parse(Field(info.GetType(), "InfiltrationType").FieldType, "ExploitDistrict"));
+        Set(info, "ArmyGUID", Id(army));
+        Set(info, "TileIndex", tile);
+        m.Invoke(null, new[] { info });
+        return handed;
+    }
+    // the four reads outside the turn itself: both warnings (the second one for armies and for squadrons) and the experience
+    static string Warnings() =>
+        $"owner {Activity((0, subArmy), (2, farSub), (3, lone))} / {Activity((0, spyArmy), (2, farSpy))} / {Activity((0, balloon))} | soon at 7: {Soon(7000)} | soon at 5: {Soon(5000)} | soon at 2: {Soon(2000)}" +
+        $" | infiltration {Infiltration(subArmy, 0)} {Infiltration(spyArmy, 0)} {Infiltration(farSub, 1)} {Infiltration(farSpy, 1)} {Infiltration(lone, 2)} {Infiltration(balloon, 0)}";
+    // regular detection: 6 in territory 0, 5 in territory 2, 0 in territory 3
+    const string WarningsVanilla = "owner 0:4 2:5 / 0:4 2:5 / 0:4 | soon at 7:  | soon at 5: sub spy corvette mixed farSub farSpy missileBoat seaplanes bombers missiles ghost phantom balloon | soon at 2: sub spy corvette mixed farSub farSpy missileBoat seaplanes bombers missiles ghost phantom balloon | infiltration 6000 6000 5000 5000 0 6000";
+    // with the file: naval 7 in territory 0, 0 in territory 2, 2 in territory 3; air 8, 3 and 1
+    const string WarningsNaval = "owner 0:3 3:11 / 0:4 2:5 / 0:3 | soon at 7: sub mixed seaplanes ghost balloon | soon at 5: sub spy corvette mixed farSpy seaplanes bombers ghost balloon | soon at 2: sub spy corvette mixed farSpy lone seaplanes bombers loneWing ghost phantom balloon | infiltration 7000 6000 0 5000 2000 8000";
+
+    // ---- an air strike: the game's own AirStrike.IncludeAttackerParticipant ----
+    static object ItemOf(object collection, int i) => collection.GetType().GetMethod("get_Item", new[] { typeof(int) }).Invoke(collection, new object[] { i });
+    static object UnitOf(object collection, int i) => ItemOf(Get(collection, "Units"), i);
+    static int mapRow;
+    static void BuildStrikes()
+    {
+        object world = Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "World").GetValue(null);
+        var f = Field(world.GetType(), "SquadronInfo");
+        object rows = Activator.CreateInstance(f.FieldType, 16);
+        var row = f.FieldType.GetProperty("Item", ALL);
+        int at = mapRow = (int)Call(rows, "Allocate");   // one row, shared: only its lock and its list of aircraft on the map (none) are touched
+        object info = row.GetValue(rows, new object[] { at });
+        Set(info, "AirUnitIndexes", new int[0]);
+        row.SetValue(rows, info, new object[] { at });
+        f.SetValue(world, rows);
+    }
+    // The squadron strikes with n consecutive units. Report whether it was seen and each unit's remaining stealth.
+    static string Strike(object squadron, int tile, int n = 1, int first = 0)
+    {
+        var tStrike = T(SIM + "AirStrike");
+        object strike = Activator.CreateInstance(tStrike, true);
+        Set(strike, "PositionTileIndex", tile);
+        var fGroup = Field(tStrike, "AttackerGroup");
+        object group = Activator.CreateInstance(fGroup.FieldType, Enum.Parse(T("Amplitude.Mercury.Interop.BattleGroupRoleType"), "Attacker"));
+        fGroup.SetValue(strike, group);
+        var ids = Array.CreateInstance(Id(squadron).GetType(), n);
+        for (int i = 0; i < n; i++) ids.SetValue(Id(UnitOf(squadron, first + i)), i);
+        Set(squadron, "PoolAllocationIndex", mapRow);
+        Set(squadron, "LastStealthValue", FP(Value(squadron, "StealthValue")));   // as the game leaves it at the last change
+        striking = true;
+        try { tStrike.GetMethod("IncludeAttackerParticipant", ALL).Invoke(strike, new[] { squadron, ids, group }); }
+        finally { striking = false; }
+        int units = (int)Get(squadron, "Units").GetType().GetProperty("Count").GetValue(Get(squadron, "Units"), null);
+        return ((bool)Get(strike, "IsInvisible") ? "hidden " : "seen ") + string.Join("+", Enumerable.Range(0, units).Select(i => Stealth(UnitOf(squadron, i))));
+    }
+
+    // ---- the hint under the cursor: the game's own MouseMarkersWindow+BaseArmyCursorClient.Refresh ----
+    static object cursor, presentationArmy, hintClient;
+    static int hintTerritory;
+    static readonly List<string> hint = new List<string>();
+    sealed class HintDone : Exception { }
+    public static bool HintTerritory(ref int __result) { __result = hintTerritory; return false; }
+    public static bool Yes(ref bool __result) { __result = true; return false; }
+    public static bool HintArmy(ref object __result) { __result = presentationArmy; return false; }
+    public static bool HintName(ref string __result) { __result = "there"; return false; }
+    public static bool HintStat(object value, bool appendSymbol, ref string __result)
+    {
+        __result = (Raw(value) / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        hint.Add(__result);
+        if (appendSymbol) __result += " [StealthDetection]";
+        return false;
+    }
+    public static bool HintTurns(int duration, ref string __result) { hint.Add(duration + " turns"); __result = ""; return false; }
+    static bool hinting; static object localizer;
+    public static bool HintText(ref object __result)
+    {
+        if (hinting) throw new HintDone();   // everything the hint says has been computed: the text itself needs the game's language files
+        __result = localizer;
+        return false;
+    }
+    public static bool English(string defaultValue, ref string __result) { __result = defaultValue; return false; }
+    static HarmonyMethod Stub(string name) => new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(name));
+    static void BuildHint(Harmony h)
+    {
+        var tWindow = T("Amplitude.Mercury.UI.MouseMarkersWindow+BaseArmyCursorClient");
+        var tPresentation = T("Amplitude.Mercury.Presentation.Presentation");
+        cursor = FormatterServices.GetUninitializedObject(T("Amplitude.Mercury.Presentation.ArmyMoveCursor"));
+        var fParam = Field(cursor.GetType(), "LastArmyActionParam");
+        object param = fParam.GetValue(cursor);
+        Set(param, "ArmyActionAtPosition", Enum.Parse(Field(param.GetType(), "ArmyActionAtPosition").FieldType, "Move"));
+        fParam.SetValue(cursor, param);
+        foreach (var controller in new[] { "PresentationCursorController", "PresentationVisibilityController", "PresentationEntityFactoryController" })
+            Field(tPresentation, controller).SetValue(null, FormatterServices.GetUninitializedObject(Field(tPresentation, controller).FieldType));
+        Set(Field(tPresentation, "PresentationCursorController").GetValue(null), "CurrentCursor", cursor);
+        presentationArmy = FormatterServices.GetUninitializedObject(T("Amplitude.Mercury.Presentation.PresentationArmy"));
+        hintClient = FormatterServices.GetUninitializedObject(tWindow);
+        // nothing is wrong with the move, so no failure text is asked for: one empty translator, as the game keeps them
+        var tFailures = T("Amplitude.Mercury.UI.Helpers.FailureUtils");
+        var tAction = Field(param.GetType(), "ArmyActionAtPosition").FieldType;
+        var translator = Activator.CreateInstance(tFailures.GetNestedType("FailureTranslator`1", ALL).MakeGenericType(tAction), new object[] { null, null });
+        ((IDictionary)Field(tFailures, "workerPerFlagType").GetValue(null))[tAction] = translator;
+        object game = FormatterServices.GetUninitializedObject(T("Amplitude.Mercury.Interop.GameSnapshot"));
+        var tData = Field(game.GetType(), "data").FieldType.GetElementType();
+        Set(game, "data", CastArray(new[] { FormatterServices.GetUninitializedObject(tData) }, tData));   // read at index 0
+        Field(tSnapshots, "GameSnapshot").SetValue(null, game);
+        var utils = T("Amplitude.Mercury.UI.Utils");
+        foreach (var helper in new[] { "GameUtils", "FormatUtils", "TextUtils" })
+            Field(utils, helper).SetValue(null, FormatterServices.GetUninitializedObject(Field(utils, helper).FieldType));
+        h.Patch(AccessTools.Method(tData, "GetTerritoryIndexAt", new[] { typeof(int) }), prefix: Stub(nameof(HintTerritory)));
+        h.Patch(AccessTools.Method(Field(tPresentation, "PresentationVisibilityController").FieldType, "IsTileExplored", new[] { typeof(int) }), prefix: Stub(nameof(Yes)));
+        h.Patch(AccessTools.Method(Field(tPresentation, "PresentationEntityFactoryController").FieldType, "GetArmy", new[] { typeof(ulong) }), prefix: Stub(nameof(HintArmy)));
+        h.Patch(Field(utils, "GameUtils").FieldType.GetMethods(ALL).Single(m => m.Name == "GetTerritoryName" && m.GetParameters()[0].ParameterType == typeof(int)), prefix: Stub(nameof(HintName)));
+        h.Patch(Field(utils, "FormatUtils").FieldType.GetMethods(ALL).Single(m => m.Name == "FormatMilitaryStat" && m.GetParameters().Length == 3 && m.GetParameters()[1].ParameterType == tFixed), prefix: Stub(nameof(HintStat)));
+        h.Patch(AccessTools.Method(Field(utils, "FormatUtils").FieldType, "FormatDuration", new[] { typeof(int), typeof(bool) }), prefix: Stub(nameof(HintTurns)));
+        h.Patch(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string), typeof(int) }), prefix: Stub(nameof(HintText)));
+        h.Patch(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string) }), prefix: Stub(nameof(HintText)));
+        BuildLabels(h, utils);
+    }
+
+    // ---- the three widgets that show a territory's detection: the game's objects, their labels empty, nothing drawn ----
+    static object pin, popup, selectedLine;
+    static object Bare(Type t) => FormatterServices.GetUninitializedObject(t);
+    static object Fill(object widget, params string[] members)
+    {
+        foreach (var m in members) Set(widget, m, Bare(Field(widget.GetType(), m).FieldType));
+        return widget;
+    }
+    static string Text(object widget, string label) { object l = Get(widget, label); return (string)l.GetType().GetProperty("Text").GetValue(l, null); }
+    static void BuildLabels(Harmony h, Type utils)
+    {
+        localizer = Activator.CreateInstance(AccessTools.Method(Field(utils, "TextUtils").FieldType, "StartLocalize", new[] { typeof(string) }).DeclaringType.GetNestedType("LocalizationWorker", ALL)
+                                             ?? firstpass.GetTypes().Single(t => t.Name == "LocalizationWorker"));
+        h.Patch(AccessTools.Method(localizer.GetType(), "Translate", new[] { typeof(string) }), prefix: Stub(nameof(English)));
+
+        pin = Fill(Bare(T("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core")), "toggleLabel", "toggleBackground", "toggle", "selectedShowable");
+        h.Patch(Field(utils, "GameUtils").FieldType.GetMethods(ALL).Single(m => m.Name == "FillEmpireGradient" && m.GetParameters().Length == 3), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.PropertyGetter(Get(pin, "toggleBackground").GetType(), "OuterBorderGradient"), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.PropertySetter(Get(pin, "toggle").GetType(), "State"), prefix: Stub(nameof(Skip)));
+        Fill(Get(pin, "toggle"), "UITransform");
+        h.Patch(AccessTools.PropertySetter(Get(Get(pin, "toggle"), "UITransform").GetType(), "InteractiveSelf"), prefix: Stub(nameof(Skip)));
+        h.Patch(AccessTools.Method(Get(pin, "selectedShowable").GetType(), "UpdateVisibility", new[] { typeof(bool), typeof(bool) }), prefix: Stub(nameof(Skip)));
+
+        popup = Fill(Bare(T("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick")), "hostileDetectionValueLabel", "hostileDetectionValueDescription", "myDetectionValueValueLabel", "allDetectionDescription");
+        Set(popup, "allDetectionItems", Array.CreateInstance(Field(popup.GetType(), "allDetectionItems").FieldType.GetElementType(), 0));
+        Set(popup, "requestsPool", Activator.CreateInstance(Field(popup.GetType(), "requestsPool").FieldType));
+
+        selectedLine = Fill(Bare(T("Amplitude.Mercury.UI.AllMilitaryForcesStealthLayerWindow_SelectedTerritory")), "territoryCityShield", "territoryCampShield", "territoryEmptyShield", "territoryNameLabel", "territoryStealthDetectionLabel");
+        foreach (var shield in new[] { "territoryCityShield", "territoryCampShield" }) Fill(Get(selectedLine, shield), "UITransform");
+        h.Patch(AccessTools.PropertySetter(Get(selectedLine, "territoryEmptyShield").GetType(), "VisibleSelf"), prefix: Stub(nameof(Skip)));
+    }
+    static object ScreenData() => snapshot.GetType().GetProperty("PresentationData").GetValue(snapshot, null);
+    // the round pin of a territory, for a regular value of 6: what its label says after the game refreshed it
+    static string Pin(int territory, bool against, int player)
+    {
+        object data = ScreenData();
+        int was = (int)Get(data, "LocalEmpireIndex");
+        Set(data, "ShowDetectionAgainstPlayer", against); Set(data, "LocalEmpireIndex", player);
+        Set(pin, "territoryIndex", territory);
+        object row = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthPerTerritoryInfo").GetNestedType("StealthTerritoryInfo", ALL));
+        Set(row, "DetectionForTerritory", FP(6000));
+        try { Call(pin, "RefreshToggle", row, -1); }
+        finally { Set(data, "LocalEmpireIndex", was); }
+        return Text(pin, "toggleLabel").Replace("\n", "/");
+    }
+    static string SelectedLine(int territory, int player)
+    {
+        object data = ScreenData();
+        int was = (int)Get(data, "LocalEmpireIndex"), selected = (int)Get(data, "SelectedTerritoryIndex");
+        Set(data, "LocalEmpireIndex", player); Set(data, "SelectedTerritoryIndex", territory);
+        object info = Activator.CreateInstance(T("Amplitude.Mercury.Interop.TerritoryInfo"));
+        Set(info, "TerritoryIndex", Convert.ChangeType(territory, Field(info.GetType(), "TerritoryIndex").FieldType));
+        try { Call(selectedLine, "RefreshSelectedTerritory", data, info); }
+        finally { Set(data, "LocalEmpireIndex", was); Set(data, "SelectedTerritoryIndex", selected); }
+        return Text(selectedLine, "territoryStealthDetectionLabel");
+    }
+    // the pin's popup, the game's whole way: asked for a territory, answered (regular: hostile 0, own 4), the request
+    // cleared by the game, the labels written. askedAgain: another popup object asks in between
+    static string about;
+    static string Popup(int territory, int player, bool otherPopupAsks = false)
+    {
+        object game = Field(tSnapshots, "GameSnapshot").GetValue(null);
+        object data = game.GetType().GetProperty("PresentationData").GetValue(game, null);
+        object local = Get(data, "LocalEmpireInfo");
+        Set(local, "EmpireIndex", Convert.ChangeType(player, Field(local.GetType(), "EmpireIndex").FieldType));
+        Set(data, "LocalEmpireInfo", local);
+        object target = Activator.CreateInstance(pin.GetType().GetNestedType("TooltipTarget", ALL));
+        Set(target, "TerritoryIndex", (short)territory);
+        object request = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthTerritoryDetectionDetailsRequest"));
+        if (!(bool)Call(popup, "TryBindRequest", "", target, null, request)) return "not asked";
+        if (otherPopupAsks)
+        {
+            Set(target, "TerritoryIndex", (short)2);
+            Call(Bare(popup.GetType()), "TryBindRequest", "", target, null, Activator.CreateInstance(request.GetType()));
+        }
+        Set(request, "HostileDetection", FP(0)); Set(request, "EmpireDetection", FP(4000));
+        object operation = Activator.CreateInstance(T("Amplitude.Mercury.UI.Tooltips.RequestTooltipAsyncOperation"), new object[] { new Action<object>(o => { }) });
+        Set(operation, "currentRequest", request);
+        MethodInfo completed = null;
+        for (var t = popup.GetType(); t != null && completed == null; t = t.BaseType) completed = t.GetMethod("OnRequestTooltipAsyncOperationCompleted", ALL | BindingFlags.DeclaredOnly);
+        completed.Invoke(popup, new[] { operation });
+        if ((int)Get(request, "TerritoryIndex") != -1) throw new InvalidOperationException("the game no longer clears the popup's request before it fills the labels: the drill's order is not the game's");
+        about = Text(popup, "allDetectionDescription");
+        return Text(popup, "hostileDetectionValueLabel") + " | " + Text(popup, "myDetectionValueValueLabel");
+    }
+    const string NoOther = "No other Empire is providing [StealthDetection] Detection.";
+    // what the hint says when this army (with its 21 stealth) is given a move into that territory
+    static string Hint(object army, int territory)
+    {
+        hint.Clear();
+        hintTerritory = territory;
+        Set(cursor, "selectedArmyGuid", Id(army));
+        var fInfo = Field(presentationArmy.GetType(), "ArmyInfo");
+        object info = fInfo.GetValue(presentationArmy);
+        Set(info, "IsInvisible", true);
+        Set(info, "StealthValue", FP(Value(army, "StealthValue")));
+        fInfo.SetValue(presentationArmy, info);
+        hinting = true;
+        try { hintClient.GetType().GetMethod("Refresh", ALL | BindingFlags.DeclaredOnly).Invoke(hintClient, new object[] { new System.Text.StringBuilder() }); }
+        catch (TargetInvocationException ex) when (ex.InnerException is HintDone) { }
+        finally { hinting = false; }
+        return hint.Count == 0 ? "-" : string.Join(" ", hint);
+    }
+    // into territory 0 (a scout, a destroyer, a buoy, a patrol plane), 2 (a scout) and 3 (a patrol plane)
+    static string Hints() => string.Join(" | ", new[] { ("sub", subArmy), ("spy", spyArmy), ("corvette", corvetteArmy), ("mixed", mixedArmy), ("balloon", balloon) }
+        .Select(a => $"{a.Item1}: {Hint(a.Item2, 0)}, {Hint(a.Item2, 2)}, {Hint(a.Item2, 3)}"));
+    const string HintsVanilla = "sub: 6 4 turns, 5 5 turns, - | spy: 6 4 turns, 5 5 turns, - | corvette: 6 4 turns, 5 5 turns, - | mixed: 6 4 turns, 5 5 turns, - | balloon: 6 4 turns, 5 5 turns, -";
+    const string HintsNaval = "sub: 7 3 turns, -, 2 11 turns | spy: 6 4 turns, 5 5 turns, - | corvette: 6 4 turns, 5 5 turns, - | mixed: 7 3 turns, 5 5 turns, 2 11 turns | balloon: 8 3 turns, 3 7 turns, 1 21 turns";
+
+    static void Aboard(bool on)
+    {
+        Point(missileBoat, "DependentSquadron", on ? missiles : null);
+        Point(missiles, "AircraftCarrierArmy", on ? missileBoat : null);
+    }
+
+    // ---- the screen's data: the game's own round over its snapshots, with the detection screen's the only one in it ----
+    static void BuildScreen()
+    {
+        var sandbox = T("Amplitude.Mercury.Sandbox.Sandbox");
+        object world = Field(sandbox, "World").GetValue(null);
+        Set(world, "Territories", CastArray(territories, T(SIM + "Territory")));
+        var manager = T("Amplitude.Mercury.Sandbox.SandboxManager");
+        object running = FormatterServices.GetUninitializedObject(sandbox);   // LocalEmpireIndex 0: empire 0 is the player
+        Field(manager, "Sandbox").SetValue(null, running);
+        tSnapshots = T("Amplitude.Mercury.Interop.Snapshots");
+        snapshot = Activator.CreateInstance(T("Amplitude.Mercury.Interop.StealthCursorSnapshot"), true);
+        Field(tSnapshots, "StealthCursorSnapshot").SetValue(null, snapshot);
+        var list = Array.CreateInstance(T("Amplitude.Mercury.Interop.Snapshot"), 1);
+        list.SetValue(snapshot, 0);
+        Field(tSnapshots, "snapshots").SetValue(null, list);
+        snapshot.GetType().BaseType.BaseType.GetMethod("InitializeOnLoad", ALL | BindingFlags.DeclaredOnly).Invoke(snapshot, null);
+    }
+    // one round of the game's synchronization at a simulation frame, then the main thread's side of it: true = the
+    // screen was told that its data changed (which is what makes it redraw)
+    static bool Round(int frame)
+    {
+        Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "Frame").SetValue(null, frame);
+        long before = (long)Get(snapshot, "PresentationSynchronizeCount");
+        tSnapshots.GetMethod("Synchronize", ALL).Invoke(null, null);
+        tSnapshots.GetMethod("Present", ALL).Invoke(null, null);
+        return (long)Get(snapshot, "PresentationSynchronizeCount") != before;
+    }
+    // runs behind HAF's own prefix of the round, in front of the first screen's copy
+    static int frameAtRoundStart; static bool openInsideRound;
+    public static void RoundStarts()
+    {
+        frameAtRoundStart = (int)Get(ancillary, "frame");
+        if (openInsideRound) { openInsideRound = false; Call(snapshot, "Start"); }
+    }
+    // the definitions of this drill in the game's own database class, where the game keeps every unit and district
+    static void LoadDefinitions()
+    {
+        var databases = T("Amplitude.Framework.Databases");
+        var element = T(DATA + "ConstructibleDefinition");
+        var make = databases.GetMethods(ALL).First(m => m.Name == "GetDatabase" && m.IsGenericMethodDefinition).MakeGenericMethod(element);
+        object database = make.Invoke(null, new object[] { true });
+        foreach (var d in definitions.Values) Call(database, "Add", d);
+    }
+    static int frameNumber = 100;
+    static void Publish() => NavalStealth.Publish(++frameNumber);
+    static Array CastArray(object[] items, Type element) { var a = Array.CreateInstance(element, items.Length); items.CopyTo(a, 0); return a; }
+    static string ConcreteDistrictDefinition()
+    {
+        var baseType = T(DATA + "DistrictDefinition");
+        return dataAsm.GetTypes().First(t => !t.IsAbstract && baseType.IsAssignableFrom(t)).FullName;
+    }
+
+    // ---- the game's methods under test ----
+    static int Regen(object collection, int territory) =>
+        Raw(tAncillary.GetMethod("GetUnitCollectionStealthRegenFromSpecificTerritory", ALL).Invoke(ancillary, new object[] { collection, (short)territory }));
+    static int TurnsLeft(object collection, int territory) =>
+        (int)tAncillary.GetMethod("GetNumberOfTurnBeforeStealthDepleted", ALL).Invoke(ancillary, new object[] { collection, (short)territory, FP(0) });
+    static int TurnsToFull(object collection, int territory) =>
+        (int)tAncillary.GetMethod("GetNumberOfTurnBeforeStealthReplenished", ALL).Invoke(ancillary, new object[] { collection, (short)territory, FP(3000) });
+    static bool UnderDetection(object collection) =>
+        (Convert.ToInt32(tAncillary.GetMethod("GetStealthRegenFailureFlag", ALL).Invoke(null, new object[] { collection, false })) & 8) != 0;
+    static int Exhausts(object collection, object record) =>
+        (int)tAncillary.GetMethod("GetTurnBeforeExhaustingStealth", ALL).Invoke(null, new object[] { collection, record });
+    static void Turn()
+    {
+        var m = tAncillary.GetMethod("NewTurnBegin_UpdateStealth", ALL);
+        m.Invoke(ancillary, new object[] { Activator.CreateInstance(m.GetParameters()[0].ParameterType), "drill" });
+        Refresh();
+    }
+    static string Stealth(params object[] armies) => string.Join(" ", armies.Select(a => (Value(a, "StealthValue") / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    static string Vanilla()
+    {
+        ResetStealth();
+        string before = $"regen {Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Regen(spyArmy, 1)} | turns {TurnsLeft(subArmy, 0)} {TurnsLeft(spyArmy, 0)} {TurnsLeft(spyArmy, 1)}" +
+                        $" | under {UnderDetection(subArmy)} {UnderDetection(spyArmy)} {UnderDetection(farSub)} {UnderDetection(farSpy)} {UnderDetection(seaplanes)}" +
+                        $" | exhausts {Exhausts(subArmy, records[0 * E + 1])} | to full {TurnsToFull(subArmy, 0) == int.MaxValue} {TurnsToFull(farSub, 2) == int.MaxValue}";
+        Turn();
+        string after = Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) + " | far " + Stealth(farSub, farSpy) + " | air " + Stealth(seaplanes, bombers) + " | aboard " + Stealth(missileBoat, missiles) + " | patrol only " + Stealth(lone, loneWing) + " | ghosts " + Stealth(ghost, phantom, balloon);
+        ResetStealth();
+        return before + " | after a turn " + after;
+    }
+    // every hidden army or squadron loses the regular 6 in territory 0 (empire 1: scout 5 + buoy 1), would lose 9
+    // in territory 1 ((scout 5 + buoy 1) x 1.5), and loses 5 in territory 2 (a scout): whatever it is; in territory 3
+    // (a plane that detects nothing) it regains its 3
+    const string VanillaExpected = "regen -6000 -6000 -9000 | turns 4 4 3 | under True True True True True | exhausts 4 | to full True True" +
+                                   " | after a turn 15 15 15 15 | far 16 16 | air 15 15 | aboard 16 16 | patrol only 24 24 | ghosts 15 16 15";
+
+    // each from a full 21, on the first tile (a scout, a destroyer, a buoy, a patrol plane) and on the second (a scout)
+    static string Strikes()
+    {
+        var said = new List<string>();
+        foreach (var (name, squadron) in new[] { ("ghost", ghost), ("bombers", bombers), ("phantom", phantom), ("cruise", cruise) })
+        {
+            ResetStealth(); string near = Strike(squadron, 0);
+            ResetStealth(); said.Add($"{name}: {near}, {Strike(squadron, 1)}");
+        }
+        ResetStealth();
+        return string.Join(" | ", said);
+    }
+    const string StrikesVanilla = "ghost: hidden 21, hidden 21 | bombers: hidden 21, hidden 21 | phantom: hidden 21, hidden 21 | cruise: hidden 21, hidden 21";
+
+    static int Main(string[] args)
+    {
+        if (args.Length < 2 || !Directory.Exists(args[0]) || !Directory.Exists(args[1])) { Console.WriteLine("usage: <Humankind_Data/Managed> <scratch folder>"); return 2; }
+        Managed = args[0];
+        AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
+        {
+            var f = Path.Combine(Managed, new AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(f) ? Assembly.LoadFrom(f) : null;
+        };
+        try { return Run(args[1]); }
+        catch (Exception ex)
+        {
+            Console.WriteLine("DRILL FAIL (unexpected: " + (ex is TargetInvocationException t && t.InnerException != null ? t.InnerException : ex) + ")");
+            return 1;
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int Run(string scratch)
+    {
+        bool mono = Type.GetType("Mono.Runtime") != null;
+        Console.WriteLine("runtime: " + (mono ? "Mono" : ".NET Framework") + (IntPtr.Size == 8 ? " 64-bit" : " 32-bit"));
+        if (!mono) { Console.WriteLine("DRILL FAIL (this drill runs on Mono only: .NET Framework cannot load every type of the game's simulation assembly, and the engine scans them all)"); return 1; }
+        bool noFile = Environment.GetEnvironmentVariable("HAF_DRILL_STAGE") == "nofile";
+        framework = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Framework.dll"));
+        firstpass = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Firstpass.dll"));
+        dataAsm = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Data.dll"));
+        amplitude = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.dll"));
+        screens = Assembly.LoadFrom(Path.Combine(Managed, "Assembly-CSharp.dll"));   // the Intelligence screen's widgets
+        tController = T(FWS + "SimulationController"); tStaticString = T("Amplitude.StaticString"); tFixed = T("Amplitude.FixedPoint");
+        tAncillary = T(SIM + "StealthAncillary");
+
+        var logSource = new BepInEx.Logging.ManualLogSource("drill");
+        logSource.LogEvent += (s, e) => { log.Add(e.Level + ": " + e.Data); Console.WriteLine("      log " + e.Level + ": " + e.Data); };
+        Plugin.Log = logSource;
+        typeof(BepInEx.Paths).GetProperty("ConfigPath", ALL).SetValue(null, scratch, null);
+        string file = Path.Combine(scratch, R.FileName);
+        if (File.Exists(file)) File.Delete(file);
+
+        var h = new Harmony("drill");
+        var skip = new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(Skip)));
+        var tEntity = T(SIM + "SimulationEntity");
+        h.Patch(tEntity.GetMethod("OnAllocated", ALL | BindingFlags.DeclaredOnly), prefix: skip);
+        h.Patch(tEntity.GetMethod("OnRefreshed", ALL | BindingFlags.DeclaredOnly), prefix: skip);
+        h.Patch(tAncillary.GetMethod("UpdateStealthStatus", ALL), prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(Status))));
+        h.Patch(AccessTools.Method(tEntity, "TryRemoveStatus", new[] { tStaticString, Field(tEntity, "GUID").FieldType }), prefix: skip);
+        var tCollection = T(SIM + "UnitCollection");
+        h.Patch(AccessTools.Method(tCollection, "HasStatus", new[] { tStaticString }), prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(Invisible))));
+        h.Patch(AccessTools.Method(tController, "ExecuteRpnDefintion", new[] { tStaticString, T(FWS + "BaseSimulationEntity"), T(FWS + "BaseSimulationEntity"), tFixed.MakeArrayType() }),
+                prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(Experience))));
+        tController.GetMethod("Initialize", ALL).Invoke(null, null);
+        repository = Field(tController, "EntityRepository").GetValue(null);
+        BuildWorld();
+        BuildScreen();
+        BuildStrikes();
+        BuildHint(h);
+
+        Console.WriteLine("--- CONTROL: the game's own code, HAF's hooks not applied ---");
+        Check("the fixture: empire 1's detection is 6 in territory 0 (scout 5 + buoy 1), 9 in territory 1 ((scout 5 + buoy 1) x 1.5), 5 in territory 2; empire 2's is 1",
+              Value(records[0 * E + 1], "DetectionForTerritory") == 6000 && Value(records[1 * E + 1], "DetectionForTerritory") == 9000
+              && Value(records[2 * E + 1], "DetectionForTerritory") == 5000 && Value(records[0 * E + 2], "DetectionForTerritory") == 1000,
+              $"{Value(records[0 * E + 1], "DetectionForTerritory")} {Value(records[1 * E + 1], "DetectionForTerritory")} {Value(records[2 * E + 1], "DetectionForTerritory")} {Value(records[0 * E + 2], "DetectionForTerritory")}");
+        Check("the fixture: every hidden army and squadron holds 21 stealth of 30",
+              Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy, farSub, farSpy, seaplanes, bombers) == "21 21 21 21 21 21 21 21" && Value(subArmy, "StealthMax") == 30000 && Value(seaplanes, "StealthMax") == 30000,
+              Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy, farSub, farSpy, seaplanes, bombers));
+        string vanilla = Vanilla();
+        Check("vanilla: the submarine, the spy and both squadrons lose the same 6 a turn, the two where only a scout watches the same 5; all under detection", vanilla == VanillaExpected, vanilla);
+        string warnings = Warnings();
+        Check("vanilla: both warnings of a new turn and the infiltration's detection follow the regular value for every army and squadron", warnings == WarningsVanilla, warnings);
+
+        string strikes = Strikes();
+        Check("vanilla: a hidden squadron strikes hidden, whatever watches the target, and loses nothing", strikes == StrikesVanilla, strikes);
+        SetStealth(0);
+        strikes = Strike(ghost, 0);
+        Check("vanilla: a squadron that is found already strikes seen", strikes == "seen 0", strikes);
+        ResetStealth();
+        Set(cruise, "LastStealthValue", FP(21000));
+        SetOne(UnitOf(cruise, 0), 0);
+        striking = true;
+        try { tAncillary.GetMethod("UpdateStealthStatus", ALL).Invoke(null, new[] { cruise, true }); } finally { striking = false; }
+        Check("vanilla: the moment missiles aboard a submarine are found the game takes the submarine's stealth too", Stealth(cruiseBoat) == "0", Stealth(cruiseBoat));
+        ResetStealth(); Mail(0, "");
+
+        Call(snapshot, "Start");
+        Round(100);
+        string hints = Hints();
+        Check("vanilla: the hint under the cursor counts with the regular value for every army", hints == HintsVanilla, hints);
+        Call(snapshot, "Stop");
+
+        // ---- the hooks, as Plugin.cs applies them ----
+        if (!noFile)
+            File.WriteAllText(file, @"{
+              ""revealedBy"": { ""land"": ""land"", ""sea"": ""naval"", ""air"": ""land"", ""units"": { ""NavalUnit_Corvette"": ""land"", ""AirUnit_SeaPlane"": ""naval"",
+                                              ""AirUnit_Ghost"": ""air"", ""AirUnit_Phantom"": [ ""naval"", ""air"" ], ""AirUnit_Cruise"": ""air"", ""LandUnit_Balloon"": ""air"" } },
+              ""navalDetection"": { ""shareOfRegular"": { ""land"": 0, ""sea"": 1, ""air"": 0, ""districts"": 0 },
+                                    ""units"": { ""NavalUnit_Hunter"": 9, ""AirUnit_Patrol"": 2, ""NavalUnit_Typo"": 1 }, ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Listening"": 5 } },
+              ""airDetection"": { ""shareOfRegular"": { ""air"": 1 }, ""units"": { ""LandUnit_Scout"": 3, ""AirUnit_Patrol"": 1, ""NavalUnit_Hunter"": 6 }, ""districts"": { ""Extension_Buoy"": 4 },
+                                  ""infrastructure"": { ""Infrastructure_Radar1"": 2, ""Infrastructure_Radar2"": 4, ""Infrastructure_Typo"": 9 } } }");
+        int applied = 0;
+        foreach (var hook in new[] { typeof(Hk_NavalStealthRule), typeof(Hk_NavalStealthAirStrike), typeof(Hk_NavalStealthTable), typeof(Hk_NavalStealthPin), typeof(Hk_NavalStealthPopupAsk), typeof(Hk_NavalStealthLabels), typeof(Hk_NavalStealthMoveHint) })
+        {
+            var patched = h.CreateClassProcessor(hook).Patch();
+            applied += patched?.Count ?? 0;
+            Console.WriteLine($"      {hook.Name}: {patched?.Count ?? 0} method(s)");
+        }
+        Check("the seven hook classes patched 9 + 1 + 2 + 1 + 1 + 2 + 1 methods of the game", applied == 17, applied.ToString());
+        Check("eleven detection reads were rewritten, in nine methods", log.Any(l => l.Contains("hooked 11 detection reads in 9 methods")), string.Join(" / ", log));
+        Check("no warning or error while hooking", !log.Any(l => l.StartsWith("Warning") || l.StartsWith("Error")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
+
+        if (noFile)
+        {
+            Console.WriteLine("--- HOOKED, NO FILE: every rewritten method must still be the game's ---");
+            Check("without the file the feature is not live, and the log says why", !NavalStealth.Live && log.Any(l => l.Contains("no " + R.FileName + " in BepInEx/config")), string.Join(" / ", log));
+            string same = Vanilla();
+            Check("hooked without a file: the same numbers as the unhooked game, through the rewritten methods", same == VanillaExpected, same);
+            same = Warnings();
+            Check("... and the same warnings and infiltration detection", same == WarningsVanilla, same);
+            same = Strikes();
+            Check("... and the same air strikes", same == StrikesVanilla, same);
+            Call(snapshot, "Start");
+            Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "Frame").SetValue(null, 200);
+            Call(ancillary, "Dirtyfy");   // the game's own word that detection changed (the control has shown the screen once already)
+            bool copied = Round(200);
+            Check("no naval value is published, and the game's own copy for the screen still runs", copied && Own(0, 1) == 0 && Against(0, 0) == 0 && OwnAir(0, 1) == 0 && AgainstAir(0, 0) == 0);
+            hints = Hints();
+            Check("... and the hint under the cursor is the game's", hints == HintsVanilla, hints);
+            string plain = $"{Pin(0, true, 0)}; {SelectedLine(0, 1)}; {Popup(0, 0)}; {about}";
+            Check("... and so are the pin, the selected territory's line and the popup", plain == "6 [StealthDetection]; 0; 0 | 4; " + NoOther, plain);
+            return Finish();
+        }
+
+        Console.WriteLine("--- HOOKED, WITH THE FILE ---");
+        Check("with the file the feature is live", NavalStealth.Live);
+        Check("the file's settings were logged", log.Any(l => l.Contains("revealed by - land land, sea naval, air land, 6 unit line(s)") && l.Contains("own values - naval 3 unit(s), 1 district(s), 1 infrastructure(s), air 3 unit(s), 1 district(s), 3 infrastructure(s)")), string.Join(" / ", log));
+        // empire 1 in territory 0: regular 6; naval = destroyer 3 (sea: its whole regular value; the scout beside it is land: none)
+        //                          + patrol plane 2 (its own value) + buoy 2 (its own value) = 7. Empire 2 is a protected partner.
+        ResetStealth();
+        Check("regeneration shown: the submarine -7 (naval), the spy -6 (regular), the corvette -6 (its own line: regular), the mixed army -7 (the higher)",
+              Regen(subArmy, 0) == -7000 && Regen(spyArmy, 0) == -6000 && Regen(corvetteArmy, 0) == -6000 && Regen(mixedArmy, 0) == -7000,
+              $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Regen(corvetteArmy, 0)} {Regen(mixedArmy, 0)}");
+        Check("turns left of 21: submarine 3 (21/7), spy 4 (21/6), corvette 4, mixed 3",
+              TurnsLeft(subArmy, 0) == 3 && TurnsLeft(spyArmy, 0) == 4 && TurnsLeft(corvetteArmy, 0) == 4 && TurnsLeft(mixedArmy, 0) == 3,
+              $"{TurnsLeft(subArmy, 0)} {TurnsLeft(spyArmy, 0)} {TurnsLeft(corvetteArmy, 0)} {TurnsLeft(mixedArmy, 0)}");
+        Check("the countdown the warnings use: submarine 3, spy 4", Exhausts(subArmy, records[0 * E + 1]) == 3 && Exhausts(spyArmy, records[0 * E + 1]) == 4,
+              $"{Exhausts(subArmy, records[0 * E + 1])} {Exhausts(spyArmy, records[0 * E + 1])}");
+        Check("both are under detection in territory 0; where only a scout watches the spy is and the submarine is NOT",
+              UnderDetection(subArmy) && UnderDetection(spyArmy) && UnderDetection(farSpy) && !UnderDetection(farSub),
+              $"{UnderDetection(subArmy)} {UnderDetection(spyArmy)} {UnderDetection(farSpy)} {UnderDetection(farSub)}");
+        Check("under detection nothing regenerates: turns to full is 'never' for both; the far submarine is full again in 3 turns (9 at 3 a turn)",
+              TurnsToFull(subArmy, 0) == int.MaxValue && TurnsToFull(spyArmy, 0) == int.MaxValue && TurnsToFull(farSub, 2) == 3,
+              $"{TurnsToFull(subArmy, 0)} {TurnsToFull(spyArmy, 0)} {TurnsToFull(farSub, 2)}");
+        Turn();
+        Check("THE TURN: the submarine falls 21 -> 14, the spy -> 15, the corvette -> 15, both units of the mixed army -> 14",
+              Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "14 15 15 14", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        Check("THE TURN, where only a scout watches: the submarine is not found and REGAINS 3 (21 -> 24), the spy beside it falls to 16",
+              Stealth(farSub, farSpy) == "24 16", Stealth(farSub, farSpy));
+        Check("THE TURN, squadrons: the seaplanes (found by the naval value, their own line) fall to 14, the bombers to 15",
+              Stealth(seaplanes, bombers) == "14 15", Stealth(seaplanes, bombers));
+        Check("THE TURN, where the regular detection is 0 and a patrol plane's fixed naval 2 is all there is: the submarine and the seaplanes fall to 19", Stealth(lone, loneWing) == "19 19", Stealth(lone, loneWing));
+        // the air value of empire 1 in territory 0: scout 3 + patrol plane 1 + buoy 4, each by its own line = 8; in territory 2 the scout's 3
+        Check("THE TURN, found by the air value: the ghosts fall to 13 (scout 3 + patrol 1 + buoy 4), the balloon army too; the phantoms, found by naval or air, to 18 where only the scout's air 3 is",
+              Stealth(ghost, balloon, phantom) == "13 13 18", Stealth(ghost, balloon, phantom));
+        Check("... and a unit with two values is found by the higher of them, whichever it is: -8 in territory 0 (naval 7, air 8), -2 under the patrol plane (naval 2, air 1)",
+              Regen(phantom, 0) == -8000 && Regen(phantom, 3) == -2000 && Regen(ghost, 3) == -1000, $"{Regen(phantom, 0)} {Regen(phantom, 3)} {Regen(ghost, 3)}");
+        Turn();
+        Check("a second turn: 7, 9, 9, 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "7 9 9 7", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        Turn(); Turn();
+        Check("found, and never below 0: 0, 0, 0, 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy) == "0 0 0 0", Stealth(subArmy, spyArmy, corvetteArmy, mixedArmy));
+        ResetStealth();
+
+        warnings = Warnings();
+        Check("the warnings and the infiltration: the owner reads 3 turns for the submarine, nothing where only a scout watches it, 11 under the patrol plane; at 7 stealth left the submarine, the mixed army and the seaplanes are warned and the spies are not; at 2 the ones under the patrol plane are too; an infiltration is rated by the same value",
+              warnings == WarningsNaval, warnings);
+
+        // MISSILES ABOARD: the game strips a ship of its stealth the moment the squadron on board is found
+        for (int i = 0; i < 6; i++) Turn();
+        Check("six turns where only a scout watches: the submarine with missiles aboard is still hidden, and so are they (both full again, 30); the spy beside them is found",
+              Stealth(missileBoat, missiles, farSpy) == "30 30 0", Stealth(missileBoat, missiles, farSpy));
+        ResetStealth();
+        Aboard(false);
+        Check("the same missiles off the ship are an air unit again: they would lose the regular 5 there", Regen(missiles, 2) == -5000, Regen(missiles, 2).ToString());
+        Aboard(true);
+        Check("aboard they follow the ship where sonar watches too: -7 in territory 0, like the submarine", Regen(missiles, 0) == -7000 && Regen(missileBoat, 0) == -7000, $"{Regen(missiles, 0)} {Regen(missileBoat, 0)}");
+        ResetStealth();
+
+        // ---- AN AIR STRIKE is looked at where it strikes. Air 8 on the first tile, 3 on the second, 1 on the third ----
+        strikes = Strikes();
+        Check("AN AIR STRIKE: the ghosts lose the target's air detection first, 21 -> 13 and 21 -> 18 (they are based on the first tile both times); the phantoms (found by naval or air) the same; the bombers (found by land) and the missiles aboard a hidden submarine nothing",
+              strikes == "ghost: hidden 13, hidden 18 | bombers: hidden 21, hidden 21 | phantom: hidden 13, hidden 18 | cruise: hidden 21, hidden 21", strikes);
+        Check("... said in the log with its numbers", log.Contains("Info: [NavalStealth] hidden aircraft strike territory 0: air detection 8 there against 21 stealth - still hidden, 13 left"), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
+        string only = Strike(phantom, 2);
+        Check("only the AIR value counts against a strike: the phantoms lose 1 under the patrol plane, not its naval 2", only == "hidden 20", only);
+        ResetStealth(); Mail(0, "");
+        strikes = $"{Strike(ghost, 0)}, {Strike(ghost, 0)}, {Mail(0, Revealed).Count}, {Strike(ghost, 0)}";
+        int told0 = Mail(0, Revealed).Count;
+        strikes += $", {told0}, {Strike(ghost, 0)}, {Mail(0, Revealed).Count}";
+        Check("strike after strike: 13, 5, and the third is SEEN at 0; the owner is told by the game once, then; a fourth is simply seen", strikes == "hidden 13, hidden 5, 0, seen 0, 1, seen 0, 0", strikes);
+        SetStealth(8000); strikes = Strike(ghost, 0);
+        SetStealth(8001); strikes += ", " + Strike(ghost, 0);
+        Check("as much detection as stealth is seen, a thousandth less is not", strikes == "seen 0, hidden 0.001", strikes);
+        ResetStealth(); strikes = Strike(wing, 0);
+        ResetStealth(); strikes += $", {Strike(wing, 0, 2)}";
+        SetStealth(8000); strikes += $", {Strike(wing, 0)}";
+        Check("a wing of two: only the one that strikes loses stealth, both when both do; and the wing is found with its weakest", strikes == "hidden 13+21, hidden 13+13, seen 0+8", strikes);
+        var mixedWing = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Bomber", "U_Sub"),
+                                   Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"));
+        Call(register, "RegisterSimulationEntity", mixedWing);
+        for (int i = 0; i < 2; i++) Call(register, "RegisterSimulationEntity", UnitOf(mixedWing, i));
+        ResetStealth();
+        strikes = Strike(mixedWing, 0);
+        ResetStealth();
+        strikes += ", " + Strike(mixedWing, 0, 2);
+        Check("in a mixed wing, air detection applies to the participating aircraft it can find",
+            strikes == "hidden 21+21, hidden 21+13", strikes);
+        ResetStealth();
+        Point(wing, "AircraftCarrierArmy", cruiseBoat);
+        SetOne(UnitOf(wing, 1), 8000);
+        strikes = $"{Strike(wing, 0)} {Stealth(cruiseBoat)}, {Strike(wing, 0, first: 1)} {Stealth(cruiseBoat)}";
+        Check("aboard a hidden carrier, the strike uses the stealth of the aircraft that actually fly",
+            strikes == "hidden 21+8 21, seen 21+8 21", strikes);
+        Point(wing, "AircraftCarrierArmy", null);
+        SetStealth(9000); strikes = $"{Strike(cruise, 0)} {Stealth(cruiseBoat)}";
+        SetStealth(8000); strikes += $", {Strike(cruise, 0)} {Stealth(cruiseBoat)}";
+        Check("MISSILES FROM A HIDDEN SUBMARINE: with 9 stealth against 8 the strike is hidden, with 8 it is seen; either way the submarine and the missiles keep all of theirs", strikes == "hidden 9 9, seen 8 8", strikes);
+        Check("... and the log says why nothing is taken", log.Any(l => l.EndsWith("against 9 stealth - still hidden (aboard a hidden ship: nothing is taken from either)")) && log.Any(l => l.EndsWith("against 8 stealth - the strike by empire 0 is seen (aboard a hidden ship: nothing is taken from either)")), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
+        ResetStealth(); SetOne(UnitOf(cruiseBoat, 0), 0);
+        strikes = Strike(cruise, 0);
+        Check("from a ship that is found already there is nothing to give away: the missiles lose their stealth like any squadron", strikes == "hidden 13", strikes);
+        // missiles: ability 18 is a missile strike, 17 a nuclear one (which the game announces with its sender)
+        ResetStealth(); var abilities = (bool[])Get(UnitOf(ghost, 0), "TagAsAbilities");
+        abilities[18] = true; strikes = Strike(ghost, 0); abilities[18] = false;
+        ResetStealth(); abilities[17] = true; strikes += ", " + Strike(ghost, 0); abilities[17] = false;
+        Check("a missile strike costs stealth like a bomber's; a nuclear one, which every empire is told of, costs nothing", strikes == "hidden 13, hidden 21", strikes);
+        ResetStealth(); Protect(0, 1, true);
+        int lines = log.Count;
+        strikes = Strike(ghost, 0);
+        Check("an agreement with everyone who watches there: nothing is taken, and nothing is said", strikes == "hidden 21" && log.Count == lines, strikes);
+        Protect(0, 1, false);
+        Check("no warning or error in any of it", !log.Any(l => l.Contains("could not be looked at")));
+        ResetStealth(); Mail(0, "");
+
+        // ---- the screen's data, through the game's own round over its snapshots ----
+        h.Patch(tSnapshots.GetMethod("Synchronize", ALL), prefix: new HarmonyMethod(typeof(NavalStealthGameDrill).GetMethod(nameof(RoundStarts))) { priority = Priority.Last });
+        Round(300);
+        Check("nobody looks at detection: a round of the game's synchronization makes no table", Own(0, 1) == 0 && Against(0, 0) == 0);
+        Check("a file name that is no unit is not claimed while the game's definitions are not there", !log.Any(l => l.Contains("are not units of this game")));
+        LoadDefinitions();
+        Round(301); Round(302);
+        Check("the definitions there: the one wrong name is said, once, without the screen being open", log.Count(l => l.StartsWith("Warning") && l.Contains("1 unit name(s)") && l.EndsWith("(no effect): NavalUnit_Typo")) == 1 && !log.Any(l => l.Contains("district name(s)")),
+              string.Join(" / ", log.Where(l => l.Contains("name(s)"))));
+        Check("... and the wrong name of an infrastructure likewise", log.Count(l => l.StartsWith("Warning") && l.Contains("1 infrastructure name(s)") && l.EndsWith("(no effect): Infrastructure_Typo")) == 1, string.Join(" / ", log.Where(l => l.Contains("name(s)"))));
+        Call(snapshot, "Start");
+        bool told = Round(302);
+        Check("the screen opens, in a frame that has passed already: the table is there and the screen is told", told && Own(0, 1) == 7000 && Against(0, 0) == 7000, $"{told} {Own(0, 1)} {Against(0, 0)}");
+        ResetStealth();
+        hints = Hints();
+        Check("the hint under the cursor, for a move into each territory: the submarine 7 and 3 turns, nothing where only a scout watches, 2 and 11 turns under the patrol plane; the spy as before; the mixed army the higher of both",
+              hints == HintsNaval, hints);
+        // ---- what the labels say, written by the game's own methods ----
+        string said = $"{Pin(0, true, 0)}; {Pin(0, false, 1)}; {Pin(2, true, 0)}; {Pin(2, false, 0)}";
+        Check("the pin: the hostile naval 7 and air 8 on a second line under the regular 6; with the switch the other way the player's own; 0 and 3 where only a scout watches; and the game's text alone where there is neither",
+              said == "6 [StealthDetection]/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6 [StealthDetection]/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6 [StealthDetection]/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; 6 [StealthDetection]", said);
+        said = $"{SelectedLine(0, 1)}; {SelectedLine(2, 1)}";
+        Check("the selected territory's line: your own naval 7 and air 8, and a naval 0 said where only a scout watches", said == "Land 0  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>; Land 0  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 3</c>", said);
+        said = Popup(0, 0);
+        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7 and air 8, your own 0 and 0", said == "Land 0  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c> | Land 4  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", said);
+        Check("... and it says what the three numbers are, behind the game's own sentence",
+              about == NoOther + "\n<c=FFFFFF>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. Hidden aircraft lose that much stealth when they strike here.\nSome units have a setting of their own.", about);
+        said = $"{Popup(0, 1)}; {Popup(2, 0)}";
+        Check("the popup for the empire that watches: your own naval 7 and air 8, and 9 and 6 against it (the third empire's hunter); and for the territory where only a scout watches: air 3 alone",
+              said == "Land 0  <c=6EC6FF>Naval 9</c>  <c=F2C14E>Air 6</c> | Land 4  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>; Land 0  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 3</c> | Land 4  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", said);
+        said = $"{Popup(99, 0)}; {about}; {Popup(0, 0, otherPopupAsks: true)}";
+        Check("a territory the table does not have, or a popup that was not the last to ask: the game's own text, no number made up", said == "0 | 4; " + NoOther + "; 0 | 4", said);
+        Check("nothing happened (the next frame is the same world): the screen is not told", !Round(303));
+        // the agreement that shields empire 0 from empire 2 ends: the regular best stays empire 1's 6, the naval best becomes 9
+        Protect(0, 2, false);
+        told = Round(304);
+        Check("a change of the naval value ALONE reaches the screen in the frame it happens in: 9, and the screen is told", told && Against(0, 0) == 9000, $"{told} {Against(0, 0)}");
+        Check("... and is said before the FIRST screen of the round copies (the forces list copies ahead of the detection screen)", frameAtRoundStart == 304, frameAtRoundStart.ToString());
+        Protect(0, 2, true);
+        told = Round(305);
+        Check("... and the next change right after it does too, with no wait: 7, and the screen is told", told && Against(0, 0) == 7000, $"{told} {Against(0, 0)}");
+        Call(snapshot, "Stop");
+        Protect(0, 2, false);
+        Round(306);
+        Check("the screen closed: no table is made any more", Against(0, 0) == 7000, Against(0, 0).ToString());
+        openInsideRound = true;
+        told = Round(307);
+        Check("the screen opened just after a round began: its own copy in that round has the table", told && Against(0, 0) == 9000 && !openInsideRound, $"{told} {Against(0, 0)}");
+        Call(snapshot, "Stop");
+        int cleared = SessionState.Reset(SessionScope.Model);
+        bool gone = Own(0, 1) == 0;
+        Call(snapshot, "Start");
+        Protect(0, 2, true);
+        Round(307);
+        Check("a new session zeroes the table, and it is made again even when its frame number is the last one's", cleared > 0 && gone && Own(0, 1) == 7000, $"{gone} {Own(0, 1)}");
+        Call(snapshot, "Stop");
+        frameNumber = 400;
+
+        // territory 1: a scout, a destroyer and a buoy under a 1.5 factor. Regular (5 + 1) x 1.5 = 9, naval (3 + 2) x 1.5 = 7.5.
+        Check("a territory with a 1.5 detection factor: the spy would lose 9 there, the submarine 7.5 (destroyer 3 + the buoy's fixed 2, both under the factor), the mixed army 9 (there the regular value is the higher)",
+              Regen(spyArmy, 1) == -9000 && Regen(subArmy, 1) == -7500 && Regen(mixedArmy, 1) == -9000 && TurnsLeft(spyArmy, 1) == 3 && TurnsLeft(subArmy, 1) == 3,
+              $"{Regen(spyArmy, 1)} {Regen(subArmy, 1)} {Regen(mixedArmy, 1)} | {TurnsLeft(spyArmy, 1)} {TurnsLeft(subArmy, 1)}");
+        // territory 2: empire 1 has only a scout there. Regular 5, naval 0.
+        Check("a territory with a scout only: the spy would lose 5 there, the submarine nothing, ever",
+              Regen(spyArmy, 2) == -5000 && Regen(subArmy, 2) >= 0 && TurnsLeft(spyArmy, 2) == 5 && TurnsLeft(subArmy, 2) == int.MaxValue,
+              $"{Regen(spyArmy, 2)} {Regen(subArmy, 2)} | {TurnsLeft(spyArmy, 2)} {TurnsLeft(subArmy, 2)}");
+
+        // the agreement ends: empire 2's hunter (naval 9, regular 1) now counts. The regular best is still empire 1's 6.
+        Protect(0, 2, false);
+        Check("another empire leads the naval value: the submarine -9 (empire 2's hunter), the spy still -6 and the ghosts still -8 (empire 1 leads the other two values)",
+              Regen(ghost, 0) == -8000 && Regen(subArmy, 0) == -9000 && Regen(spyArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 3 && Regen(mixedArmy, 0) == -9000,
+              $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {TurnsLeft(subArmy, 0)} {Regen(mixedArmy, 0)} {Regen(ghost, 0)}");
+        Publish();
+        Check("the table: own naval value per empire in territory 0 is 0, 7, 9; in territory 1 only empire 1's 7.5; in territory 2 nothing; in territory 3 empire 1's 2",
+              Own(0, 0) == 0 && Own(0, 1) == 7000 && Own(0, 2) == 9000
+              && Own(1, 0) == 0 && Own(1, 1) == 7500 && Own(1, 2) == 0 && Against(1, 0) == 7500
+              && Own(2, 0) + Own(2, 1) + Own(2, 2) + Against(2, 0) == 0
+              && Own(3, 1) == 2000 && Against(3, 0) == 2000,
+              $"{Own(0, 0)} {Own(0, 1)} {Own(0, 2)} | {Own(1, 1)} {Against(1, 0)} | {Own(2, 1)}");
+        Check("the table: the best hostile naval value in territory 0 is 9 against empire 0, 9 against empire 1, 7 against empire 2",
+              Against(0, 0) == 9000 && Against(0, 1) == 9000 && Against(0, 2) == 7000,
+              $"{Against(0, 0)} {Against(0, 1)} {Against(0, 2)}");
+        Check("the table, air: own 0, 8, 6 in territory 0; empire 1's 10.5 in territory 1 ((scout 3 + buoy 4) x 1.5), 3 in territory 2, 1 in territory 3; the best hostile one in territory 0 is 8, 6 and 8",
+              OwnAir(0, 0) == 0 && OwnAir(0, 1) == 8000 && OwnAir(0, 2) == 6000 && OwnAir(1, 1) == 10500 && OwnAir(2, 1) == 3000 && OwnAir(3, 1) == 1000
+              && AgainstAir(0, 0) == 8000 && AgainstAir(0, 1) == 6000 && AgainstAir(0, 2) == 8000 && AgainstAir(1, 0) == 10500,
+              $"{OwnAir(0, 0)} {OwnAir(0, 1)} {OwnAir(0, 2)} | {OwnAir(1, 1)} {OwnAir(2, 1)} {OwnAir(3, 1)} | {AgainstAir(0, 0)} {AgainstAir(0, 1)} {AgainstAir(0, 2)}");
+        Protect(0, 2, true);
+        Publish();
+        Check("the agreement back: 7 against empire 0, and an index outside the table is 0",
+              Against(0, 0) == 7000 && Own(TERRITORIES, 1) == 0 && Own(0, 3) == 0 && Against(-1, 0) == 0 && Own(0, -1) == 0,
+              Against(0, 0).ToString());
+        // the screen redraws its pins only when the game's stealth frame moves: a changed table moves it, an equal one does not
+        var fSandboxFrame = Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "Frame");
+        Func<int> stealthFrame = () => (int)Get(ancillary, "frame");
+        fSandboxFrame.SetValue(null, 41);
+        Protect(0, 2, false);
+        Publish();
+        int moved = stealthFrame();
+        fSandboxFrame.SetValue(null, 42);
+        Publish();
+        int still = stealthFrame();
+        Protect(0, 2, true);
+        Publish();
+        Check("a changed table tells the game's stealth data it changed (its frame moves to the sandbox's), an unchanged one does not",
+              moved == 41 && still == 41 && stealthFrame() == 42, $"{moved} {still} {stealthFrame()}");
+
+        // an inactive buoy gives nothing: the game counts a district's detection only while its status is None
+        var fStatus = Field(buoy.GetType(), "DistrictStatus");
+        fStatus.SetValue(buoy, Enum.ToObject(fStatus.FieldType, 1));
+        Check("the buoy inactive: the submarine -5 (destroyer 3 + patrol 2), the ghosts -4 (scout 3 + patrol 1)", Regen(subArmy, 0) == -5000 && Regen(ghost, 0) == -4000, $"{Regen(subArmy, 0)} {Regen(ghost, 0)}");
+        fStatus.SetValue(buoy, Enum.ToObject(fStatus.FieldType, 0));
+
+        // ---- infrastructure: empire 1's city, to which every territory belongs, builds a radar in two steps (air 2 + 4), a
+        // listening post (naval 5) and something the file does not name ----
+        Func<string> built = () => { ResetStealth(); return $"{Regen(subArmy, 0)} {Regen(ghost, 0)} {Regen(spyArmy, 0)} | {Regen(subArmy, 1)} {Regen(ghost, 1)} | {Regen(farSub, 2)} {Regen(ghost, 2)} | {Regen(lone, 3)} {Regen(ghost, 3)}"; };
+        string without = built();
+        Build("Family_Radar", "Infrastructure_Radar1", "Infrastructure_Radar2");
+        Build("Family_Plain", "Infrastructure_Plain");
+        Build("Family_Listening", "Infrastructure_Listening");
+        string with = built();
+        Check("INFRASTRUCTURE: the city's radar (both steps, 2 + 4) and listening post (5) come on top in every territory of the city: naval 7 -> 12, 7.5 -> 15 (under the 1.5 factor), 0 -> 5, 2 -> 7; air 8 -> 14, 10.5 -> 19.5, 3 -> 9, 1 -> 7; the spy's 6 stays",
+              without == "-7000 -8000 -6000 | -7500 -10500 | 3000 -3000 | -2000 -1000" && with == "-12000 -14000 -6000 | -15000 -19500 | -5000 -9000 | -7000 -7000", without + "  ->  " + with);
+        Publish();
+        Check("... and stand in the table, for the city's own empire alone", Own(0, 1) == 12000 && OwnAir(0, 1) == 14000 && Own(2, 1) == 5000 && OwnAir(3, 1) == 7000 && Own(0, 0) == 0 && Own(0, 2) == 9000 && OwnAir(0, 2) == 6000 && Own(2, 2) == 0,
+              $"{Own(0, 1)} {OwnAir(0, 1)} {Own(2, 1)} {OwnAir(3, 1)} | {Own(0, 0)} {Own(0, 2)} {OwnAir(0, 2)} {Own(2, 2)}");
+        Point(city, "Empire", empires[2]);
+        with = built();
+        Publish();
+        Check("the city taken by empire 2 (which has an agreement with empire 0): the submarine and the ghosts are back to what empire 1 has standing there, and the infrastructure is empire 2's",
+              with == without && Own(0, 1) == 7000 && Own(0, 2) == 14000 && OwnAir(0, 2) == 12000 && Own(3, 2) == 5000 && Against(0, 1) == 14000, $"{with} | {Own(0, 1)} {Own(0, 2)} {OwnAir(0, 2)} {Own(3, 2)} {Against(0, 1)}");
+        Point(city, "Empire", empires[1]);
+        object reference = Get(territories[3], "AdministrativeDistrict"), centre = reference.GetType().GetProperty("Entity", ALL).GetValue(reference, null);
+        Point(territories[3], "AdministrativeDistrict", null);
+        Check("a territory that belongs to no city gets nothing from it: naval 2 and air 1 there as before, the others keep theirs", Regen(lone, 3) == -2000 && Regen(ghost, 3) == -1000 && Regen(farSub, 2) == -5000, $"{Regen(lone, 3)} {Regen(ghost, 3)} {Regen(farSub, 2)}");
+        Point(territories[3], "AdministrativeDistrict", centre);
+
+        // ---- a game that changed is refused whole ----
+        var bound = NavalStealth.BoundForTests;
+        var turnMethod = bound.Targets.First(m => m.Name == "NewTurnBegin_UpdateStealth");
+        var code = PatchProcessor.GetOriginalInstructions(turnMethod);
+        Type army = T(SIM + "Army"), squadron = T(SIM + "Squadron");
+        Check("the turn pass's two reads are found for an army, then a squadron", Throws(() => NavalStealth.FindSites(code, turnMethod, bound, new[] { army, squadron })) == "");
+        string swapped = Throws(() => NavalStealth.FindSites(code, turnMethod, bound, new[] { squadron, army }));
+        Check("the same method with the reads expected the other way round is refused", swapped.Contains("detection read 1 is for the type Army, expected the type Squadron"), swapped);
+        string fewer = Throws(() => NavalStealth.FindSites(code, turnMethod, bound, new[] { army }));
+        Check("... and with one read too many", fewer.Contains("expected no further read"), fewer);
+        string more = Throws(() => NavalStealth.FindSites(code, turnMethod, bound, new[] { army, squadron, army }));
+        Check("... and with one read too few", more.Contains("2 detection read(s), expected 3"), more);
+
+        // ---- what a read costs while the feature is live (a measurement, not a check: it depends on the machine) ----
+        ResetStealth();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        const int rounds = 200000;
+        int sum = 0;
+        for (int i = 0; i < rounds; i++) sum += NavalStealth.RawAgainst(records[0 * E + 1], subArmy);
+        double navalNs = watch.Elapsed.TotalMilliseconds * 1e6 / rounds;
+        watch.Restart();
+        for (int i = 0; i < rounds; i++) sum += NavalStealth.RawAgainst(records[0 * E + 1], spyArmy);
+        double regularNs = watch.Elapsed.TotalMilliseconds * 1e6 / rounds;
+        Console.WriteLine(FormattableString.Invariant($"      measured: one read for a submarine {navalNs:F0} ns, for a spy {regularNs:F0} ns (this fixture: 3 empires, 2 hostile armies of 3 units, 1 district, 1 patrol unit in the territory, 4 infrastructures in its city)"));
+        if (sum == 0) Console.WriteLine("      (the measured reads returned nothing)");
+        watch.Restart();
+        for (int i = 0; i < 20000; i++) Publish();
+        Console.WriteLine(FormattableString.Invariant($"      measured: one table for the screen {watch.Elapsed.TotalMilliseconds * 1000 / 20000:F1} us (3 empires x 4 territories, 6 units, 2 districts and 4 infrastructures that count)"));
+
+        // A later mod can change the instruction sequence while preserving the game's behavior.
+        var other = new Harmony("haf.drill.navalstealth.other");
+        var regenMethod = bound.Targets.First(m => m.Name == "GetUnitCollectionStealthRegenFromSpecificTerritory");
+        string repatch = Throws(() => other.Patch(regenMethod,
+            transpiler: new HarmonyMethod(typeof(NavalStealthGameDrill), nameof(SplitDetectionRead))));
+        Check("a later transpiler that changes the read can still install", repatch == "", repatch);
+        Check("a changed read after going live switches the feature off with one warning", !NavalStealth.Live && log.Count(l => l.StartsWith("Warning") && l.Contains("switched OFF for this launch")) == 1, string.Join(" / ", log.Where(l => l.StartsWith("Warning"))));
+        Check("... and every rewritten method is the game's again: the submarine loses the regular 6", Regen(subArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 4, $"{Regen(subArmy, 0)} {TurnsLeft(subArmy, 0)}");
+        strikes = Strikes();
+        Check("... and an air strike goes by the game's own rule", strikes == StrikesVanilla, strikes);
+        other.Unpatch(regenMethod, HarmonyPatchType.Transpiler, other.Id);
+        NavalStealth.Settle(null);
+        Check("... and restoring the original read does not switch it back on", !NavalStealth.Live);
+        return Finish();
+    }
+
+    public static IEnumerable<CodeInstruction> SplitDetectionRead(IEnumerable<CodeInstruction> instructions)
+    {
+        foreach (var instruction in instructions)
+        {
+            yield return instruction;
+            if (instruction.opcode == System.Reflection.Emit.OpCodes.Ldflda && Equals(instruction.operand, NavalStealth.BoundForTests.Detection))
+                yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Nop);
+        }
+    }
+
+    static string Throws(Action a) { try { a(); return ""; } catch (Exception ex) { return ex.Message; } }
+
+    static int Finish()
+    {
+        Console.WriteLine($"{checks} checks, {fails} failed");
+        Console.WriteLine(fails == 0 ? "DRILL PASS" : "DRILL FAIL");
+        return fails == 0 ? 0 : 1;
+    }
+}

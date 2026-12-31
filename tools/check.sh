@@ -581,6 +581,18 @@ push_step run_lane "tech link game drill (the tech screen's link hook against th
 # and for its reason, so it SKIPs when either the game or the Unity editor is missing. After the link drill on the
 # same lane: both build the plugin, and never at once.
 push_step run_lane "tech card image game drill (the tech screen's card image hook against the installed game's assemblies on Unity's Mono: the game's own layout puts a moved image where the Tech Tree window draws it, pooled cards, a failure leaves the card alone, the switch, no list costs nothing; SKIP without the game or the Unity editor)" bash "$ROOT/tools/tech_card_art_game_drill.sh"
+# THE NAVAL STEALTH HOOKS AGAINST THE GAME'S OWN CODE (2026-12-29). The unit suite holds the pure rules
+# (NavalStealthRules: what the file means, a territory's naval and air values, which value wears a unit down); what only the
+# game can show runs here: that the eleven detection reads HAF rewrites are still where they were, that the rewritten
+# methods compile on the game's runtime, and that the game's own turn pass then takes the naval value from a submarine,
+# the air one from a stealth plane and the regular one from a spy. The game's property engine is started for real and its own stealth methods are
+# called on a small world built through its allocator; the control is the same code unhooked (both lose the same).
+# A second process applies the hooks with no file: all nine rewritten methods must give the unhooked
+# numbers. The planted faults it caught are listed in docs/Testing.md. ON UNITY'S
+# 64-BIT MONO ONLY (the engine scans every simulation type and .NET Framework cannot load one of them), so it SKIPs
+# when either the game or the Unity editor is missing. After the card image drill on the same lane: both build the
+# plugin, and never at once.
+push_step run_lane "naval stealth game drill (the naval and air detection values against the installed game's assemblies on Unity's Mono: the game's turn pass takes the naval value from a submarine, the air one from a stealth plane and the regular one from a spy, a unit's own line, a mixed army, a city's infrastructure, another empire leading, no file is vanilla; SKIP without the game or the Unity editor)" bash "$ROOT/tools/naval_stealth_game_drill.sh"
 
 # ==== THE UNITY MODE (HAF_GATE=unity; 2026-12-21, review 8) ====
 # Twenty Unity drills and the .max reader drill ran only when someone typed their names: review 8 found 21 of 45 drills
