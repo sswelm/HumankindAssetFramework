@@ -101,6 +101,37 @@ public class VehicleRigStage4Tests
             }
     }
 
+    [Fact]
+    public void A_singular_oar_bone_requests_Blender_and_skips_the_remaining_action_stages()
+    {
+        var m = new HafModel { Scene = 0 };
+        m.Scenes.Add(new HafScene());
+        Box(m, "Hull", 0, .5f, 0, 4, 1, 2);
+        Box(m, "Oar", 0, 1.2f, 2, .03f, .03f, 2);
+        Box(m, "Banner", 0, 5, 0, .04f, 1, 2);
+        var a = E2Args();
+        Mark(a, "oars", "Oar");
+        Mark(a, "flags", "Banner");
+        var s = BlenderVehicleRig.RunStage1(m, a);
+        BlenderVehicleRig.RunStage2(s, a);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.Null(s.Fallback);
+        var state = Assert.IsType<BlenderVehicleRig.RigState>(s.VehicleState);
+        var oar = Assert.Single(state.Oars);
+        Assert.True(state.FlagClip);
+        s.Armature.Rest.MatrixLocal[state.BoneId[oar.bone]] = new float[16];
+        var source = new BlenderRigAnim.ActionData { Name = "Source" };
+        s.Actions.Add(source);
+
+        BlenderVehicleRig.RunStage4(s, a);
+
+        Assert.Equal("stage 4: the stance axis of a bone with no inverse is not modelled yet", s.Fallback);
+        Assert.Null(s.Dies);
+        Assert.False(s.Exits);
+        Assert.Contains(source, s.Actions);
+        Assert.DoesNotContain(s.Actions, action => action.Name == "Furl");
+    }
+
     [Theory]
     [InlineData("", "", "", "", 12, 270, 0, 24)]
     [InlineData("0", "nan", "inf", "3", 1, 30, 1, 4)]
@@ -189,6 +220,23 @@ public class VehicleRigStage4Tests
         var a = E2Args(); Mark(a, "trails", "Trail"); a.TrailFrames = 100001; a.TrailSpread = enabled ? 35 : 0;
         var s = BlenderVehicleRig.RunStage1(m, a); BlenderVehicleRig.RunStage2(s, a); BlenderVehicleRig.RunStage3(s, a); BlenderVehicleRig.RunStage4(s, a);
         if (enabled) Assert.StartsWith("stage 4: the Deploy or Recoil clip", s.Fallback); else Assert.Null(s.Fallback);
+    }
+
+    [Fact]
+    public void An_object_that_is_neither_a_part_nor_the_armature_is_taken_out_before_the_export()
+    {
+        // no saved recipe and no drill fixture leaves one: stage 3 joins or deletes what it does not keep
+        var m = new HafModel { Scene = 0 }; m.Scenes.Add(new HafScene()); Box(m, "Hull", 0, .5f, 0, 2, 1, 2); Box(m, "Wheel", 1.2f, .4f, 0, .2f, .8f, .8f);
+        var a = E2Args(); Mark(a, "wheels", "Wheel");
+        var s = BlenderVehicleRig.RunStage1(m, a); BlenderVehicleRig.RunStage2(s, a); BlenderVehicleRig.RunStage3(s, a);
+        var kept = s.Objects.Select(o => o.Name).ToArray();
+        var one = new[] { 1f, 0, 0, 0, 0, 1f, 0, 0, 0, 0, 1f, 0, 0, 0, 0, 1f };
+        string name = s.Names.ObjectPool.Unique("Stray");
+        s.Objects.Add(new BlenderRigAnim.SceneObject { Name = name, Type = "EMPTY", World = one, Local = (float[])one.Clone() });
+        BlenderVehicleRig.RunStage4(s, a);
+        Assert.Null(s.Fallback); Assert.Null(s.Dies);
+        Assert.Equal(kept, s.Objects.Select(o => o.Name));
+        Assert.Equal("Stray", s.Names.ObjectPool.Unique("Stray"));   // and its name is free again
     }
 
     [Fact]
