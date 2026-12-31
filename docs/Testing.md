@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 180 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 187 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9119,7 +9119,7 @@ screen's snapshot the only one in it.
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
 game or without a Unity editor the step is a SKIP. Four runs, each a process of its own because the plugin reads its
-file once: 84 checks with the file below, 18 without a file, 48 with the number of units counted and 30 with spies found by
+file once: 86 checks with the file below, 19 without a file, 48 with the number of units counted and 30 with spies found by
 security:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
@@ -9266,6 +9266,13 @@ copied) and in security (each of its three sources, the police of another empire
   unit test that was there already catches it.
 
 The 207 were not run again after those checks were added; the checks only add to what a run looks at.
+
+The popup's line of four values was wider than the popup in the game (2026-12-31), which the drill could not know: it reads
+what a label says, not how wide that is. The game's prefab gives the popup 360 and each of the two lines a picture of the detection sign
+in a margin of 28. The drill's two lines now have that margin and that picture, and it checks that both go
+while the values are there, that the label is told its widest and its smallest letter, and that all of it is given back
+when the popup has no values or the feature is off. Eleven more faults were planted there and in the texts, and six earlier ones again: all caught. The width the
+letters really take is still for the eye.
 
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
 not the bombs, the report or the diplomacy after it. That those go by `AirStrike.IsInvisible` was read in the game's

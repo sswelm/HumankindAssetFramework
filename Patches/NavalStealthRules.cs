@@ -59,26 +59,42 @@ namespace HumankindAssetFramework
 
         /// <summary>The same for the pin's popup and the selected territory's line, which have the room for words. "Land" is the
         /// regular value's name there: what else it finds is in the popup's sentence (Explain).</summary>
-        internal const string DefaultLabelText = LandColour + "Land {0}" + ColourEnd + "  " + NavalColour + "Naval {1}" + ColourEnd + "  " + AirColour + "Air {2}" + ColourEnd;
+        internal const string DefaultLabelText = LandColour + "Land {0}" + ColourEnd + " " + NavalColour + "Naval {1}" + ColourEnd + " " + AirColour + "Air {2}" + ColourEnd;
 
         /// <summary>The label text of an earlier build, "Land" without a colour. A config file keeps the default it was made with,
-        /// so this one, left as it was, means the default of today.</summary>
-        internal const string EarlierLabelText = "Land {0}  " + NavalColour + "Naval {1}" + ColourEnd + "  " + AirColour + "Air {2}" + ColourEnd;
+        /// so this one, left as it was, means the default of today. Written with single spaces: both were made with two between
+        /// the values, and are compared without looking at that.</summary>
+        internal const string EarlierLabelText = "Land {0} " + NavalColour + "Naval {1}" + ColourEnd + " " + AirColour + "Air {2}" + ColourEnd;
+        static string SingleSpaced(string s)
+        {
+            s = s.Trim();
+            while (s.IndexOf("  ", StringComparison.Ordinal) >= 0) s = s.Replace("  ", " ");
+            return s;
+        }
 
         /// <summary>The two texts while the file uses security detection: {3} = the security value. The pin has no room for three
         /// numbers in a row, so it is two by two there: land and security above, naval and air below.</summary>
         internal const string SecurityPinText = "{0}  " + SecurityColour + "{3}" + ColourEnd + "\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
-        internal const string SecurityLabelText = DefaultLabelText + "  " + SecurityColour + "Security {3}" + ColourEnd;
+        internal const string SecurityLabelText = DefaultLabelText + " " + SecurityColour + "Security {3}" + ColourEnd;
 
         /// <summary>The format to use: a person's own text as it is, with the security value behind it when it has no {3}. The
         /// default (also as an older config file holds it) becomes the text for four values.</summary>
         internal static string FormatFor(string written, bool label, bool security)
         {
             written = written ?? "";
-            if (label && written.Trim() == EarlierLabelText) written = DefaultLabelText;
+            if (label && (SingleSpaced(written) == EarlierLabelText || SingleSpaced(written) == DefaultLabelText)) written = DefaultLabelText;
             if (!security || written.Trim().Length == 0 || written.IndexOf("{3}", StringComparison.Ordinal) >= 0) return written;
             if (written.Trim() == (label ? DefaultLabelText : DefaultPinText)) return label ? SecurityLabelText : SecurityPinText;
-            return written + "  " + SecurityColour + "{3}" + ColourEnd;
+            return written + (label ? " " : "  ") + SecurityColour + "{3}" + ColourEnd;
+        }
+
+        /// <summary>The game's number without the detection sign it writes behind it on a pin ("5 [StealthDetection]"):
+        /// between four numbers there is no room for it. A text that has nothing else stays whole.</summary>
+        internal static string WithoutSign(string gameText)
+        {
+            int at = gameText.EndsWith("]", StringComparison.Ordinal) ? gameText.LastIndexOf('[') : -1;
+            string number = at < 0 ? "" : gameText.Substring(0, at).TrimEnd();
+            return number.Length == 0 ? gameText : number;
         }
 
         /// <summary>Who gives one of the added values.</summary>
@@ -533,7 +549,7 @@ namespace HumankindAssetFramework
 
         /// <summary>
         /// The pin's or popup's text: the game's own when there is none of the added values, else the format
-        /// with {0} = the game's text, {1} = the naval value, {2} = the air value and {3} = the security value. One pass by hand, not string.Format: the format is a
+        /// with {0} = the game's text without its detection sign, {1} = the naval value, {2} = the air value and {3} = the security value. One pass by hand, not string.Format: the format is a
         /// person's config text, a stray brace must not throw on the UI thread, and a game text that itself holds
         /// "{1}" must not be filled in a second time. A format without {0} still gets the game's text in front, so
         /// the regular value can never be configured away. zeroToo: two zeros are written as well (the popup and
@@ -546,6 +562,7 @@ namespace HumankindAssetFramework
             format = (format ?? "").Trim();
             if (format.Length == 0) return gameText;
             string naval = Shown(navalRaw), air = Shown(airRaw), security = Shown(securityRaw);
+            gameText = WithoutSign(gameText);
             bool namesGame = format.IndexOf("{0}", StringComparison.Ordinal) >= 0;
             var sb = new System.Text.StringBuilder(format.Length + gameText.Length + naval.Length + air.Length + 1);
             if (!namesGame) sb.Append(gameText).Append(' ');

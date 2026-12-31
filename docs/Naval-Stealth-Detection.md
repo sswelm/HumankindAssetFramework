@@ -15,7 +15,8 @@ The file says which value finds which units, and which units, districts and infr
 station can then give air detection and nothing else, and it [can see who made an air strike](#an-air-strike).
 
 **Status:** partly seen in the game. The pin and its popup were seen there with the naval value (2026-12-30), before the
-air value was added, and with land, naval and air later that day. Security and the number of units have not been seen. The rule itself (a submarine or a stealth bomber losing stealth over a few turns, or in an air strike) has not been
+air value was added, and with land, naval and air later that day. Security and the number of units were seen on the same two
+screens on 2026-12-31. The rule itself (a submarine or a stealth bomber losing stealth over a few turns, or in an air strike) has not been
 seen there. What is known of it comes from the game's own code: the push gate runs the game's
 stealth rule, with HAF's hooks applied, on a small world inside the game's real property engine
 ([Testing](Testing.md#the-naval-stealth-hooks-against-the-games-own-code)). What this page says about an army's own
@@ -303,10 +304,12 @@ the air value (gold) stand with the game's own (light brown where the word "Land
 
 - the round pin on a territory, on a second line, naval first and then air: your own detection, or the hostile one, as the screen's switch
   says. The game draws a pin only where a territory has a city, an outpost or a village: **open sea has no pin**, for
-  any value. Where all of them are 0 the pin is as the game draws it. With security the pin has two rows of two: land and security
+  any value. Where all of them are 0 the pin is as the game draws it; else the detection sign behind the game's number is left out,
+  for room. With security the pin has two rows of two: land and security
   above, naval and air below;
 - the pin's popup: the hostile values and yours, zeros too, and under the last heading what the numbers are:
-  where each comes from and which hidden units it finds, made from your settings file;
+  where each comes from and which hidden units it finds, made from your settings file. The two lines of values have no
+  detection sign, and get smaller letters when they are too wide for the popup;
 - the selected territory's line in the forces list, zeros too.
 
 With [`unitQuantity`](#unitquantity-do-more-units-detect-more) for land, the land value on the screen has the number of units in it too, and the popup
@@ -320,22 +323,24 @@ Three things beside the numbers still speak of the land value only: the colour o
 the best land detection), the tooltip of a map tile where it quotes detection for and against your empire, and the sentence in the popup ("Provided by ...", or "No hostile detection on this
 territory", which can then stand beside a naval or air value).
 
-The pin and the popup have been seen in the game with the naval value alone (2026-12-30), and with naval and air later that day; not yet with security. The
+The pin and the popup have been seen in the game with the naval value alone (2026-12-30), and with naval and air later
+that day. With security on 2026-12-31: the four numbers fitted in the pin, and the popup's line was too wide. Both are
+without the detection sign since, which has not been seen yet. The
 selected line was checked on the game's own code only.
 
 The look is two lines of the config in `BepInEx/config/` (the plugin's `.cfg`), section `[Stealth]`. `{0}` is the
-game's own text, `{1}` the naval value, `{2}` the air value, `{3}` the security value, `\n` a new line; the rest is the game's own text markup, so the symbol, the
+regular value as the game writes it (without its detection sign), `{1}` the naval value, `{2}` the air value, `{3}` the security value, `\n` a new line; the rest is the game's own text markup, so the symbol, the
 word and the colour can be changed without a rebuild:
 
     NavalStealthPinText = {0}\n<c=6EC6FF>{1}</c>  <c=F2C14E>{2}</c>
-    NavalStealthLabelText = <c=D08F70>Land {0}</c>  <c=6EC6FF>Naval {1}</c>  <c=F2C14E>Air {2}</c>
+    NavalStealthLabelText = <c=D08F70>Land {0}</c> <c=6EC6FF>Naval {1}</c> <c=F2C14E>Air {2}</c>
 
 While the file uses security detection, those two texts, left as they are, get their fourth value by themselves:
 
     {0}  <c=C9A0FF>{3}</c>\n<c=6EC6FF>{1}</c>  <c=F2C14E>{2}</c>
-    <c=D08F70>Land {0}</c>  <c=6EC6FF>Naval {1}</c>  <c=F2C14E>Air {2}</c>  <c=C9A0FF>Security {3}</c>
+    <c=D08F70>Land {0}</c> <c=6EC6FF>Naval {1}</c> <c=F2C14E>Air {2}</c> <c=C9A0FF>Security {3}</c>
 
-A label text saved by an earlier build, with `Land` in white, is read as today's unless you changed it. A text of your own without `{3}` gets the security value behind it.
+A label text saved by an earlier build, with `Land` in white or with two spaces between the values, is read as today's unless you changed it. A text of your own without `{3}` gets the security value behind it.
 
 The first is the pin, the second the popup and the selected line. The pin is small: a line that does not fit in the
 circle is cut by the game and ends in a dot. The game has no ship or anchor symbol; `[DetectionRange]` and

@@ -224,6 +224,8 @@ namespace HumankindAssetFramework
         internal static Type ArmyCursorHint             => Cached("Amplitude.Mercury.UI.MouseMarkersWindow+BaseArmyCursorClient");   // the text beside it ("will be discovered in N turns")
         internal static Type StealthPinCore             => Cached("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core");      // the round detection pin of one territory
         internal static Type StealthPinLabel            => CachedDerived("StealthPinLabel",      () => FieldOrPropType(StealthPinCore, "toggleLabel"));                   // Amplitude.UI.UILabel
+        internal static Type UiLabelMargins             => CachedDerived("UiLabelMargins",       () => FieldOrPropType(StealthPinLabel, "Margins"));                       // Amplitude.UI.RectMargins (a struct)
+        internal static Type UiChildren                 => CachedDerived("UiChildren",           () => FieldOrPropType(UiTransform, "children"));                          // PerformanceList<UITransform> (a struct)
         internal static Type StealthDetailsBrick        => Cached("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick");   // the pin's tooltip: hostile detection and your own
         internal static Type StealthDetailsRequest      => Cached("Amplitude.Mercury.Interop.StealthTerritoryDetectionDetailsRequest");
         internal static Type StealthSelectedTerritory   => Cached("Amplitude.Mercury.UI.AllMilitaryForcesStealthLayerWindow_SelectedTerritory");   // the selected territory's line in the forces list
@@ -722,7 +724,9 @@ namespace HumankindAssetFramework
             new Dep(ArmyCursor, nameof(ArmyCursor), "EntityGUID"),
             new Dep(ArmyCursorHint, nameof(ArmyCursorHint), "Refresh"),
             new Dep(StealthPinCore, nameof(StealthPinCore), "RefreshToggle", "toggleLabel", "territoryIndex"),
-            new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text"),
+            new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text", "UITransform", "Margins", "AutoAdjustWidthMax", "AutoAdjustFontSizeMin"),
+            new Dep(UiLabelMargins, nameof(UiLabelMargins), "Right"),
+            new Dep(UiChildren, nameof(UiChildren), "Data", "Count"),
             new Dep(StealthDetailsBrick, nameof(StealthDetailsBrick), "BindRequestedData", "TryBindRequest", "hostileDetectionValueLabel", "myDetectionValueValueLabel", "allDetectionDescription"),
             new Dep(StealthDetailsRequest, nameof(StealthDetailsRequest), "TerritoryIndex", "MajorEmpireIndex"),
             new Dep(StealthSelectedTerritory, nameof(StealthSelectedTerritory), "RefreshSelectedTerritory", "territoryStealthDetectionLabel"),
@@ -732,7 +736,7 @@ namespace HumankindAssetFramework
             new Dep(UiPathBuilder, nameof(UiPathBuilder), "Start", "AbsoluteLineTo", "AbsoluteBezierTo", "End"),
             // the image of a tech screen card (TechCardArtPatch.cs): moved by its technology's offset, scaled by its box's size and mirrored by its texture scale - every member its Bind resolves (Bind, artworkImages and TechnologyDefinitionName are on the TechnologyItem row above)
             new Dep(TechItemArtImage, nameof(TechItemArtImage), "UITransform", "TextureScale"),
-            new Dep(UiTransform, nameof(UiTransform), "LeftAnchor", "RightAnchor", "TopAnchor", "BottomAnchor", "PivotXAnchor", "PivotYAnchor", "WidthHeight"),
+            new Dep(UiTransform, nameof(UiTransform), "LeftAnchor", "RightAnchor", "TopAnchor", "BottomAnchor", "PivotXAnchor", "PivotYAnchor", "WidthHeight", "VisibleSelf", "children"),
             new Dep(UiBorderAnchor, nameof(UiBorderAnchor), "Attach", "Offset"),
             new Dep(UiPivotAnchor, nameof(UiPivotAnchor), "Attach"),
             new Dep(TechItemLabel, nameof(TechItemLabel), "Text"),

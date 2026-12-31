@@ -560,12 +560,12 @@ namespace HumankindAssetFramework
                 "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
                 "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
             NavalStealthPinText = Config.Bind("Stealth", "NavalStealthPinText", NavalStealthRules.DefaultPinText,
-                "How a territory's round pin on the Intelligence screen shows its naval and air detection: {0} is the game's own text (the " +
-                "regular value), {1} the naval value, {2} the air value, {3} the security value (while the file has one; the text below then becomes two rows of two), \\n a new line. Plain text or the game's own text markup: an inline symbol such as " +
+                "How a territory's round pin on the Intelligence screen shows its naval and air detection: {0} is the regular value (the " +
+                "game's own text, without its detection sign), {1} the naval value, {2} the air value, {3} the security value (while the file has one; the text below then becomes two rows of two), \\n a new line. Plain text or the game's own text markup: an inline symbol such as " +
                 "[StealthDetection] or [DetectionRange], a colour as <c=6EC6FF>..</c>. The pin is small: a line that does not fit is cut by " +
                 "the game and ends in a dot. Shown only where one of them is above 0. Empty = not shown on the pin. Display only.");
             NavalStealthLabelText = Config.Bind("Stealth", "NavalStealthLabelText", NavalStealthRules.DefaultLabelText,
-                "The same for the pin's popup and for the selected territory's line. {3} is the security value here too (while the file has one; a text without it gets it at the end). There a value of 0 is shown too. Empty = none of " +
+                "The same for the pin's popup and for the selected territory's line (the popup's line gets smaller letters when it is too wide). {3} is the security value here too (while the file has one; a text without it gets it at the end). There a value of 0 is shown too. Empty = none of " +
                 "the added values and no explanation in the popup, and none in the line. Display only.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,

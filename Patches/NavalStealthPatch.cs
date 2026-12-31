@@ -1324,10 +1324,6 @@ namespace HumankindAssetFramework
                     || !Text.DeclaringType.IsAssignableFrom(MyLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(AboutLabel.FieldType) || !Text.DeclaringType.IsAssignableFrom(SelectedLabel.FieldType))
                     throw new InvalidOperationException("a detection label of the Intelligence screen is no longer a text label");
             }
-            static FieldInfo ScreenField(Type t, string name) =>
-                (t == null ? null : AccessTools.Field(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
-            static PropertyInfo ScreenProperty(Type t, string name) =>
-                (t == null ? null : AccessTools.Property(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
         }
 
         [MainThread("the Intelligence screen's refresh")] [ProcessLived("the screen's members, resolved once")]
@@ -1349,6 +1345,71 @@ namespace HumankindAssetFramework
 
         static string PinFormat => R.FormatFor(Plugin.NavalStealthPinText != null ? Plugin.NavalStealthPinText.Value : R.DefaultPinText, false, NavalStealth.UsesSecurity);
         static string LabelFormat => R.FormatFor(Plugin.NavalStealthLabelText != null ? Plugin.NavalStealthLabelText.Value : R.DefaultLabelText, true, NavalStealth.UsesSecurity);
+
+        // ---- the popup's two lines are 360 wide and made for one number ----
+        // The detection sign behind the number is a picture of its own, inside the label, in a margin of 28 on its right. With
+        // all the values in the line there is no room for it: the picture is hidden and its margin given to the text, and a
+        // line that is still too wide (numbers of two digits) gets smaller letters by the label's own rule, as the game's pin
+        // does it. Undone when the popup is the game's again.
+        const float PopupLineWidth = 344f;      // the popup's 360, less 8 on either side
+        const uint PopupSmallestLetter = 14;    // from 22; the pin's own limit too
+        sealed class RoomBind
+        {
+            public readonly FieldInfo Transform, Children, ChildrenData, ChildrenCount, MarginRight;
+            public readonly PropertyInfo Margins, WidthMax, SmallestLetter, Visible;
+            public RoomBind()
+            {
+                Type label = GameBinding.StealthPinLabel, box = GameBinding.UiTransform;
+                Transform = ScreenField(label, "UITransform");
+                Margins = ScreenProperty(label, "Margins");
+                WidthMax = ScreenProperty(label, "AutoAdjustWidthMax");
+                SmallestLetter = ScreenProperty(label, "AutoAdjustFontSizeMin");
+                Visible = ScreenProperty(box, "VisibleSelf");
+                Children = ScreenField(box, "children");   // the field: Children is a ref property, which reflection cannot read
+                ChildrenData = ScreenField(Children.FieldType, "Data");
+                ChildrenCount = ScreenField(Children.FieldType, "Count");
+                MarginRight = ScreenField(Margins.PropertyType, "Right");
+                if (WidthMax.PropertyType != typeof(float) || SmallestLetter.PropertyType != typeof(uint) || Visible.PropertyType != typeof(bool) || MarginRight.FieldType != typeof(float))
+                    throw new InvalidOperationException("the popup's label is no longer what it was");
+            }
+        }
+        [MainThread("the popup's labels")] [ProcessLived("the label's members, resolved once")]
+        static RoomBind room;
+        [MainThread("the popup's labels")] [ProcessLived("they cannot be resolved, or a change failed: the popup keeps its sign")]
+        static bool noRoom;
+        [MainThread("the popup's labels")] [ProcessLived("the sign's margin as the game made it, the same on both lines; 0 = nothing was changed yet")]
+        static float signMargin;
+        /// <summary>True once a popup's lines were changed: from then on they have to be given back when the feature goes off.</summary>
+        internal static bool PopupChanged => signMargin > 0;
+
+        static void MakeRoom(object label, bool ours)
+        {
+            if (label == null || noRoom) return;
+            try
+            {
+                var r = room ?? (room = new RoomBind());
+                object margins = r.Margins.GetValue(label, null);
+                float right = (float)r.MarginRight.GetValue(margins);
+                if (ours && right > 0) signMargin = right;
+                r.MarginRight.SetValue(margins, ours ? 0f : signMargin);
+                r.Margins.SetValue(label, margins, null);
+                r.WidthMax.SetValue(label, ours ? PopupLineWidth : 0f, null);
+                r.SmallestLetter.SetValue(label, ours ? PopupSmallestLetter : 0u, null);
+                object children = r.Children.GetValue(r.Transform.GetValue(label));
+                var each = r.ChildrenData.GetValue(children) as Array;
+                for (int i = 0, n = each == null ? 0 : (int)r.ChildrenCount.GetValue(children); i < n; i++) r.Visible.SetValue(each.GetValue(i), !ours, null);
+            }
+            catch (Exception ex)
+            {
+                noRoom = true;
+                Plugin.Log.LogWarning("[NavalStealth] the detection popup keeps its sign, and its line of values may be too wide - the values themselves are not affected: " + ex.Message);
+            }
+        }
+
+        static FieldInfo ScreenField(Type t, string name) =>
+            (t == null ? null : AccessTools.Field(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
+        static PropertyInfo ScreenProperty(Type t, string name) =>
+            (t == null ? null : AccessTools.Property(t, name)) ?? throw new InvalidOperationException($"{t?.Name ?? "a screen type"}.{name} not found");
 
         // the added values of one territory behind the text of one label: against the empire, or its own
         static void Append(object label, string format, bool against, int territory, int empire, bool zeroToo)
@@ -1391,13 +1452,16 @@ namespace HumankindAssetFramework
             Append(ui.PinLabel.GetValue(pin), PinFormat, against, territory, local, false);
         }
 
-        /// <summary>The pin's popup: the three values, for the territory and the empire it asked about, and what they are.</summary>
+        /// <summary>The pin's popup: every value, for the territory and the empire it asked about, and what they are.</summary>
         internal static void AfterDetails(object brick)
         {
             string format = LabelFormat;
-            if (!ReferenceEquals(brick, askedBy) || !NavalStealth.Knows(askedTerritory, askedEmpire) || string.IsNullOrWhiteSpace(format)) return;
-            Append(ui.HostileLabel.GetValue(brick), format, true, askedTerritory, askedEmpire, true);
-            Append(ui.MyLabel.GetValue(brick), format, false, askedTerritory, askedEmpire, true);
+            bool ours = NavalStealth.Live && ReferenceEquals(brick, askedBy) && NavalStealth.Knows(askedTerritory, askedEmpire) && !string.IsNullOrWhiteSpace(format);
+            object hostile = ui.HostileLabel.GetValue(brick), mine = ui.MyLabel.GetValue(brick);
+            if (ours || PopupChanged) { MakeRoom(hostile, ours); MakeRoom(mine, ours); }
+            if (!ours) return;
+            Append(hostile, format, true, askedTerritory, askedEmpire, true);
+            Append(mine, format, false, askedTerritory, askedEmpire, true);
             object about = ui.AboutLabel.GetValue(brick);
             if (about != null) ui.Text.SetValue(about, ui.Text.GetValue(about, null) + "\n" + NavalStealth.Explanation(), null);
         }
@@ -1576,11 +1640,11 @@ namespace HumankindAssetFramework
         // __0 is the popup's request (already cleared by the game, see Asked), or the screen's data: a class instance either way
         static void Postfix(object __instance, object __0)
         {
-            if (!NavalStealth.Live) return;
+            if (!NavalStealth.Live && !NavalStealthScreen.PopupChanged) return;
             try
             {
                 if (details.DeclaringType.IsInstanceOfType(__instance)) NavalStealthScreen.AfterDetails(__instance);
-                else NavalStealthScreen.AfterSelected(__instance, __0);
+                else if (NavalStealth.Live) NavalStealthScreen.AfterSelected(__instance, __0);
             }
             catch (Exception ex) { Plugin.LogOnceWarning("navalstealth:labels:" + ex.GetType().Name, "[NavalStealth] showing the naval and air values failed - the game's own text stands (first occurrence): " + ex); }
         }

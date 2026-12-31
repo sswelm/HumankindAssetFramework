@@ -583,13 +583,35 @@ static class NavalStealthGameDrill
         h.Patch(AccessTools.Method(Get(pin, "selectedShowable").GetType(), "UpdateVisibility", new[] { typeof(bool), typeof(bool) }), prefix: Stub(nameof(Skip)));
 
         popup = Fill(Bare(T("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick")), "hostileDetectionValueLabel", "hostileDetectionValueDescription", "myDetectionValueValueLabel", "allDetectionDescription");
+        foreach (var line in PopupLines) DressAsInTheGame(Get(popup, line));
+        h.Patch(AccessTools.PropertySetter(GameBinding.UiTransform, "VisibleSelf"), prefix: Stub(nameof(SetVisible)));
         Set(popup, "allDetectionItems", Array.CreateInstance(Field(popup.GetType(), "allDetectionItems").FieldType.GetElementType(), 0));
         Set(popup, "requestsPool", Activator.CreateInstance(Field(popup.GetType(), "requestsPool").FieldType));
 
         selectedLine = Fill(Bare(T("Amplitude.Mercury.UI.AllMilitaryForcesStealthLayerWindow_SelectedTerritory")), "territoryCityShield", "territoryCampShield", "territoryEmptyShield", "territoryNameLabel", "territoryStealthDetectionLabel");
         foreach (var shield in new[] { "territoryCityShield", "territoryCampShield" }) Fill(Get(selectedLine, shield), "UITransform");
-        h.Patch(AccessTools.PropertySetter(Get(selectedLine, "territoryEmptyShield").GetType(), "VisibleSelf"), prefix: Stub(nameof(Skip)));
     }
+    // the popup's two number lines as their prefab has them: letters of 22, a margin of 28 on the right and the detection sign,
+    // a picture of its own, in it
+    static readonly string[] PopupLines = { "hostileDetectionValueLabel", "myDetectionValueValueLabel" };
+    static void DressAsInTheGame(object line)
+    {
+        Set(line, "fontSize", 22u);
+        object margins = Get(line, "margins"); Set(margins, "Right", 28f); Set(line, "margins", margins);
+        Fill(line, "UITransform");
+        object box = Get(line, "UITransform"), sign = Bare(box.GetType()), children = Get(box, "children");
+        Set(sign, "visibleSelf", true);
+        var data = Array.CreateInstance(box.GetType(), 4); data.SetValue(sign, 0);   // room for more than there is, as the game's list
+        Set(children, "Data", data); Set(children, "Count", 1); Set(box, "children", children);
+    }
+    public static bool SetVisible(object __instance, bool value) { Set(__instance, "visibleSelf", value); return false; }
+    // margin on the right, widest, smallest letter, is the sign there: one text when both lines have the same
+    static string Lines() => string.Join(" & ", PopupLines.Select(name =>
+    {
+        object line = Get(popup, name), first = ((Array)Get(Get(Get(line, "UITransform"), "children"), "Data")).GetValue(0);
+        return FormattableString.Invariant($"{Get(Get(line, "margins"), "Right")} {Get(line, "autoAdjustWidthMax")} {Get(line, "autoAdjustFontSizeMin")} {((bool)Get(first, "visibleSelf") ? "sign" : "no sign")}");
+    }).Distinct());
+    const string LinesOfTheGame = "28 0 0 sign", LinesWithRoom = "0 344 14 no sign";
     static object ScreenData() => snapshot.GetType().GetProperty("PresentationData").GetValue(snapshot, null);
     // the round pin of a territory, for a regular value of 6: what its label says after the game refreshed it
     static string Pin(int territory, bool against, int player)
@@ -910,6 +932,7 @@ static class NavalStealthGameDrill
             Check("... and the hint under the cursor is the game's", hints == HintsVanilla, hints);
             string plain = $"{Pin(0, true, 0)}; {SelectedLine(0, 1)}; {Popup(0, 0)}; {about}";
             Check("... and so are the pin, the selected territory's line and the popup", plain == "6 [StealthDetection]; 0; 0 | 4; " + NoOther, plain);
+            Check("... with the sign on the popup's two lines", Lines() == LinesOfTheGame, Lines());
             return Finish();
         }
 
@@ -1029,18 +1052,23 @@ static class NavalStealthGameDrill
         // ---- what the labels say, written by the game's own methods ----
         string said = $"{Pin(0, true, 0)}; {Pin(0, false, 1)}; {Pin(2, true, 0)}; {Pin(2, false, 0)}";
         Check("the pin: the hostile naval 7 and air 8 on a second line under the regular 6; with the switch the other way the player's own; 0 and 3 where only a scout watches; and the game's text alone where there is neither",
-              said == "6 [StealthDetection]/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6 [StealthDetection]/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6 [StealthDetection]/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; 6 [StealthDetection]", said);
+              said == "6/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; 6 [StealthDetection]", said);
         said = $"{SelectedLine(0, 1)}; {SelectedLine(2, 1)}";
-        Check("the selected territory's line: your own naval 7 and air 8, and a naval 0 said where only a scout watches", said == "<c=D08F70>Land 0</c>  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 3</c>", said);
+        Check("the selected territory's line: your own naval 7 and air 8, and a naval 0 said where only a scout watches", said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 3</c>", said);
+        Popup(99, 0); string untouched = Lines();
         said = Popup(0, 0);
-        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7 and air 8, your own 0 and 0", said == "<c=D08F70>Land 0</c>  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c> | <c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", said);
+        Check("the popup, though the game cleared its request before it wrote the labels: hostile naval 7 and air 8, your own 0 and 0", said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", said);
+        Check("... in lines without the detection sign and its margin, that get smaller letters when they are wider than the popup; a popup before it that had no values was left as it is",
+              untouched == LinesOfTheGame && Lines() == LinesWithRoom, untouched + " / " + Lines());
         Check("... and it says what the three numbers are, behind the game's own sentence",
               about == NoOther + "\n<c=D08F70>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. Hidden aircraft lose that much stealth when they strike here.\nSome units have a setting of their own.", about);
         said = $"{Popup(0, 1)}; {Popup(2, 0)}";
         Check("the popup for the empire that watches: your own naval 7 and air 8, and 9 and 6 against it (the third empire's hunter); and for the territory where only a scout watches: air 3 alone",
-              said == "<c=D08F70>Land 0</c>  <c=6EC6FF>Naval 9</c>  <c=F2C14E>Air 6</c> | <c=D08F70>Land 4</c>  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 3</c> | <c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", said);
-        said = $"{Popup(99, 0)}; {about}; {Popup(0, 0, otherPopupAsks: true)}";
-        Check("a territory the table does not have, or a popup that was not the last to ask: the game's own text, no number made up", said == "0 | 4; " + NoOther + "; 0 | 4", said);
+              said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 9</c> <c=F2C14E>Air 6</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 3</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", said);
+        said = $"{Popup(99, 0)}; {about}; {Lines()}; {Popup(0, 0)}; {Lines()}; {Popup(0, 0, otherPopupAsks: true)}; {Lines()}";
+        Check("a territory the table does not have, or a popup that was not the last to ask: the game's own text and sign, no number made up; and the values again in between",
+              said == "0 | 4; " + NoOther + "; " + LinesOfTheGame + "; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>; " + LinesWithRoom + "; 0 | 4; " + LinesOfTheGame, said);
+        Popup(0, 0);   // left with the values, for the switch-off at the end
         Check("nothing happened (the next frame is the same world): the screen is not told", !Round(303));
         // the agreement that shields empire 0 from empire 2 ends: the regular best stays empire 1's 6, the naval best becomes 9
         Protect(0, 2, false);
@@ -1195,6 +1223,8 @@ static class NavalStealthGameDrill
         Check("... and an air strike goes by the game's own rule", strikes == StrikesVanilla, strikes);
         NavalStealth.Settle(null);
         Check("... and a later success does not switch it back on", !NavalStealth.Live);
+        said = $"{Lines()}; {Pin(0, true, 0)}; {SelectedLine(0, 1)}; {Popup(0, 0)}; {about}; {Lines()}";
+        Check("... and the pin, the line and the popup are the game's, the popup's sign too", said == LinesWithRoom + "; 6 [StealthDetection]; 0; 0 | 4; " + NoOther + "; " + LinesOfTheGame, said);
         return Finish();
     }
 
@@ -1264,9 +1294,9 @@ static class NavalStealthGameDrill
         Check("the hint under the cursor: 2 and 11 turns for the spy, none where only a scout watches, 7 and 3 for the mixed army", said == "2 11 turns; -; 7 3 turns", said);
         said = $"{Pin(0, true, 0)}; {Pin(2, true, 0)}; {SelectedLine(0, 1)}";
         Check("the pin has two rows of two, land and security above, naval and air below; the selected line has all four",
-              said == "6 [StealthDetection]  <c=C9A0FF>2</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6 [StealthDetection]  <c=C9A0FF>0</c>/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; <c=D08F70>Land 0</c>  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>  <c=C9A0FF>Security 2</c>", said);
+              said == "6  <c=C9A0FF>2</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>; 6  <c=C9A0FF>0</c>/<c=6EC6FF>0</c>  <c=F2C14E>3</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> <c=C9A0FF>Security 2</c>", said);
         said = Popup(0, 0);
-        Check("the popup has the fourth value on both lines and says what it is", said == "<c=D08F70>Land 0</c>  <c=6EC6FF>Naval 7</c>  <c=F2C14E>Air 8</c>  <c=C9A0FF>Security 2</c> | <c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>  <c=C9A0FF>Security 0</c>" && about.Contains("<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure."), said + " / " + about);
+        Check("the popup has the fourth value on both lines and says what it is", said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c> <c=C9A0FF>Security 2</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c> <c=C9A0FF>Security 0</c>" && about.Contains("<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure."), said + " / " + about);
 
         Protect(0, 2, false);
         said = now();

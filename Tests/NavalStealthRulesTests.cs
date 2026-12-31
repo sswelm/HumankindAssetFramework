@@ -440,8 +440,8 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void ThePinKeepsTheGamesTextAndGetsTheNavalAndAirValuesUnderIt()
         {
-            Assert.Equal("4 [StealthDetection]\n<c=6EC6FF>2</c>  <c=F2C14E>3</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000, 3000));
-            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 3</c>", R.PinText(R.DefaultLabelText, "4", 2000, 3000));
+            Assert.Equal("4\n<c=6EC6FF>2</c>  <c=F2C14E>3</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000, 3000));
+            Assert.Equal("<c=D08F70>Land 4</c> <c=6EC6FF>Naval 2</c> <c=F2C14E>Air 3</c>", R.PinText(R.DefaultLabelText, "4", 2000, 3000));
             Assert.Equal("4 / 3 / 1", R.PinText("{0} / {1} / {2}", "4", 2500, 1000));
             // one of the two is enough
             Assert.Equal("4 / 0 / 1", R.PinText("{0} / {1} / {2}", "4", 0, 1000));
@@ -460,9 +460,9 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void WhereTheReaderAskedAboutTheTerritoryTwoZerosAreShownToo()
         {
-            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 0, 0, true));
-            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", -1, -1, true));
-            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 2000, 0, true));
+            Assert.Equal("<c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 0, 0, true));
+            Assert.Equal("<c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", -1, -1, true));
+            Assert.Equal("<c=D08F70>Land 4</c> <c=6EC6FF>Naval 2</c> <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 2000, 0, true));
             Assert.Equal("4", R.PinText("", "4", 0, 0, true));   // an empty format still switches it off
         }
 
@@ -475,7 +475,25 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(R.SecurityLabelText, R.FormatFor(earlier + " ", true, true));
             Assert.Equal(earlier, R.FormatFor(earlier, false, false));                       // as a text for the pin it is somebody's own
             Assert.Equal("My " + earlier, R.FormatFor("My " + earlier, true, false));        // and so is one that was changed
-            Assert.StartsWith("<c=D08F70>Land {0}</c>  ", R.DefaultLabelText);
+            const string wider = "<c=D08F70>Land {0}</c>  <c=6EC6FF>Naval {1}</c>  <c=F2C14E>Air {2}</c>";   // and one of the next day
+            Assert.Equal(R.DefaultLabelText, R.FormatFor(wider, true, false));
+            Assert.Equal(R.SecurityLabelText, R.FormatFor(wider, true, true));
+            Assert.Equal("<c=D08F70>Land {0}</c> <c=6EC6FF>Naval {1}</c> <c=F2C14E>Air {2}</c> <c=C9A0FF>Security {3}</c>", R.SecurityLabelText);
+        }
+
+        [Theory]
+        [InlineData("5 [StealthDetection]", "5")]
+        [InlineData("12[StealthDetection]", "12")]
+        [InlineData("5", "5")]
+        [InlineData("", "")]
+        [InlineData("[StealthDetection]", "[StealthDetection]")]   // nothing else in it: not taken away
+        [InlineData("[StealthDetection] 5", "[StealthDetection] 5")]
+        [InlineData("5]", "5]")]
+        public void TheDetectionSignBehindTheGamesNumberGoesOnlyWhereOtherNumbersStandBesideIt(string game, string number)
+        {
+            Assert.Equal(number, R.WithoutSign(game));
+            Assert.Equal(number + "  <c=C9A0FF>1</c>\n<c=6EC6FF>3</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, game, 3000, 2000, false, 1000));
+            Assert.Equal(game, R.PinText(R.SecurityPinText, game, 0, 0));
         }
 
         const string LandIs = "<c=D08F70>Land</c> is the game's normal detection, from any unit or district.";
@@ -720,12 +738,12 @@ namespace HumankindAssetFramework.Tests
                 Assert.Equal(plain, R.FormatFor(plain, label, false));
                 Assert.Equal(label ? R.SecurityLabelText : R.SecurityPinText, R.FormatFor(plain, label, true));
                 Assert.Equal("{3}/{0}", R.FormatFor("{3}/{0}", label, true));
-                Assert.Equal("{0} my own  <c=C9A0FF>{3}</c>", R.FormatFor("{0} my own", label, true));
+                Assert.Equal("{0} my own" + (label ? " " : "  ") + "<c=C9A0FF>{3}</c>", R.FormatFor("{0} my own", label, true));
                 Assert.Equal("", R.FormatFor("", label, true));     // switched off stays off
                 Assert.Equal("", R.FormatFor(null, label, true));
             }
             Assert.Equal("6  <c=C9A0FF>3</c>\n<c=6EC6FF>1</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, "6", 1000, 2000, false, 2001));
-            Assert.Equal("<c=D08F70>Land 6</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>  <c=C9A0FF>Security 0</c>", R.PinText(R.SecurityLabelText, "6", 0, 0, true, 0));
+            Assert.Equal("<c=D08F70>Land 6</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c> <c=C9A0FF>Security 0</c>", R.PinText(R.SecurityLabelText, "6", 0, 0, true, 0));
             Assert.Equal("6", R.PinText(R.SecurityPinText, "6", 0, 0, false, 0));
             Assert.StartsWith("6  <c=C9A0FF>1</c>", R.PinText(R.SecurityPinText, "6", 0, 0, false, 1));
         }
