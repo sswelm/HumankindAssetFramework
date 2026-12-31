@@ -65,16 +65,32 @@ public class ModelFactoryGuiTests
 
     // A SETTING'S CONTROL SHOWS WHAT IT SETS. `cur.a = Slider("A", cur.b, ...)` compiles, and copies one setting over
     // another each time the window is drawn. The list would hold that too once somebody accepted it; this does not. So for
-    // the window's own fields. The condition of a `a ? b : c` does not count as showing. Not seen: a value that goes
+    // the window's own fields. What counts is what the control is handed, without its caption and tip and without the
+    // condition of an `a ? b : c`; a local handed to it stands for the value it began with. Not seen: a result that goes
     // through a local first (`float bank = Slider(...); cur.turnBank = bank;`); the list alone holds those.
     [Fact]
     public void Every_setting_is_set_from_its_own_value()
     {
         var own = new HashSet<string>(Window.Value.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(variable => variable.Identifier.ValueText));
-        string Shows(ExpressionSyntax control) => Text(control.ReplaceNodes(control.DescendantNodes().OfType<ConditionalExpressionSyntax>().Select(either => either.Condition), (was, now) => SyntaxFactory.IdentifierName("_")));
-        var settings = Window.Value.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(set => (Regex.IsMatch(Text(set.Left), @"^cur\.\w+$") || own.Contains(Regex.Match(Text(set.Left), @"^\w+").Value)) && set.Right.DescendantNodesAndSelf().Any(WindowOutline.IsControl)).ToArray();
+        // a rectangle, a click or "something changed" is no value the person edits
+        bool Edits(SyntaxNode node) => WindowOutline.IsControl(node) && !Regex.IsMatch(Text(((InvocationExpressionSyntax)node).Expression), @"\.(GetRect|GetControlRect|GetAspectRect|EndChangeCheck|Button|RepeatButton|DropdownButton)$");
+        bool Names(SyntaxNode where, string setting) => Regex.IsMatch(Text(new Handed().Visit(where)), @"(?<![\w.])" + Regex.Escape(setting) + @"\b");
+        bool Shows(SyntaxNode control, string setting) => ((InvocationExpressionSyntax)control).ArgumentList.Arguments.Any(argument => Names(argument, setting)
+            || argument.DescendantNodes().OfType<IdentifierNameSyntax>().Any(word => control.Ancestors().OfType<MethodDeclarationSyntax>().First().DescendantNodes().OfType<VariableDeclaratorSyntax>()
+                .Any(local => local.Identifier.ValueText == word.Identifier.ValueText && local.Initializer != null && Names(local.Initializer.Value, setting))));
+        var settings = Window.Value.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(set => (Regex.IsMatch(Text(set.Left), @"^cur\.\w+$") || own.Contains(Regex.Match(Text(set.Left), @"^\w+").Value)) && set.Right.DescendantNodesAndSelf().Any(Edits)).ToArray();
         Assert.True(settings.Length > 30, "only " + settings.Length + " settings were found in the window: they are not being read as they should");
-        Assert.Empty(settings.Where(set => !Regex.IsMatch(Shows(set.Right), Regex.Escape(Text(set.Left)) + @"\b")).Select(set => Text(set.Left) + " is set by a control that does not show it, at line " + LineOf(set)));
+        var wrong = settings.Where(set => !set.Right.DescendantNodesAndSelf().Where(Edits).Any(control => Shows(control, Text(set.Left)))).Select(set => "line " + LineOf(set) + ": " + Text(set.Left) + " is set by a control that is not handed its value").ToArray();
+        Assert.True(wrong.Length == 0, string.Join("\n", wrong) + "\nHand the control the setting it sets: with another value in it, drawing the window alone changes the setting.");
+    }
+
+    // What a control is handed as its value: no caption or tip, no condition of an `a ? b : c`.
+    sealed class Handed : CSharpSyntaxRewriter
+    {
+        static SyntaxNode Nothing => SyntaxFactory.IdentifierName("_");
+        public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) => Text(node.Type) == "GUIContent" ? Nothing : base.VisitObjectCreationExpression(node);
+        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Nothing;
+        public override SyntaxNode VisitConditionalExpression(ConditionalExpressionSyntax node) => base.VisitConditionalExpression(node.WithCondition(SyntaxFactory.IdentifierName("_")));
     }
 
     static int LineOf(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
@@ -166,7 +182,10 @@ public class ModelFactoryGuiTests
         Assert.Equal(new[] { "Clone", "Remove" }, back.Select(set => Regex.Match(string.Join(" ", set.Ancestors().OfType<IfStatementSyntax>().Select(choice => Text(choice.Condition))), @"GUILayout\.Button\((?:new GUIContent\()?""(\w+)""").Groups[1].Value));
         var applied = Call(Window.Value, "SelectEntry(sel)");
         Assert.Equal("sel != selected", Under(applied).First());
-        Assert.True(back.All(set => set.SpanStart < applied.SpanStart), "the list's choice is applied before Clone or Remove set it");
+        // where in the row it happens: at the line itself, or at the call of the method it was cut out to
+        var row = applied.Ancestors().OfType<MethodDeclarationSyntax>().First();
+        SyntaxNode InRow(SyntaxNode node) => node.Ancestors().Contains(row) ? node : InRow(Call(Window.Value, node.Ancestors().OfType<MethodDeclarationSyntax>().First().Identifier.ValueText + "("));
+        Assert.True(back.All(set => InRow(set).SpanStart < applied.SpanStart), "the list's choice is applied before Clone or Remove set it");
         // Remove says whether it did: yes only behind the dialog's Cancel, once the window stands on <New>
         Assert.Equal("RemoveSelectedEntry()", Text(back[1].Ancestors().OfType<IfStatementSyntax>().First().Condition));
         var answers = outline.Value.Method("RemoveSelectedEntry").DescendantNodes().OfType<ReturnStatementSyntax>().ToArray();
@@ -225,10 +244,22 @@ public class ModelFactoryGuiTests
         Assert.Equal(new[] { "while on", "  on = GUILayout.Toggle(on, GUILayout.TextField(«x»)) && b" }, Lines("bool b; void OnGUI() { while (on) on = GUILayout.Toggle(on, GUILayout.TextField(\"x\")) && b; }"));
         Assert.Equal(new[] { "switch n", "  case 1", "  default", "    GUILayout.Space(4)", "    break" }, Lines("int n; void OnGUI() { switch (n) { case 1: default: A(); break; } } void A() { GUILayout.Space(4); }"));
         Assert.Equal(new[] { "do, while on", "  GUILayout.Space(4)" }, Lines("void OnGUI() { do A(); while (on); } void A() { GUILayout.Space(4); }"));
-        Assert.Equal(new[] { "try", "  using s = new GUILayout.HorizontalScope()", "  with wide = true by default", "  if wide", "    GUILayout.Space(4)", "catch Exception when on", "  Leave(1)" },
+        Assert.Equal(new[] { "try", "  using s = new GUILayout.HorizontalScope()", "    with wide = true by default", "    if wide", "      GUILayout.Space(4)", "catch Exception when on", "  Leave(1)" },
             Lines("void OnGUI() { try { using var s = new GUILayout.HorizontalScope(); A(); } catch (Exception) when (on) { Leave(1); } } void A(bool wide = true) { if (wide) GUILayout.Space(4); }"));
         Assert.Equal(new[] { "GUILayout.Space(Gap)", "constant Gap = 4f" }, Lines("const float Gap = 4f, Other = 5f; void OnGUI() { GUILayout.Space(Gap); }"));
+        Assert.Equal(new[] { "GUILayout.Space(A)", "constant A = B + 1", "constant B = 4" }, Lines("const int B = 4; const int A = B + 1, Space = 9; void OnGUI() { GUILayout.Space(A); }"));
+        // a text with values in it is not the same text without its $, and a word in a caption names no constant
+        Assert.Equal(new[] { "GUILayout.Label(«{n} Go»)", "GUILayout.Label($«{n} Go»)" }, Lines("int n; const int Go = 1; void OnGUI() { GUILayout.Label(\"{n} Go\"); GUILayout.Label($\"{n} Go\"); }"));
+        Assert.Equal(new[] { "with b = 2, a = 1, c = 3 by default", "GUILayout.Space(a)" }, Lines("void OnGUI() { A(b: 2, a: 1); } void A(int a, int b, int c = 3) { GUILayout.Space(a); }"));
+        // a section that sets a parameter only it sees reads like the one method it was cut from, and does something else
+        string cut = "void OnGUI() { int n = 1; A(n); if (n == 0) Leave(3); } void A(int n) { if (GUILayout.Button(\"Go\")) n = 0; }";
+        Assert.Contains("A sets its parameter `n`", Assert.ThrowsAny<Exception>(() => Lines(cut)).Message);
+        Assert.Contains("  n = 0", Lines(cut.Replace("A(n)", "A(ref n)").Replace("A(int n)", "A(ref int n)")));
+        // below `until` only what draws or leaves, with every condition it stands under; what a click does there, whole
+        var rest = new WindowOutline(WindowOutline.Parse("class W { bool on; int n; void OnGUI() { n = 1; n = 2; if (on) { n = 3; if (n > 1) return; else GUILayout.Space(4); } System.Func<int> f = () => { return 1; }; if (GUILayout.Button(\"Go\")) { n = 5; } A(); } void A() { n = 6; GUILayout.Space(7); } }", "W"), null, new Dictionary<string, string> { { "OnGUI", "n = 1" } }).Of("OnGUI");
+        Assert.Equal(new[] { "if on", "  if n > 1", "    return (from OnGUI)", "  else", "    GUILayout.Space(4)", "GUILayout.Button(«Go»)", "  n = 5", "n = 6", "GUILayout.Space(7)" }, rest.Skip(2).Select(line => line.Substring(2)));
         Assert.Contains("LockStatement", Assert.ThrowsAny<Exception>(() => Lines("void OnGUI() { lock (this) { A(); } } void A() { GUILayout.Space(4); }")).Message);
+        Assert.Equal(new[] { "GUILayout.Label(«a» + $… + …)" }, Lines("int n; void OnGUI() { GUILayout.Label(\"a\" + $\"{n}\" + \"c\"); }"));
         Assert.Equal(new[] { "GUILayout.Label(«a» + n + (on ? «b» : «») + …)" }, Lines("int n; void OnGUI() { GUILayout.Label(\"a\" + n + \"c\" + (on ? \"b\" : \"\")); }"));
     }
 }

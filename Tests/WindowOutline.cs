@@ -12,12 +12,14 @@ using Xunit;
 // source as C# syntax and writes OnGUI down as an outline, one line a statement, in the order it runs:
 //     cur.turnRate = Slider(«Turn ease — rate (deg/s)», cur.turnRate, 0f, 720f)
 // with the conditions, disabled groups and rows it stands in as indentation, and under a button what a click does.
-// A call to a method of the window that draws is followed wherever it stands: its lines are in the call's place, so the
-// list is the same whether the window is one method or many. So are the methods named in `clicks` (they draw nothing).
-// Last come the window's own constants the lines name (choices of a popup, limits, captions), each with its value.
+// A call to a method of the window that draws is followed: its lines are in the call's place, so the list is the same
+// whether the window is one method or many. So are the methods named in `clicks` (they draw nothing). Where a cut would
+// change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees.
+// A text with values in it begins with $. Last come the window's own constants the lines name (choices of a popup,
+// limits, captions), each with its value.
 // Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters;
-// of a text joined from pieces the first piece and what is no text. A local is shown by its name: renaming one changes a
-// line. Anything else of the window's own is one line with its call.
+// of a text joined from pieces the first piece, $… for a later one with values in it, and what is no text. A local is
+// shown by its name: renaming one changes a line. Anything else of the window's own is one line with its call.
 // It reads syntax, not meaning: `using X = EditorGUILayout;`, or a control drawn by another class, is not seen as a control.
 sealed class WindowOutline
 {
@@ -26,6 +28,7 @@ sealed class WindowOutline
     readonly Dictionary<string, string> until;
     readonly List<string> lines = new List<string>();
     readonly Stack<string> inside = new Stack<string>();
+    bool sparse;   // below `until`: only the statements that draw or leave
 
     /// <summary>The window's methods that draw a control, themselves or through one another (OnGUI among them).</summary>
     public HashSet<string> Drawing { get; }
@@ -69,7 +72,7 @@ sealed class WindowOutline
     public MethodDeclarationSyntax Method(string name)
     {
         var named = window.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == name).ToArray();
-        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one");
+        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one" + (named.Length == 0 ? ": if it was renamed, change its name in the test too (`Clicks`)" : ""));
         return named[0];
     }
 
@@ -77,11 +80,25 @@ sealed class WindowOutline
     {
         lines.Clear();
         Follow(method, 0);
-        foreach (var field in window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)))
-            foreach (var one in field.Declaration.Variables.Where(one => one.Initializer != null))
-                if (lines.Any(line => Regex.IsMatch(line, @"(?<![\w.])" + one.Identifier.ValueText + @"\b"))) Line(0, "constant " + one.Identifier.ValueText + " = " + Say(one.Initializer.Value));
+        // a constant can name another one: once more until nothing is added. A word in a caption names nothing.
+        var constants = window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
+            .SelectMany(field => field.Declaration.Variables).Where(one => one.Initializer != null).ToList();
+        for (int before = -1; before != constants.Count;)
+        {
+            before = constants.Count;
+            foreach (var one in constants.ToArray())
+            {
+                var named = new Regex(@"(?:(?<![\w.])|\b" + window.Identifier.ValueText + @"\.)" + one.Identifier.ValueText + @"\b");
+                if (!lines.Any(line => named.IsMatch(WithoutWords(line)))) continue;
+                Line(0, "constant " + one.Identifier.ValueText + " = " + Say(one.Initializer.Value));
+                constants.Remove(one);
+            }
+        }
         return lines.ToArray();
     }
+
+    static string WithoutWords(string line) =>
+        Regex.Replace(line, "(\\$?)«([^»]*)»", words => words.Groups[1].Value == "" ? "" : string.Join(" ", Regex.Matches(words.Groups[2].Value, @"\{[^}]*").Cast<Match>().Select(value => value.Value)));
 
     // ---- what is a control ----
 
@@ -91,7 +108,7 @@ sealed class WindowOutline
     /// <summary>A call into IMGUI that draws, or takes room (not a size option, the last rectangle or the keyboard focus).</summary>
     public static bool IsControl(SyntaxNode node) =>
         node is InvocationExpressionSyntax call && imgui.Match(Text(call.Expression)) is Match match && match.Success
-        && !option.IsMatch(Text(call.Expression)) && match.Groups[1].Value != "FocusControl" && match.Groups[1].Value != "GetLastRect";
+        && !option.IsMatch(Text(call.Expression)) && match.Groups[1].Value != "FocusControl" && match.Groups[1].Value != "FocusTextInControl" && match.Groups[1].Value != "GetLastRect";
 
     // ---- text ----
 
@@ -105,16 +122,16 @@ sealed class WindowOutline
     // The code as the list shows it: a GUIContent is its caption, a text its first words, a size option nothing.
     sealed class Shown : CSharpSyntaxRewriter
     {
-        static ExpressionSyntax Words(string words)
+        static ExpressionSyntax Words(string words, string mark = "")
         {
             words = Regex.Replace(words, @"\s+", " ").Trim();
-            return SyntaxFactory.IdentifierName("«" + (words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…") + "»");
+            return SyntaxFactory.IdentifierName(mark + "«" + (words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…") + "»");
         }
 
         static bool IsWords(ExpressionSyntax expression) => expression is InterpolatedStringExpressionSyntax || expression.IsKind(SyntaxKind.StringLiteralExpression);
 
         public override SyntaxNode VisitLiteralExpression(LiteralExpressionSyntax node) => IsWords(node) ? Words(node.Token.ValueText) : node;
-        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString());
+        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString(), "$");
 
         public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) =>
             Text(node.Type) == "GUIContent" && node.ArgumentList?.Arguments.Count > 0 ? Visit(node.ArgumentList.Arguments[0].Expression) : base.VisitObjectCreationExpression(node);
@@ -122,7 +139,7 @@ sealed class WindowOutline
         public override SyntaxNode VisitArgumentList(ArgumentListSyntax node) =>
             base.VisitArgumentList(node.WithArguments(SyntaxFactory.SeparatedList(node.Arguments.Where(argument => !(argument.Expression is InvocationExpressionSyntax call && option.IsMatch(Text(call.Expression)))))));
 
-        // a text put together from pieces: its first words, and every piece that is no text of its own
+        // a text put together from pieces: its first words, $… for a later piece with values in it, and every piece that is no text
         public override SyntaxNode VisitBinaryExpression(BinaryExpressionSyntax node)
         {
             var pieces = new List<ExpressionSyntax>();
@@ -133,7 +150,7 @@ sealed class WindowOutline
             }
             Take(node);
             if (!node.IsKind(SyntaxKind.AddExpression) || !pieces.Any(IsWords)) return base.VisitBinaryExpression(node);
-            var kept = pieces.Where((piece, i) => i == 0 || !IsWords(piece)).Select(piece => Text(Visit(piece))).ToList();
+            var kept = pieces.Where((piece, i) => i == 0 || !piece.IsKind(SyntaxKind.StringLiteralExpression)).Select((piece, i) => i > 0 && IsWords(piece) ? "$…" : Text(Visit(piece))).ToList();
             if (kept.Count < pieces.Count) kept.Add("…");
             return SyntaxFactory.IdentifierName(string.Join(" + ", kept));
         }
@@ -154,24 +171,50 @@ sealed class WindowOutline
         else
         {
             until.TryGetValue(name, out string end);
-            bool ended = end == null;
+            bool ended = end == null, outer = sparse;
+            sparse = false;
             foreach (var statement in method.Body.Statements)
             {
-                Visit(statement, depth);
+                depth = Next(statement, depth);
                 if (end == null || !Text(statement).StartsWith(end, StringComparison.Ordinal)) continue;
                 Line(depth, "(the rest of " + name + " is not listed, but for what draws or leaves in it:)");
-                foreach (var node in method.Body.Statements.Where(later => later.SpanStart > statement.SpanStart).SelectMany(later => later.DescendantNodesAndSelf()))
-                    if (IsControl(node) || Called(node, followed) || node is ReturnStatementSyntax || node is ThrowStatementSyntax || node is InvocationExpressionSyntax leaves && Text(leaves.Expression).EndsWith("ExitGUI", StringComparison.Ordinal))
-                    {
-                        var under = node.Ancestors().TakeWhile(ancestor => ancestor != method).OfType<IfStatementSyntax>().FirstOrDefault();
-                        Line(depth + 1, Say(node) + (under == null ? "" : " under " + Say(under.Condition)));
-                    }
+                sparse = true;
+                foreach (var later in method.Body.Statements.Where(later => later.SpanStart > statement.SpanStart)) Visit(later, depth + 1);
                 ended = true;
                 break;
             }
             Assert.True(ended, name + " has no statement that begins with `" + end + "`, after which it is not to be listed: if that statement was changed, change its text in the test that makes this list");
+            sparse = outer;
         }
         inside.Pop();
+    }
+
+    // One statement of a block, and the depth of the next: what follows a `using var` stands inside it.
+    int Next(StatementSyntax statement, int depth)
+    {
+        Visit(statement, depth);
+        return statement is LocalDeclarationStatementSyntax local && local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword) ? depth + 1 : depth;
+    }
+
+    // Draws, or leaves the method or the pass (a `return` in a lambda leaves only the lambda).
+    bool DrawsOrLeaves(SyntaxNode statement) =>
+        statement.DescendantNodesAndSelf().Any(node => IsControl(node) || Called(node, followed))
+        || statement.DescendantNodesAndSelf(node => !(node is AnonymousFunctionExpressionSyntax || node is LocalFunctionStatementSyntax)).Any(node => node is ReturnStatementSyntax || node is ThrowStatementSyntax
+            || node is InvocationExpressionSyntax leaves && Text(leaves.Expression).EndsWith("ExitGUI", StringComparison.Ordinal));
+
+    // `void Row(int sel) { ... sel = 0; }`: the lines are those of the one method it was cut from, but the caller's `sel`
+    // keeps its old value.
+    static void SetsNoParameterOfItsOwn(MethodDeclarationSyntax method)
+    {
+        foreach (var own in method.ParameterList.Parameters.Where(parameter => !parameter.Modifiers.Any(SyntaxKind.RefKeyword) && !parameter.Modifiers.Any(SyntaxKind.OutKeyword)).Select(parameter => parameter.Identifier.ValueText))
+        {
+            bool Is(SyntaxNode node) => node is IdentifierNameSyntax word && word.Identifier.ValueText == own;
+            Assert.False(method.DescendantNodes().Any(node => node is AssignmentExpressionSyntax set && set.Left.DescendantNodesAndSelf().Any(left => Is(left) && !(left.Parent is MemberAccessExpressionSyntax || left.Parent is BracketedArgumentListSyntax || left.Parent is ElementAccessExpressionSyntax))
+                    || node is PrefixUnaryExpressionSyntax before && (before.IsKind(SyntaxKind.PreIncrementExpression) || before.IsKind(SyntaxKind.PreDecrementExpression)) && Is(before.Operand)
+                    || node is PostfixUnaryExpressionSyntax after && (after.IsKind(SyntaxKind.PostIncrementExpression) || after.IsKind(SyntaxKind.PostDecrementExpression)) && Is(after.Operand)
+                    || node is ArgumentSyntax given && !given.RefKindKeyword.IsKind(SyntaxKind.None) && !given.RefKindKeyword.IsKind(SyntaxKind.InKeyword) && Is(given.Expression)),
+                method.Identifier.ValueText + " sets its parameter `" + own + "`, and its caller does not see that: hand it over as `ref`, or use a local of its own");
+        }
     }
 
     // A call to a followed method, shown by its lines; what it is handed under another name than its own is said first.
@@ -181,9 +224,10 @@ sealed class WindowOutline
         var call = (InvocationExpressionSyntax)expression;
         string name = ((IdentifierNameSyntax)call.Expression).Identifier.ValueText;
         var parameters = Method(name).ParameterList.Parameters;
-        var takes = parameters.Select(parameter => parameter.Identifier.ValueText).ToArray();
-        var handed = call.ArgumentList.Arguments.Select((argument, i) => (takes: i < takes.Length ? takes[i] : "?", given: Say(argument))).Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given)
-            .Concat(parameters.Skip(call.ArgumentList.Arguments.Count).Where(parameter => parameter.Default != null).Select(parameter => parameter.Identifier.ValueText + " = " + Say(parameter.Default.Value) + " by default")).ToArray();
+        SetsNoParameterOfItsOwn(Method(name));
+        var given = call.ArgumentList.Arguments.Select((argument, i) => (takes: argument.NameColon?.Name.Identifier.ValueText ?? (i < parameters.Count ? parameters[i].Identifier.ValueText : "?"), given: Say(argument.WithNameColon(null)))).ToArray();
+        var handed = given.Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given)
+            .Concat(parameters.Where(parameter => parameter.Default != null && given.All(one => one.takes != parameter.Identifier.ValueText)).Select(parameter => parameter.Identifier.ValueText + " = " + Say(parameter.Default.Value) + " by default")).ToArray();
         if (handed.Length > 0) Line(depth, "with " + string.Join(", ", handed));
         Follow(name, depth);
         return true;
@@ -194,9 +238,10 @@ sealed class WindowOutline
     void Visit(StatementSyntax statement, int depth)
     {
         void Inside(string head, SyntaxNode body) { Line(depth, head); if (body is StatementSyntax one) Visit(one, depth + 1); }
+        if (sparse && !DrawsOrLeaves(statement)) return;
         switch (statement)
         {
-            case BlockSyntax block: foreach (var one in block.Statements) Visit(one, depth); return;
+            case BlockSyntax block: foreach (var one in block.Statements) depth = Next(one, depth); return;
             case EmptyStatementSyntax _: return;
             case ExpressionStatementSyntax expression: Expression(expression.Expression, depth); return;
             case LocalDeclarationStatementSyntax local:
@@ -204,11 +249,14 @@ sealed class WindowOutline
                 return;
             case IfStatementSyntax choice:
                 if (!Followed(choice.Condition, depth)) Line(depth, choice.Condition.DescendantNodesAndSelf().Any(IsControl) ? Say(choice.Condition) : "if " + Say(choice.Condition));
+                bool outer = sparse;
+                if (choice.Condition.DescendantNodesAndSelf().Any(node => IsControl(node) || Called(node, followed))) sparse = false;   // what a click does, whole
                 Visit(choice.Statement, depth + 1);
+                sparse = outer;
                 if (choice.Else != null) Inside("else", choice.Else.Statement);
                 return;
             case UsingStatementSyntax scope:
-                string made = scope.Expression != null ? Say(scope.Expression) : Say(scope.Declaration.Variables.Single());
+                string made = scope.Expression != null ? Say(scope.Expression) : string.Join(", ", scope.Declaration.Variables.Select(Say));
                 Inside(made == "new HorizontalScope()" ? "row" : Regex.Replace("using " + made, @"^using new EditorGUI\.DisabledScope\((.*)\)$", "greyed when $1"), scope.Statement);
                 return;
             case ForEachStatementSyntax loop: Inside("for each " + loop.Identifier.ValueText + " in " + Say(loop.Expression), loop.Statement); return;
@@ -220,7 +268,8 @@ sealed class WindowOutline
                 foreach (var section in choice.Sections)
                 {
                     foreach (var label in section.Labels) Line(depth + 1, Say(label).TrimEnd(':'));
-                    foreach (var one in section.Statements) Visit(one, depth + 2);
+                    int at = depth + 2;
+                    foreach (var one in section.Statements) at = Next(one, at);
                 }
                 return;
             case TryStatementSyntax attempt:

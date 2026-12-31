@@ -9168,8 +9168,9 @@ was meant in what the window draws or does, and none was found.
 **The tests came first.** `Tests/WindowOutline.cs` reads a window's source as C# syntax and writes down what `OnGUI`
 draws, in order: every control with its caption, the setting it shows and sets and its limits, the conditions and
 greyed groups it stands in, and under a button what a click does. It follows a call to any method of the window that
-draws, also inside a `switch` or a loop, and fails on a statement it cannot look into, so the list is the same whether the window is one method or many. The list of this window is kept in
-`Tests/ModelFactoryWindow.outline.txt`, about 455 lines. It was made from the window before the split and committed
+draws, also inside a `switch` or a loop, and fails on a statement it cannot look into, so the list is the same whether
+the window is one method or many. The list of this window is kept in `Tests/ModelFactoryWindow.outline.txt`, about 455
+lines. It was made from the window before the split and committed
 with it; the split changes six lines of it, all about one variable. Clone and Remove both put the dropdown back on
 `<New>` by `sel = 0`. `sel` is a local of the row, so that line now stands behind the click's method, and
 `RemoveSelectedEntry` answers whether it is due.
@@ -9182,8 +9183,8 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 **What the seven tests hold** (`Tests/ModelFactoryGuiTests.cs`):
 
 1. The window draws its list.
-2. Every setting is set by a control that shows that same setting. Accepting a new list does not switch this off. A
-   value that goes through a local first is not seen here, only in the list.
+2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
+   a new list does not switch this off. A result that goes through a local first is not seen here, only in the list.
 3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
    it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
    removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
@@ -9218,13 +9219,17 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
   named in a table. Fifteen of the planted faults are from that review or its kind. A second reader, on the finished
   pull request, found no change in behaviour either, and more holes in the tests: a section called in a `switch`
   vanished from the list, a control under the 3D picture and a `when` on a `catch` were not noticed, and the report
-  stopped at the first difference. The tests as described above are the answer to both.
+  stopped at the first difference. A third reader read the tests as they were then and found two faults they let
+  through: a row cut out with `sel` as a plain parameter, which puts only its own copy back on `<New>`, and a text that
+  lost its `$` and shows `{name}`. The reader of the window now refuses the first and marks the second. The tests as
+  described above are the answer to all three.
 
 **Limits.**
 
 - The list leaves out tooltips, widths and heights, and a text after its first 48 characters; of a text joined from
-  pieces it holds the first piece and what is no text. Of the preview it holds the row of controls, and of the mouse and
-  the 3D picture under it only what draws or leaves the method.
+  pieces it holds the first piece, whether a later one has values in it, and what is no text. Of the preview it holds
+  the row of controls, and of the mouse and
+  the 3D picture under it only what draws or leaves the method, with the conditions it stands under.
 - It is made by syntax. A control drawn by a helper of another class (`MaxImport.TypedPathGui`) is one line with its
   call, and a method that a click calls (`DoBake`, `SaveOnly`, `UndoRemove`) is named, not followed.
 - Renaming a local that the list shows changes a line of it.
