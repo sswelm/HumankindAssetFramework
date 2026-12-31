@@ -8845,7 +8845,8 @@ tests are in it.
   class; they are in `Tests/VehicleRigRunRules.cs` now, and both stages' tests hand it their own tables. Three things
   are new, for both stages. A `return false;` stands after a reason in its own braces, or is listed as one that ends by
   a helper that has said it (11 in stage 3, 13 in stage 4). What a helper answers when a stage ends by it is listed. No
-  stage ends by a `throw` or a `goto`.
+  stage ends by a `throw` or a `goto`. Review added checks for an exit assigning a default or unchanged reason, a
+  field assigned to itself in place of its real value, and a helper whose attribute could remove its calls.
 - *Planted faults* (`plant4.py`, and stage 3's own set), each on a copy, the unplanted copy green first: 44 of 44 in
   stage 4 and 21 of 21 in stage 3 fail a test by name. 12 of 12 harmless edits pass (a renamed local, a constant, a
   comment, a `#region`, a static helper and others).
@@ -8863,8 +8864,9 @@ tests are in it.
 - Not held by the tests: the order of the statements inside a stage, whether the right value goes into the right field,
   and a list or set that one stage makes and another fills too late. Those are for the drill, as far as its jobs go. An
   `Activate(spin)` left out after Furl passes the tests as well; the direct comparison above sees it.
-- Of the stage's 26 exits the 385 jobs take one (`fx_e_long`, the clip over 100,000 frames), and unit tests three more
-  (the limits on Deploy, rowing and Furl). The other 22 are held by the tables above and by reading.
+- Of the stage's 26 exits the 385 jobs take one (`fx_e_long`, the clip over 100,000 frames), and unit tests four more
+  (the limits on Deploy, rowing and Furl, plus a singular oar bone that requests Blender and stops before Furl and the
+  source-action purge). The other 21 are covered by the tables and source review.
 - `RemoveLeftovers` finds nothing to remove in any of the 385 jobs; a unit test of its own holds it since this split.
 - The split is partial. `KeyTreads` is still about 160 lines, and 37 fields are shared by 19 stages.
 - Time was not measured.

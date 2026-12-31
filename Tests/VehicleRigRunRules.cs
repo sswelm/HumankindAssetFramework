@@ -134,7 +134,6 @@ sealed class VehicleRigRunRules
     {
         var run = Assert.Single(Methods(), method => method.Identifier.ValueText == "Run");
         Assert.Empty(run.ParameterList.Parameters);
-        Assert.Empty(run.AttributeLists);
         AssertCode("{ return " + string.Join(" && ", Stages.Select(stage => stage + "()")) + "; }", run.Body);
     }
 
@@ -200,13 +199,15 @@ sealed class VehicleRigRunRules
             Assert.Empty(stage.ParameterList.Parameters);
             Assert.Null(stage.TypeParameterList);
             Assert.Equal("bool", stage.ReturnType.WithoutTrivia().ToString());
-            // private, as written: with a modifier it could be started from outside the class, and an attribute can compile a call away
+            // These stages are private to the run.
             Assert.Empty(stage.Modifiers);
-            Assert.Empty(stage.AttributeLists);
             Assert.NotNull(stage.Body);
             // a stage that reaches its end says go on
             AssertCode("return true;", stage.Body.Statements.Last());
         }
+        // ConditionalAttribute on a void helper can compile away a call and its state changes.
+        Assert.Empty(methods.Where(method => method.AttributeLists.Count > 0).Select(method => method.Identifier.ValueText));
+
         // A stage named anywhere else - called from another method, through `this` or another name for the run, or handed
         // on as a delegate - would run twice, or out of turn; and so would every stage, if a method named Run, or the entry,
         // which makes a second run. Nor does a stage start another stage of the rig (RunStage2 to RunStage5). No stage's name,
@@ -247,9 +248,10 @@ sealed class VehicleRigRunRules
                     $"{stage.Identifier.ValueText}: `{statement}` at line {Line(statement)}");
                 if (value != "false") continue;
                 stopsOf[stage.Identifier.ValueText]++;
-                bool saysWhy = statement.Parent is BlockSyntax block && block.Statements.TakeWhile(before => before != statement).Any(before =>
-                    before is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } set } && IsReason(set.Left) && !set.Right.IsKind(SyntaxKind.NullLiteralExpression));
-                if (!saysWhy) silent.Add(stage.Identifier.ValueText + ": " + (statement.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault()?.Condition.ToString() ?? "always"));
+                var reason = (statement.Parent as BlockSyntax)?.Statements.TakeWhile(before => before != statement)
+                    .OfType<ExpressionStatementSyntax>().Select(before => before.Expression).OfType<AssignmentExpressionSyntax>()
+                    .LastOrDefault(set => IsReason(set.Left));
+                if (!SetsReason(reason)) silent.Add(stage.Identifier.ValueText + ": " + (statement.Ancestors().OfType<IfStatementSyntax>().FirstOrDefault()?.Condition.ToString() ?? "always"));
             }
         }
         // an exit says why in its own braces, or stands in this list
@@ -265,7 +267,20 @@ sealed class VehicleRigRunRules
         Assert.Empty(RunClass().DescendantNodes().Where(node => node is ThrowStatementSyntax || node is ThrowExpressionSyntax || node is GotoStatementSyntax).Select(node => $"`{node}` at line {Line(node)}"));
     }
 
-    static bool IsReason(ExpressionSyntax target) => target.ToString() is "s.Fallback" or "s.Exits" or "s.Dies";
+    static bool IsReason(ExpressionSyntax target) => ReasonName(target) != null;
+
+    static string ReasonName(ExpressionSyntax target) => target is MemberAccessExpressionSyntax access
+        && FieldName(access.Expression) == "s" && access.Name.Identifier.ValueText is "Fallback" or "Exits" or "Dies"
+        ? access.Name.Identifier.ValueText : null;
+
+    static bool SetsReason(AssignmentExpressionSyntax assignment)
+    {
+        if (assignment == null || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) return false;
+        var value = Unwrap(assignment.Right);
+        if (IsEmpty(value) || value.IsKind(SyntaxKind.FalseLiteralExpression)) return false;
+        return ReasonName(value) != ReasonName(assignment.Left)
+            && !(value is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression) && string.IsNullOrWhiteSpace(literal.Token.ValueText));
+    }
 
     HashSet<string> Fields() => new HashSet<string>(FieldLines().SelectMany(field => field.Declaration.Variables).Select(variable => variable.Identifier.ValueText));
 
@@ -354,14 +369,17 @@ sealed class VehicleRigRunRules
                 || ReachedFrom(statement, byName).Any(method => mentions[method].Any(mention => mention.name == field)));
             bool plain = opening is ExpressionStatementSyntax line && line.Expression is AssignmentExpressionSyntax assignment
                 && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-                && (assignment.Left as IdentifierNameSyntax ?? (assignment.Left as MemberAccessExpressionSyntax)?.Name as IdentifierNameSyntax)?.Identifier.ValueText == field
-                && NamesTheRunsOwn((assignment.Left as IdentifierNameSyntax ?? (assignment.Left as MemberAccessExpressionSyntax)?.Name as IdentifierNameSyntax))
+                && FieldName(assignment.Left) == field
                 && !assignment.Right.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(identifier => identifier.Identifier.ValueText == field && NamesTheRunsOwn(identifier))
                 && !ReachedFrom(assignment.Right, byName).Any(method => mentions[method].Any(mention => mention.name == field));
             if (!plain) wrong.Add($"{field}: the first statement of {first} that names it (line {(opening == null ? 0 : Line(opening))}) is not `{field} = ...;` at the stage's top level");
-            else if (((AssignmentExpressionSyntax)((ExpressionStatementSyntax)opening).Expression).Right is LiteralExpressionSyntax placeholder   // null, false, 0.0, default
-                && !byName.Keys.Any(method => mentions[method].Any(mention => mention.name == field && GivesAValue(mention.target, placeholder))))
-                wrong.Add($"{field}: {first} starts it as {placeholder}, and nothing gives it a value");
+            else
+            {
+                var placeholder = Unwrap(((AssignmentExpressionSyntax)((ExpressionStatementSyntax)opening).Expression).Right);
+                if ((placeholder is LiteralExpressionSyntax || IsEmpty(placeholder))
+                    && !ofStage.Values.Any(mentionsOfStage => mentionsOfStage.Any(mention => mention.name == field && GivesAValue(mention.target, placeholder))))
+                    wrong.Add($"{field}: {first} starts it as {placeholder}, and nothing gives it a value");
+            }
             string setBy = string.Join(",", Stages.Where(stage => ofStage[stage].Any(mention => mention.name == field && mention.sets)));
             if (setBy != first) setAgain.Add(field + ": " + setBy);
             if (listedUnder[field] != first) wrong.Add($"{field}: listed under '{listedUnder[field]}', first set by {first}");
@@ -374,16 +392,29 @@ sealed class VehicleRigRunRules
 
     static ExpressionSyntax Whole(IdentifierNameSyntax identifier) => identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier ? (ExpressionSyntax)access : identifier;
 
-    // a write after the placeholder that can change it: `out x`, `x += ...`, `x++`, or `x = ...` of anything but the placeholder
-    // again, another empty value or x itself. A second name for the field (`ref var y = ref x`) is a write, but gives it nothing
-    static bool GivesAValue(ExpressionSyntax target, LiteralExpressionSyntax placeholder)
+    static string FieldName(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax name => name.Identifier.ValueText,
+        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax name } => name.Identifier.ValueText,
+        _ => null
+    };
+
+    static ExpressionSyntax Unwrap(ExpressionSyntax value)
+    {
+        while (value is ParenthesizedExpressionSyntax parentheses) value = parentheses.Expression;
+        return value;
+    }
+
+    static bool IsEmpty(ExpressionSyntax value) => value.Kind() is SyntaxKind.NullLiteralExpression
+        or SyntaxKind.DefaultLiteralExpression or SyntaxKind.DefaultExpression;
+
+    // A write that can change the placeholder. A ref alias or assigning the field to itself supplies no value.
+    static bool GivesAValue(ExpressionSyntax target, ExpressionSyntax placeholder)
     {
         if (!IsWritten(target) || target.Parent is RefExpressionSyntax) return false;
         if (!(target.Parent is AssignmentExpressionSyntax assignment) || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) return true;
-        var value = assignment.Right;
-        while (value is ParenthesizedExpressionSyntax parentheses) value = parentheses.Expression;
-        return !SyntaxFactory.AreEquivalent(value, placeholder) && !SyntaxFactory.AreEquivalent(value, target)
-            && !value.IsKind(SyntaxKind.NullLiteralExpression) && !value.IsKind(SyntaxKind.DefaultLiteralExpression) && !value.IsKind(SyntaxKind.DefaultExpression);
+        var value = Unwrap(assignment.Right);
+        return !IsEmpty(value) && !SyntaxFactory.AreEquivalent(value, placeholder) && FieldName(value) != FieldName(target);
     }
 
     // every mention but a plain write: `x = ...;`, `out x`. A write whose value is used where it stands is a read as well

@@ -101,6 +101,37 @@ public class VehicleRigStage4Tests
             }
     }
 
+    [Fact]
+    public void A_singular_oar_bone_requests_Blender_and_skips_the_remaining_action_stages()
+    {
+        var m = new HafModel { Scene = 0 };
+        m.Scenes.Add(new HafScene());
+        Box(m, "Hull", 0, .5f, 0, 4, 1, 2);
+        Box(m, "Oar", 0, 1.2f, 2, .03f, .03f, 2);
+        Box(m, "Banner", 0, 5, 0, .04f, 1, 2);
+        var a = E2Args();
+        Mark(a, "oars", "Oar");
+        Mark(a, "flags", "Banner");
+        var s = BlenderVehicleRig.RunStage1(m, a);
+        BlenderVehicleRig.RunStage2(s, a);
+        BlenderVehicleRig.RunStage3(s, a);
+        Assert.Null(s.Fallback);
+        var state = Assert.IsType<BlenderVehicleRig.RigState>(s.VehicleState);
+        var oar = Assert.Single(state.Oars);
+        Assert.True(state.FlagClip);
+        s.Armature.Rest.MatrixLocal[state.BoneId[oar.bone]] = new float[16];
+        var source = new BlenderRigAnim.ActionData { Name = "Source" };
+        s.Actions.Add(source);
+
+        BlenderVehicleRig.RunStage4(s, a);
+
+        Assert.Equal("stage 4: the stance axis of a bone with no inverse is not modelled yet", s.Fallback);
+        Assert.Null(s.Dies);
+        Assert.False(s.Exits);
+        Assert.Contains(source, s.Actions);
+        Assert.DoesNotContain(s.Actions, action => action.Name == "Furl");
+    }
+
     [Theory]
     [InlineData("", "", "", "", 12, 270, 0, 24)]
     [InlineData("0", "nan", "inf", "3", 1, 30, 1, 4)]
