@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Spies can be found by police: a fourth detection value, security (2026-12-30; not yet seen in the game).**
+  `"securityDetection"` in `haf_naval_stealth.json` says who gives it (units, districts and above all infrastructure: City Watch,
+  Police Force, Secret Police), and `"security"` under `revealedBy.units` which units it finds: in the example the spies,
+  Commandos, Special Forces and Partisans. Ordinary armies then no longer find those. Scouts do, slowly: the example gives
+  each of them 1. The Intelligence screen shows it in violet, only while the file uses it; the word "Land" there is now light brown. A file without it means what it meant. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#securitydetection-spies-and-police).
+- **More units can detect more (2026-12-30; not yet seen in the game).** In the game one unit in a territory detects as
+  much as twenty: only the best one counts. `"unitQuantity": { "diminishingFactor": 0.5 }` in `haf_naval_stealth.json`
+  makes the others count too, sorted by strength: the strongest in full, the second for half, the third for a quarter
+  (strongest + second x r + third x r² ...). Any factor from 0 (the game's rule, and what a file without it means) to 1 (every unit in
+  full). One factor for all the values, or one for each; armies and aircraft on patrol are two groups, and of the districts the
+  best alone still counts. The land value stays the game's own property with the further units put on top, and
+  the Intelligence screen, its popup and the hint for a hidden army's move show it. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#unitquantity-do-more-units-detect-more).
 - **Ships and aircraft can have a detection value of their own (2026-12-30; of it only the pin and its popup have been
   seen in the game, with the naval value alone).** The game wears every
   hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer

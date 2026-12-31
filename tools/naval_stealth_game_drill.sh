@@ -12,7 +12,9 @@
 # the detection an infiltration is rated by follow the same value, so does the hint under the cursor for a move, a fixed value works where the regular one is 0,
 # the infrastructure of a city adds its values in each of the city's territories, for the empire that has the city,
 # and a failure reported after going live switches the whole feature off. A second run, in a process of its own,
-# applies the hooks WITHOUT a file: all nine rewritten methods must give the unhooked numbers.
+# applies the hooks WITHOUT a file: all nine rewritten methods must give the unhooked numbers. A third run has a file
+# whose diminishingFactor is above 0: every further unit in a territory counts for that part of the one before it. A fourth
+# run has a file with security detection: spies are found by it alone, and a city's police gives it.
 # What is not the game's code: the drill's descriptors (a unit's detection and stealth pool, a copy of the game's
 # formula for a territory's detection: the game's data bundles are not loaded), the unit, district and infrastructure definitions,
 # the three-tile world, and five stubs (an entity registering with the sandbox, the refresh callback, the invisible
@@ -30,8 +32,10 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=82      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=84      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=18
+EXPECT_QUANTITY=48
+EXPECT_SECURITY=30
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the naval stealth hooks were NOT drilled)"; exit 3; }
@@ -74,9 +78,13 @@ judge() {   # judge <label> <expected checks> <rc> <output>: the runtime, the dr
 
 # The stage is this script's to set, never the shell's (a stage left exported from a hand run would run twice and pass).
 # A scratch folder per stage: the plugin reads haf_naval_stealth.json from it, and the second stage must find none.
-mkdir -p "$TMPD/full" "$TMPD/nofile"
+mkdir -p "$TMPD/full" "$TMPD/nofile" "$TMPD/quantity" "$TMPD/security"
 OUT=$(HAF_DRILL_STAGE=full "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/full" 2>&1); rc=$?
 judge "the hooks with a file" "$EXPECT_FULL" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=nofile "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/nofile" 2>&1); rc=$?
 judge "the hooks without a file" "$EXPECT_NOFILE" "$rc" "$OUT"
-echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE checks"
+OUT=$(HAF_DRILL_STAGE=quantity "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/quantity" 2>&1); rc=$?
+judge "the number of units counts" "$EXPECT_QUANTITY" "$rc" "$OUT"
+OUT=$(HAF_DRILL_STAGE=security "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/security" 2>&1); rc=$?
+judge "spies are found by security" "$EXPECT_SECURITY" "$rc" "$OUT"
+echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_QUANTITY + $EXPECT_SECURITY checks"

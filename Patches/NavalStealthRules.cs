@@ -1,4 +1,4 @@
-// NavalStealthRules.cs — the PURE rules of the two added detection values, naval and air (2026-12-29, air 2026-12-30).
+// NavalStealthRules.cs — the PURE rules of the added detection values: naval, air and security (2026-12-29, the last two 2026-12-30).
 //
 // No game type, no Unity type, no reflection: the tests drive every rule here directly, and the patch
 // (NavalStealthPatch.cs) is only the glue that reads the game's state into these calls and carries the answer out.
@@ -8,13 +8,17 @@
 // many stealth points a turn to the highest HOSTILE value in its territory, whatever kind of unit it is. A destroyer
 // and a spy catcher wear a submarine down alike.
 //
-// With haf_naval_stealth.json in BepInEx/config there are three values: the game's own (called "land"), "naval" and
-// "air". The file says:
-//   * who GIVES naval and who gives air detection - per class (land / sea / air units, districts) a share of the regular
+// With haf_naval_stealth.json in BepInEx/config there are up to four values: the game's own (called "land"), "naval",
+// "air" and "security" (police and secret services, for spies and the like; nothing gives it and nothing is found by it
+// unless the file says so, and then no screen speaks of it). The file says:
+//   * who GIVES each of the added ones - per class (land / sea / air units, districts) a share of the regular
 //     detection the thing already has; per unit or district NAME a fixed value that replaces the share; and per
 //     infrastructure NAME a fixed value, which every territory of the city that built it gets on top;
-//   * which value WEARS a hidden unit DOWN - per class, and per unit name: one of the three, or a list of them (the
-//     highest counts).
+//   * which value WEARS a hidden unit DOWN - per class, and per unit name: one of them, or a list of them (the
+//     highest counts);
+//   * whether the NUMBER of units counts ("unitQuantity", 2026-12-30), in all the values: the game takes the best unit
+//     alone; with a factor r (one for all values, or one for each) it is s1 + s2 r + s3 r^2 + ..., the strongest first, over the units of an empire's armies in
+//     the territory and again over its aircraft on patrol there. Districts keep the game's rule. 0 = the best alone.
 // Without the file every rule here is unused and the game is vanilla.
 //
 // Every number is the game's fixed point: an int holding thousandths (2000 = 2). The arithmetic is the game's own
@@ -23,6 +27,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace HumankindAssetFramework
@@ -37,13 +42,15 @@ namespace HumankindAssetFramework
 
         /// <summary>Which detection wears a hidden unit down. Land is the game's own value. More than one = whichever is
         /// the highest in that territory.</summary>
-        [Flags] internal enum Kind { Land = 1, Naval = 2, Air = 4 }
+        [Flags] internal enum Kind { Land = 1, Naval = 2, Air = 4, Security = 8 }
 
-        /// <summary>The values HAF adds, as indexes: naval 0, air 1.</summary>
-        internal const int NavalValue = 0, AirValue = 1, Added = 2;
-        internal static Kind KindOf(int value) => value == NavalValue ? Kind.Naval : Kind.Air;
+        /// <summary>The values HAF adds, as indexes: naval 0, air 1, security 2 (police and secret services: spies and the like).</summary>
+        internal const int NavalValue = 0, AirValue = 1, SecurityValue = 2, Added = 3;
+        /// <summary>The land value's index in the screen's table, behind the added ones: there only while the number of units counts.</summary>
+        internal const int LandValue = Added, Published = Added + 1;
+        internal static Kind KindOf(int value) => (Kind)((int)Kind.Naval << value);
 
-        const string NavalColour = "<c=6EC6FF>", AirColour = "<c=F2C14E>", ColourEnd = "</c>";   // the game's own text markup
+        const string LandColour = "<c=D08F70>", NavalColour = "<c=6EC6FF>", AirColour = "<c=F2C14E>", SecurityColour = "<c=C9A0FF>", ColourEnd = "</c>";   // the game's own text markup
 
         /// <summary>The look of the Intelligence screen's round pin when a territory has naval or air detection: {0} = the
         /// game's own text, {1} = the naval value, {2} = the air value. Two lines: the pin is a circle 64 wide, and a text
@@ -52,7 +59,27 @@ namespace HumankindAssetFramework
 
         /// <summary>The same for the pin's popup and the selected territory's line, which have the room for words. "Land" is the
         /// regular value's name there: what else it finds is in the popup's sentence (Explain).</summary>
-        internal const string DefaultLabelText = "Land {0}  " + NavalColour + "Naval {1}" + ColourEnd + "  " + AirColour + "Air {2}" + ColourEnd;
+        internal const string DefaultLabelText = LandColour + "Land {0}" + ColourEnd + "  " + NavalColour + "Naval {1}" + ColourEnd + "  " + AirColour + "Air {2}" + ColourEnd;
+
+        /// <summary>The label text of an earlier build, "Land" without a colour. A config file keeps the default it was made with,
+        /// so this one, left as it was, means the default of today.</summary>
+        internal const string EarlierLabelText = "Land {0}  " + NavalColour + "Naval {1}" + ColourEnd + "  " + AirColour + "Air {2}" + ColourEnd;
+
+        /// <summary>The two texts while the file uses security detection: {3} = the security value. The pin has no room for three
+        /// numbers in a row, so it is two by two there: land and security above, naval and air below.</summary>
+        internal const string SecurityPinText = "{0}  " + SecurityColour + "{3}" + ColourEnd + "\n" + NavalColour + "{1}" + ColourEnd + "  " + AirColour + "{2}" + ColourEnd;
+        internal const string SecurityLabelText = DefaultLabelText + "  " + SecurityColour + "Security {3}" + ColourEnd;
+
+        /// <summary>The format to use: a person's own text as it is, with the security value behind it when it has no {3}. The
+        /// default (also as an older config file holds it) becomes the text for four values.</summary>
+        internal static string FormatFor(string written, bool label, bool security)
+        {
+            written = written ?? "";
+            if (label && written.Trim() == EarlierLabelText) written = DefaultLabelText;
+            if (!security || written.Trim().Length == 0 || written.IndexOf("{3}", StringComparison.Ordinal) >= 0) return written;
+            if (written.Trim() == (label ? DefaultLabelText : DefaultPinText)) return label ? SecurityLabelText : SecurityPinText;
+            return written + "  " + SecurityColour + "{3}" + ColourEnd;
+        }
 
         /// <summary>Who gives one of the added values.</summary>
         internal sealed class Giver
@@ -62,6 +89,7 @@ namespace HumankindAssetFramework
             public readonly Dictionary<string, int> UnitFixed = new Dictionary<string, int>(StringComparer.Ordinal);
             public readonly Dictionary<string, int> DistrictFixed = new Dictionary<string, int>(StringComparer.Ordinal);
             public readonly Dictionary<string, int> InfrastructureFixed = new Dictionary<string, int>(StringComparer.Ordinal);   // no share: infrastructure has no regular detection of its own
+            public Giver() { }
             public Giver(UnitClass givesByDefault) { Share[(int)givesByDefault] = One; }
 
             /// <summary>True when something in the file can give this value at all.</summary>
@@ -82,13 +110,46 @@ namespace HumankindAssetFramework
             public readonly Kind[] RevealedBy = { Kind.Land, Kind.Naval, Kind.Air };   // by UnitClass
             public readonly Dictionary<string, Kind> UnitRevealedBy = new Dictionary<string, Kind>(StringComparer.Ordinal);
             // ---- who gives the added values ----
-            public readonly Giver[] Givers = { new Giver(UnitClass.Sea), new Giver(UnitClass.Air) };   // by NavalValue, AirValue
+            public readonly Giver[] Givers = { new Giver(UnitClass.Sea), new Giver(UnitClass.Air), new Giver() };   // by NavalValue, AirValue, SecurityValue; security is given by nothing but what the file names
             public Giver Naval => Givers[NavalValue];
             public Giver Air => Givers[AirValue];
+            public Giver Security => Givers[SecurityValue];
+            /// <summary>False when the file neither gives security detection nor has a unit found by it: no screen speaks of it then.</summary>
+            public bool UsesSecurity
+            {
+                get
+                {
+                    if (Security.Any) return true;
+                    foreach (var k in RevealedBy) if ((k & Kind.Security) != 0) return true;
+                    foreach (var k in UnitRevealedBy.Values) if ((k & Kind.Security) != 0) return true;
+                    return false;
+                }
+            }
             /// <summary>False when no infrastructure gives anything: no city has to be looked at.</summary>
-            public bool AnyInfrastructure => Naval.InfrastructureFixed.Count > 0 || Air.InfrastructureFixed.Count > 0;
+            public bool AnyInfrastructure => Naval.InfrastructureFixed.Count > 0 || Air.InfrastructureFixed.Count > 0 || Security.InfrastructureFixed.Count > 0;
 
-            /// <summary>False when no unit can ever be worn down by an added value: every read is then the game's own.</summary>
+            // ---- does the number of units count ----
+            /// <summary>What every further unit counts for, of the one before it, for each value (NavalValue, AirValue,
+            /// SecurityValue, LandValue): thousandths, 0 to 1000. 0 = the best alone, the game's rule.</summary>
+            public readonly int[] QuantityFactor = new int[Published];
+            public bool CountsQuantity { get { for (int v = 0; v < Published; v++) if (QuantityFactor[v] > 0 && (v != SecurityValue || UsesSecurity)) return true; return false; } }
+            /// <summary>False = the land value is the game's own, on the screens and in the rule.</summary>
+            public bool CountsLandQuantity => QuantityFactor[LandValue] > 0;
+            /// <summary>The factor of every value the file uses when they are all the same, else -1.</summary>
+            public int OneFactor
+            {
+                get
+                {
+                    for (int v = 0; v < Added; v++)
+                        if (QuantityFactor[v] != QuantityFactor[LandValue] && (v != SecurityValue || UsesSecurity)) return -1;
+                    return QuantityFactor[LandValue];
+                }
+            }
+
+            /// <summary>False when the file changes nothing: every read is then the game's own.</summary>
+            public bool Changes => AnyTarget || CountsQuantity;
+
+            /// <summary>False when no unit can ever be worn down by an added value.</summary>
             public bool AnyTarget
             {
                 get
@@ -99,26 +160,25 @@ namespace HumankindAssetFramework
                 }
             }
 
-            /// <summary>The added value that finds some unit alone and that nothing in the file gives: those units are never
-            /// found. Worth a warning, since no error would ever show it. Null = none.</summary>
+            /// <summary>What finds some unit while nothing in the file gives any of it ("naval", "naval+security", each once): those
+            /// units are never found. Worth a warning, since no error would ever show it. Null = none.</summary>
             public string FoundByNothing
             {
                 get
                 {
-                    for (int v = 0; v < Added; v++)
-                    {
-                        if (Givers[v].Any) continue;
-                        foreach (var k in RevealedBy) if (k == KindOf(v)) return ValueKeys[v + 1];
-                        foreach (var k in UnitRevealedBy.Values) if (k == KindOf(v)) return ValueKeys[v + 1];
-                    }
-                    return null;
+                    var given = Kind.Land;
+                    for (int v = 0; v < Added; v++) if (Givers[v].Any) given |= KindOf(v);
+                    var never = new List<string>();
+                    foreach (var k in RevealedBy.Concat(UnitRevealedBy.Values))
+                        if ((k & given) == 0 && !never.Contains(Word(k))) never.Add(Word(k));
+                    return never.Count == 0 ? null : string.Join(", ", never);
                 }
             }
         }
 
-        [ProcessLived("the names of the three values in the file: the game's own, then the added ones by index; never written")]
-        static readonly string[] ValueKeys = { "land", "naval", "air" };
-        const string KindWords = "\"land\", \"naval\", \"air\" or a list of them";
+        [ProcessLived("the names of the four values in the file: the game's own, then the added ones by index; never written")]
+        static readonly string[] ValueKeys = { "land", "naval", "air", "security" };
+        const string KindWords = "\"land\", \"naval\", \"air\", \"security\" or a list of them";
 
         [ProcessLived("the file's three class keys, in UnitClass order; never written")]
         static readonly string[] ClassKeys = { "land", "sea", "air" };
@@ -173,15 +233,39 @@ namespace HumankindAssetFramework
                     case "airDetection":
                         if (!ReadGiver(p.Name, p.Value, cfg.Air, out problem)) return null;
                         break;
+                    case "securityDetection":
+                        if (!ReadGiver(p.Name, p.Value, cfg.Security, out problem)) return null;
+                        break;
+                    case "unitQuantity":
+                        if (!(p.Value is JObject quantity)) { problem = "\"unitQuantity\" is not an object"; return null; }
+                        foreach (var q in quantity.Properties())
+                        {
+                            if (q.Name == "comment") continue;
+                            if (q.Name != "diminishingFactor") { problem = $"unitQuantity.{q.Name} is not a setting (the setting is diminishingFactor)"; return null; }
+                            if (q.Value is JObject each)   // one per value; a value that is not named keeps the game's rule
+                            {
+                                foreach (var f in each.Properties())
+                                {
+                                    if (f.Name == "comment") continue;
+                                    int k = Array.IndexOf(ValueKeys, f.Name);
+                                    if (k < 0) { problem = $"unitQuantity.diminishingFactor.{f.Name} is not a setting (the settings are land, naval, air and security, in lower case)"; return null; }
+                                    if (!TryThousandths(f.Value, One, out cfg.QuantityFactor[k == 0 ? LandValue : k - 1])) { problem = $"unitQuantity.diminishingFactor.{f.Name}: {Shown(f.Value)} is not a number from 0 to 1"; return null; }
+                                }
+                                continue;
+                            }
+                            if (!TryThousandths(q.Value, One, out int all)) { problem = $"unitQuantity.diminishingFactor: {Shown(q.Value)} is not a number from 0 to 1, or one for each of land, naval, air and security"; return null; }
+                            for (int v = 0; v < Published; v++) cfg.QuantityFactor[v] = all;
+                        }
+                        break;
                     default:
-                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection and airDetection)";
+                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection, airDetection, securityDetection and unitQuantity)";
                         return null;
                 }
             }
             return cfg;
         }
 
-        /// <summary>One "navalDetection" or "airDetection" block into its giver; false plus a problem on the first wrong line.</summary>
+        /// <summary>One "navalDetection", "airDetection" or "securityDetection" block into its giver; false plus a problem on the first wrong line.</summary>
         static bool ReadGiver(string key, JToken value, Giver into, out string problem)
         {
             problem = "";
@@ -243,6 +327,16 @@ namespace HumankindAssetFramework
             return true;
         }
 
+        /// <summary>The factors for the log: "0.5", or "land 0.5, naval 0.8, air 0" when they differ; security only while the file uses it.</summary>
+        internal static string FactorWords(Config cfg)
+        {
+            Func<int, string> number = f => (f / (decimal)One).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            if (cfg.OneFactor >= 0) return number(cfg.OneFactor);
+            var each = new List<string>();
+            for (int i = 0; i < ValueKeys.Length; i++) if (i - 1 != SecurityValue || cfg.UsesSecurity) each.Add(ValueKeys[i] + " " + number(cfg.QuantityFactor[i == 0 ? LandValue : i - 1]));
+            return string.Join(", ", each);
+        }
+
         /// <summary>A kind in the file's own words: "land", "naval+air".</summary>
         internal static string Word(Kind kind)
         {
@@ -289,6 +383,33 @@ namespace HumankindAssetFramework
         internal static int InfrastructureGives(Giver giver, string name) =>
             name != null && giver.InfrastructureFixed.TryGetValue(name, out int f) ? f : 0;
 
+        /// <summary>
+        /// The strength of many sources together: s1 + s2 r + s3 r^2 + ..., the strongest first, r = the factor. With 0 the
+        /// strongest alone, with 1 the plain sum; below 1 never more than the strongest / (1 - r). Summed from the
+        /// weakest up in millionths and cut to the game's thousandths once, at the end: the order the units come in does not
+        /// matter, and two players get the same number. SORTS the first <paramref name="count"/> strengths in place.
+        /// </summary>
+        internal static int Together(int[] strengths, int count, int factor)
+        {
+            if (count <= 0) return 0;
+            if (factor > 0 && count > 1) Array.Sort(strengths, 0, count);
+            else
+            {
+                int best = 0;
+                for (int i = 0; i < count; i++) best = Math.Max(best, strengths[i]);
+                return best;
+            }
+            long sum = 0, most = int.MaxValue * (long)One;
+            for (int i = 0; i < count; i++)   // weakest first
+                sum = Math.Min(most, Math.Max(0, strengths[i]) * (long)One + sum * factor / One);
+            return (int)(sum / One);
+        }
+
+        /// <summary>One empire's land detection in one territory when the number of units counts: the game's own value, and
+        /// on top what the units and the aircraft behind the best one add, under the same detection factor.</summary>
+        internal static int Land(int regularRaw, long moreFromUnits, long moreFromAircraft, int factorRaw) =>
+            (int)Math.Min(int.MaxValue, regularRaw + Math.Max(0, Math.Min(int.MaxValue, moreFromUnits + moreFromAircraft) * factorRaw / One));
+
         /// <summary>One empire's naval or air detection in one territory: the game's own formula for the regular value,
         /// (best army + best squadron + best district) x the empire's detection factor, with the sum of the city's
         /// infrastructure inside the brackets. A sum beyond an int stays at the highest int.</summary>
@@ -304,14 +425,15 @@ namespace HumankindAssetFramework
         /// is its weakest member's). No unit at all is Land: the game's own value.
         /// </summary>
         internal static Kind Merge(Kind? soFar, Kind next) => soFar == null ? next : soFar.Value | next;
-        internal const Kind All = Kind.Land | Kind.Naval | Kind.Air;
+        internal const Kind All = Kind.Land | Kind.Naval | Kind.Air | Kind.Security;
 
         /// <summary>The detection that applies to a hidden army of this kind.</summary>
-        internal static int Against(Kind kind, int landRaw, int navalRaw, int airRaw)
+        internal static int Against(Kind kind, int landRaw, int navalRaw, int airRaw, int securityRaw = 0)
         {
             int best = (kind & Kind.Land) != 0 ? landRaw : 0;
             if ((kind & Kind.Naval) != 0) best = Math.Max(best, navalRaw);
             if ((kind & Kind.Air) != 0) best = Math.Max(best, airRaw);
+            if ((kind & Kind.Security) != 0) best = Math.Max(best, securityRaw);
             return best;
         }
 
@@ -325,19 +447,21 @@ namespace HumankindAssetFramework
             (raw <= 0 ? 0 : (raw + One - 1) / One).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// What the popup says about the three numbers, a line each, from the file's own settings: where the value comes
+        /// What the popup says about the numbers, a line each, from the file's own settings: where the value comes
         /// from and which hidden units it finds. English only: the game's language files are the game's.
         /// </summary>
         internal static string Explain(Config cfg)
         {
-            var sb = new System.Text.StringBuilder("<c=FFFFFF>Land" + ColourEnd + " is the game's normal detection, from any unit or district.");
+            var sb = new System.Text.StringBuilder(LandColour + "Land" + ColourEnd + " is the game's normal detection, from any unit or district.");
             Finds(sb, cfg, Kind.Land);
             for (int v = 0; v < Added; v++)
             {
+                if (v == SecurityValue && !cfg.UsesSecurity) continue;
                 string givers = GiversOf(cfg.Givers[v]);
-                sb.Append('\n').Append(v == NavalValue ? NavalColour + "Naval" : AirColour + "Air").Append(ColourEnd)
+                sb.Append('\n').Append(v == NavalValue ? NavalColour : v == AirValue ? AirColour : SecurityColour).Append(ValueNames[v + 1]).Append(ColourEnd)
                   .Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
                 Finds(sb, cfg, KindOf(v));
+                if (v == SecurityValue && UnitsFoundBy(cfg, Kind.Security)) sb.Append(" It finds the units that the settings file names for it.");
                 if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft lose that much stealth when they strike here.");
             }
             for (int c = 0; c < ClassNames.Length; c++)   // a class found by more than one value
@@ -345,16 +469,36 @@ namespace HumankindAssetFramework
                 var kind = cfg.RevealedBy[c];
                 if ((kind & (kind - 1)) == 0) continue;
                 var names = new List<string>();
-                if ((kind & Kind.Land) != 0) names.Add("Land");
-                if ((kind & Kind.Naval) != 0) names.Add("Naval");
-                if ((kind & Kind.Air) != 0) names.Add("Air");
+                for (int i = 0; i < ValueNames.Length; i++) if ((kind & (Kind)(1 << i)) != 0) names.Add(ValueNames[i]);
                 sb.Append("\nHidden ").Append(ClassNames[c]).Append(" are found by the highest of ").Append(Listed(names)).Append('.');
             }
             if (cfg.UnitRevealedBy.Count > 0) sb.Append("\nSome units have a setting of their own.");
+            int one = cfg.OneFactor;
+            if (one >= One) sb.Append("\nEvery unit adds its full detection.");
+            else if (one > 0)
+                sb.Append("\nMore units detect more: the strongest counts in full, the next for ").Append(Percent(one)).Append(", the one after for ")
+                  .Append(Percent(one / (decimal)One * one)).Append(", and so on.");
+            else if (one < 0)
+            {
+                sb.Append("\nMore units detect more. Each one counts for this much of the one before it: ");
+                for (int i = 0; i < ValueNames.Length; i++)
+                    if (i - 1 != SecurityValue || cfg.UsesSecurity)
+                        sb.Append(i == 0 ? "" : ", ").Append(ValueNames[i]).Append(' ').Append(Percent(cfg.QuantityFactor[i == 0 ? LandValue : i - 1]));
+                sb.Append('.');
+            }
             return sb.ToString();
         }
+        static bool UnitsFoundBy(Config cfg, Kind value)
+        {
+            foreach (var kind in cfg.UnitRevealedBy.Values) if ((kind & value) != 0) return true;
+            return false;
+        }
+        [ProcessLived("the four values as the popup writes them, in the order of ValueKeys; never written")]
+        static readonly string[] ValueNames = { "Land", "Naval", "Air", "Security" };
         [ProcessLived("three words of the popup, never written")]
         static readonly string[] ClassNames = { "land units", "ships", "aircraft" };   // by UnitClass
+        // of thousandths, to a hundredth of a percent and without zeros that say nothing: "50%", "12.5%", "6.25%"
+        static string Percent(decimal thousandths) => (thousandths / 10m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
         static void Finds(System.Text.StringBuilder sb, Config cfg, Kind kind)
         {
             var names = new List<string>();
@@ -388,28 +532,28 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>
-        /// The pin's or popup's text: the game's own when there is no naval and no air detection, else the format
-        /// with {0} = the game's text, {1} = the naval value and {2} = the air value. One pass by hand, not string.Format: the format is a
+        /// The pin's or popup's text: the game's own when there is none of the added values, else the format
+        /// with {0} = the game's text, {1} = the naval value, {2} = the air value and {3} = the security value. One pass by hand, not string.Format: the format is a
         /// person's config text, a stray brace must not throw on the UI thread, and a game text that itself holds
         /// "{1}" must not be filled in a second time. A format without {0} still gets the game's text in front, so
         /// the regular value can never be configured away. zeroToo: two zeros are written as well (the popup and
         /// the selected line, where the reader asked about this territory; a pin stays as the game drew it).
         /// </summary>
-        internal static string PinText(string format, string gameText, int navalRaw, int airRaw, bool zeroToo = false)
+        internal static string PinText(string format, string gameText, int navalRaw, int airRaw, bool zeroToo = false, int securityRaw = 0)
         {
             gameText = gameText ?? "";
-            if (navalRaw <= 0 && airRaw <= 0 && !zeroToo) return gameText;
+            if (navalRaw <= 0 && airRaw <= 0 && securityRaw <= 0 && !zeroToo) return gameText;
             format = (format ?? "").Trim();
             if (format.Length == 0) return gameText;
-            string naval = Shown(navalRaw), air = Shown(airRaw);
+            string naval = Shown(navalRaw), air = Shown(airRaw), security = Shown(securityRaw);
             bool namesGame = format.IndexOf("{0}", StringComparison.Ordinal) >= 0;
             var sb = new System.Text.StringBuilder(format.Length + gameText.Length + naval.Length + air.Length + 1);
             if (!namesGame) sb.Append(gameText).Append(' ');
             for (int i = 0; i < format.Length; i++)
             {
                 char which = i + 2 < format.Length && format[i] == '{' && format[i + 2] == '}' ? format[i + 1] : '\0';
-                if (which != '0' && which != '1' && which != '2') { sb.Append(format[i]); continue; }
-                sb.Append(which == '0' ? gameText : which == '1' ? naval : air);
+                if (which < '0' || which > '3') { sb.Append(format[i]); continue; }
+                sb.Append(which == '0' ? gameText : which == '1' ? naval : which == '2' ? air : security);
                 i += 2;
             }
             return sb.ToString();

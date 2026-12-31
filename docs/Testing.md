@@ -9096,7 +9096,7 @@ run.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 126 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 180 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9118,7 +9118,9 @@ screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
+game or without a Unity editor the step is a SKIP. Four runs, each a process of its own because the plugin reads its
+file once: 84 checks with the file below, 18 without a file, 48 with the number of units counted and 30 with spies found by
+security:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are; a hidden squadron strikes hidden whatever watches the
@@ -9185,6 +9187,26 @@ game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
 - **a failure after going live switches the whole feature off:** reported through the hook class's own cleanup, it
   leaves one warning, the rewritten methods and the air strike give the control's numbers again, and a later success does not switch
   it back on;
+- **a file that does not count units leaves the land value the game's:** two more destroyers change neither value, the
+  table holds no land value, and the four rewritten methods of the screens give the game's own pick and number;
+- **the number of units** (the third run; the same file with `diminishingFactor` 0.5). The strongest unit in full, the next for half:
+  - a scout (5) and a destroyer (3) with the buoy's 1 take 7.5 from the spy, 11.25 under the 1.5 factor; two more
+    destroyers in another army make it 8.625, and the naval value goes from 7 to 9.25. The turn pass takes exactly that;
+  - **a factor for each value:** the same world with a factor for naval alone (1: submarine 13, the others as in the
+    game, the screen's land value the game's own), then for land and air alone (1 and 0.5: spy 15, submarine 7, ghosts 8);
+  - planes on patrol are counted apart from the armies, their best in full;
+  - **the empire that leads by number is the one the screens name:** its own copy, the popup's request, the value under
+    the cursor and the hint are read through the game's four methods. An empire with an agreement is left out, of two with
+    the same value the first is named as the game does, and a third that is hostile but weaker does not take the lead;
+  - forty destroyers and one hunter that joins last: the order the units stand in does not matter;
+  - **the screens' part fails alone:** the rule goes on counting, every screen gives the game's own pick and number
+    together, and it stays off; switched off as a whole, everything is the game's again;
+- **security** (the fourth run; the spy found by security, a hunter 3, a buoy 2 and one infrastructure 4 by name):
+  - the spy loses the buoy's 2 where it lost 6, 3 under the factor, and regains stealth where only a scout or a patrol
+    plane watches; ships, aircraft and the corvette are found as before. The turn pass, the turns left, the infiltration, the
+    owner's warning, the hint, the table, the pin's two rows of two, the selected line and the popup all follow;
+  - a factor for security alone: two more hunters take 5.25 where they took 3, and the submarine and the corvette still the best alone;
+  - police in the city: 4 in each of its territories on top of the buoy, for the spy and nobody else;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
   rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
@@ -9225,14 +9247,34 @@ game had just cleared), and the pin's number ended in a dot (the text was wider 
 such a text). The popup is now run as the game runs it. What a label DRAWS is still not in the drill: that the pin's
 two lines fit was read from the widget's prefab and the label's code, and seen in the game with the naval number alone.
 
+Planted faults for the number of units and for security, 2026-12-31: the earlier ones were planted again on the new code
+together with the new ones, 212 in all (134 in the patch, 78 in the rules), each on a copy of the tree. The new ones are in
+the counting (only the first army, the sum begun with the weakest, a factor of another value, a buffer that does not grow or
+is not emptied), in the pick of the leading empire (an agreement ignored, the last of equals, the game's own pick kept), in
+the screens' hook (one read or pick left to the game, a failure that does not reach the screens, or that leaves them half
+copied) and in security (each of its three sources, the police of another empire, the texts, the log). The full run caught
+207. The five that passed, each caught since on a run of its own:
+
+- the aircraft value using the naval factor: only one unit in the drill gave air where the factors differed. The drill now
+  gives naval and air a factor of their own where three planes are on patrol;
+- the screens copied again every round after a failure: the drill looked at the round after it and not at the next one;
+- the police of any empire counting: the only other empire there has an agreement, so the best hostile value hid it. The
+  drill now reads each empire's own value;
+- no city looked at when security alone names infrastructure: the drill's file names some for the other values too. A unit
+  test now has each value alone;
+- the land value taken as counted when another value is: it was planted against the drill, where it changes no number. The
+  unit test that was there already catches it.
+
+The 207 were not run again after those checks were added; the checks only add to what a run looks at.
+
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
 not the bombs, the report or the diplomacy after it. That those go by `AirStrike.IsInvisible` was read in the game's
 code, and so was the exception the guide names: the report of a strike that anti-air fired at names the striker anyway.
 
 Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 3
 microseconds, one for a spy 0.1, in a territory with two hostile armies of three units, one district, one patrol
-unit and a city with four infrastructures; one table for the screen takes 10.9 (twelve empire-and-territory pairs and
-the hidden armies' kinds). A real map holds more; nothing was
+unit and a city with four infrastructures; one table for the screen takes about 13, and about 12 in the run
+that counts the number of units (twelve empire-and-territory pairs and the hidden armies' kinds; that run's file names less). A real map holds more; nothing was
 measured in the game.
 
 What is not the game's code, said: the descriptors (the drill's own: a unit's detection and stealth pool, and a

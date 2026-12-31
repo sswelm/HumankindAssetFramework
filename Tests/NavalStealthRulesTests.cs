@@ -47,6 +47,7 @@ namespace HumankindAssetFramework.Tests
                 Assert.Empty(giver.InfrastructureFixed);
             }
             Assert.True(cfg.AnyTarget);
+            Assert.False(cfg.CountsQuantity);   // the best unit alone, the game's rule: an older file means what it meant
             Assert.Null(cfg.FoundByNothing);
             Assert.False(cfg.AnyInfrastructure);
         }
@@ -143,7 +144,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(@"{ ""airDetection"": { ""infrastructure"": [] } }", "airDetection.infrastructure is not an object")]
         [InlineData(@"{ ""airDetection"": { ""infrastructure"": { ""Radar"": -1 } } }", "airDetection.infrastructure.Radar: -1 is not a number from 0 to 10000")]
         [InlineData(@"{ ""airDetection"": { ""shareOfRegular"": { ""land"": 101 } } }", "airDetection.shareOfRegular.land: 101 is not")]
-        [InlineData(@"{ ""revealedBy"": { ""sea"": ""regular"" } }", "revealedBy.sea: \"regular\" is not \"land\", \"naval\", \"air\" or a list of them")]   // the word of an earlier build
+        [InlineData(@"{ ""revealedBy"": { ""sea"": ""regular"" } }", "revealedBy.sea: \"regular\" is not \"land\", \"naval\", \"air\", \"security\" or a list of them")]   // the word of an earlier build
         [InlineData(@"{ ""revealedBy"": { ""sea"": [] } }", "revealedBy.sea: [] is not")]
         [InlineData(@"{ ""revealedBy"": { ""sea"": [ ""naval"", ""sonar"" ] } }", "revealedBy.sea: [\"naval\",\"sonar\"] is not")]
         [InlineData(@"{ ""revealedBy"": { ""sea"": [ ""naval"", 2 ] } }", "revealedBy.sea: [\"naval\",2] is not")]
@@ -202,9 +203,9 @@ namespace HumankindAssetFramework.Tests
         public void AListNamesSeveralValuesInAnyOrderAndOneInAListIsThatOne()
         {
             var cfg = Read(@"{ ""revealedBy"": { ""land"": [ ""land"" ], ""sea"": [ ""air"", "" Naval "" ], ""air"": [ ""air"", ""land"", ""naval"", ""air"" ] } }");
-            Assert.Equal(new[] { R.Kind.Land, R.Kind.Naval | R.Kind.Air, R.All }, cfg.RevealedBy);
+            Assert.Equal(new[] { R.Kind.Land, R.Kind.Naval | R.Kind.Air, R.Kind.Land | R.Kind.Naval | R.Kind.Air }, cfg.RevealedBy);
             Assert.Equal("naval+air", R.Word(cfg.RevealedBy[1]));
-            Assert.Equal("land+naval+air", R.Word(R.All));
+            Assert.Equal("land+naval+air+security", R.Word(R.All));
             Assert.Equal("land", R.Word(R.Kind.Land));
         }
 
@@ -217,6 +218,9 @@ namespace HumankindAssetFramework.Tests
         [InlineData(@"{ ""revealedBy"": { ""air"": ""land"" }, ""airDetection"": { ""shareOfRegular"": { ""air"": 0 } } }", null)]                      // nobody needs it
         [InlineData(@"{ ""revealedBy"": { ""air"": [ ""land"", ""air"" ] }, ""airDetection"": { ""shareOfRegular"": { ""air"": 0 } } }", null)]          // the other value still finds them
         [InlineData(@"{ ""revealedBy"": { ""air"": ""land"", ""units"": { ""Ghost"": ""air"" } }, ""airDetection"": { ""shareOfRegular"": { ""air"": 0 } } }", "air")]
+        [InlineData(@"{ ""revealedBy"": { ""units"": { ""Spy"": ""security"", ""Agent"": ""security"" } }, ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 } } }", "naval, security")]   // both, each once
+        [InlineData(@"{ ""revealedBy"": { ""sea"": ""land"", ""units"": { ""Frogman"": [ ""naval"", ""security"" ] } }, ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 } } }", "naval+security")]
+        [InlineData(@"{ ""revealedBy"": { ""units"": { ""Frogman"": [ ""naval"", ""security"" ] } } }", null)]          // ships give naval
         public void AValueThatFindsUnitsAloneAndThatNothingGivesIsNamed(string json, string value) => Assert.Equal(value, Read(json).FoundByNothing);
 
         [Fact]
@@ -252,7 +256,10 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(new[] { R.Kind.Land, R.Kind.Naval, R.Kind.Air }, cfg.RevealedBy);
             Assert.Equal(new[] { 0, 1000, 0 }, cfg.Naval.Share);
             Assert.Equal(0, cfg.Naval.DistrictShare);
-            Assert.Empty(cfg.UnitRevealedBy);
+            // spies, partisans and special forces by security alone
+            Assert.Equal(new[] { "LandUnit_Era3_Common_SecretAgents", "LandUnit_Era3_Common_Spies", "LandUnit_Era4_Common_SpyMasters", "LandUnit_Era5_AustriaHungary_EvidenzbureauAgents",
+                                 "LandUnit_Era5_Common_Partisans", "LandUnit_Era6_Common_Commandos", "LandUnit_Era6_Common_SpecialForces" }, cfg.UnitRevealedBy.Keys.OrderBy(x => x, StringComparer.Ordinal));
+            Assert.All(cfg.UnitRevealedBy.Values, k => Assert.Equal(R.Kind.Security, k));
             Assert.Empty(cfg.Naval.UnitFixed);
             var buoy = Assert.Single(cfg.Naval.DistrictFixed);
             Assert.Equal("Extension_Base_SonarBuoy", buoy.Key);
@@ -264,7 +271,19 @@ namespace HumankindAssetFramework.Tests
                          cfg.Air.UnitFixed.Select(x => x.Key + "=" + x.Value).OrderBy(x => x, StringComparer.Ordinal));
             Assert.Equal(new[] { "Extension_Base_Airfield=1000", "Extension_Base_EnchInsularAirfield=1000", "Extension_Base_MountainTopRadarStation=10000" },
                          cfg.Air.DistrictFixed.Select(x => x.Key + "=" + x.Value).OrderBy(x => x, StringComparer.Ordinal));
-            Assert.False(cfg.AnyInfrastructure);
+            // security: the four spies, twelve scouts with 1 each, one district, five infrastructures; nothing by a share
+            Assert.Equal(new[] { 0, 0, 0 }, cfg.Security.Share);
+            Assert.Equal(0, cfg.Security.DistrictShare);
+            Assert.Equal(new[] { "LandUnit_Era4_Common_SpyMasters", "LandUnit_Era5_AustriaHungary_EvidenzbureauAgents" }, cfg.Security.UnitFixed.Where(x => x.Value == 2000).Select(x => x.Key).OrderBy(x => x, StringComparer.Ordinal));
+            Assert.Equal(14, cfg.Security.UnitFixed.Count(x => x.Value == 1000));
+            Assert.Equal(16, cfg.Security.UnitFixed.Count);
+            Assert.Equal("Extension_Era6_USA=3000", string.Join(",", cfg.Security.DistrictFixed.Select(x => x.Key + "=" + x.Value)));
+            Assert.Equal(new[] { "Infrastructure_Money_Family05_02=1000", "Infrastructure_PublicOrder_Family01_01=1000", "Infrastructure_PublicOrder_Family01_02=2000",
+                                 "Infrastructure_PublicOrder_Family05B_01=1000", "Infrastructure_PublicOrder_Family05_01=3000" },
+                         cfg.Security.InfrastructureFixed.Select(x => x.Key + "=" + x.Value).OrderBy(x => x, StringComparer.Ordinal));
+            Assert.Empty(cfg.Naval.InfrastructureFixed);
+            Assert.Empty(cfg.Air.InfrastructureFixed);
+            Assert.Equal(500, cfg.OneFactor);
             Assert.True(cfg.AnyTarget);
             Assert.Null(cfg.FoundByNothing);
         }
@@ -309,7 +328,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(Both, R.Merge(Both, Both));
             Assert.Equal(Both, R.Merge(R.Kind.Naval, Both));
             Assert.Equal(Both, R.Merge(null, Both));
-            Assert.Equal(R.All, R.Merge(Both, R.Kind.Air));
+            Assert.Equal(R.All, R.Merge(R.Merge(Both, R.Kind.Air), R.Kind.Security));
             Assert.Equal(R.Kind.Naval | R.Kind.Air, R.Merge(R.Kind.Air, R.Kind.Naval));   // the regular value finds neither
         }
 
@@ -422,7 +441,7 @@ namespace HumankindAssetFramework.Tests
         public void ThePinKeepsTheGamesTextAndGetsTheNavalAndAirValuesUnderIt()
         {
             Assert.Equal("4 [StealthDetection]\n<c=6EC6FF>2</c>  <c=F2C14E>3</c>", R.PinText(R.DefaultPinText, "4 [StealthDetection]", 2000, 3000));
-            Assert.Equal("Land 4  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 3</c>", R.PinText(R.DefaultLabelText, "4", 2000, 3000));
+            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 3</c>", R.PinText(R.DefaultLabelText, "4", 2000, 3000));
             Assert.Equal("4 / 3 / 1", R.PinText("{0} / {1} / {2}", "4", 2500, 1000));
             // one of the two is enough
             Assert.Equal("4 / 0 / 1", R.PinText("{0} / {1} / {2}", "4", 0, 1000));
@@ -441,14 +460,25 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void WhereTheReaderAskedAboutTheTerritoryTwoZerosAreShownToo()
         {
-            Assert.Equal("Land 4  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 0, 0, true));
-            Assert.Equal("Land 4  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", -1, -1, true));
-            Assert.Equal("Land 4  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 2000, 0, true));
+            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 0, 0, true));
+            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", -1, -1, true));
+            Assert.Equal("<c=D08F70>Land 4</c>  <c=6EC6FF>Naval 2</c>  <c=F2C14E>Air 0</c>", R.PinText(R.DefaultLabelText, "4", 2000, 0, true));
             Assert.Equal("4", R.PinText("", "4", 0, 0, true));   // an empty format still switches it off
         }
 
         const string Strikes = " Hidden aircraft lose that much stealth when they strike here.";
-        const string LandIs = "<c=FFFFFF>Land</c> is the game's normal detection, from any unit or district.";
+        [Fact]
+        public void TheDefaultLabelOfAnEarlierBuildBecomesTodays()
+        {
+            const string earlier = "Land {0}  <c=6EC6FF>Naval {1}</c>  <c=F2C14E>Air {2}</c>";   // as a config file of 2026-12-30 holds it
+            Assert.Equal(R.DefaultLabelText, R.FormatFor(earlier, true, false));
+            Assert.Equal(R.SecurityLabelText, R.FormatFor(earlier + " ", true, true));
+            Assert.Equal(earlier, R.FormatFor(earlier, false, false));                       // as a text for the pin it is somebody's own
+            Assert.Equal("My " + earlier, R.FormatFor("My " + earlier, true, false));        // and so is one that was changed
+            Assert.StartsWith("<c=D08F70>Land {0}</c>  ", R.DefaultLabelText);
+        }
+
+        const string LandIs = "<c=D08F70>Land</c> is the game's normal detection, from any unit or district.";
         const string NavalIs = "\n<c=6EC6FF>Naval</c> comes from ships.", AirIs = "\n<c=F2C14E>Air</c> comes from aircraft.";
 
         [Theory]
@@ -489,6 +519,264 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("{1} } 2 {", R.PinText("{0} } {1} {", "{1}", 2000, 3000));
             Assert.Equal("4 {9} 2", R.PinText("{0} {9} {1}", "4", 2000, 3000));
             Assert.Equal("4{", R.PinText("{0}{", "4", 2000, 3000));
+        }
+
+        // ---- the number of units ----
+
+        [Theory]
+        [InlineData("0.5", 500)]
+        [InlineData("0", 0)]
+        [InlineData("1", 1000)]
+        [InlineData("0.333", 333)]
+        [InlineData("0.0004", 0)]
+        public void TheDiminishingFactorIsRead(string written, int thousandths)
+        {
+            var cfg = Read("{ \"unitQuantity\": { \"comment\": 1, \"diminishingFactor\": " + written + " } }");
+            Assert.Equal(new[] { thousandths, thousandths, thousandths, thousandths }, cfg.QuantityFactor);   // one number is all four values
+            Assert.Equal(thousandths, cfg.OneFactor);
+            Assert.Equal(thousandths > 0, cfg.CountsLandQuantity);
+            Assert.Equal(thousandths > 0, cfg.CountsQuantity);
+        }
+
+        [Theory]
+        [InlineData(@"{ ""unitQuantity"": 0.5 }", "\"unitQuantity\" is not an object")]
+        [InlineData(@"{ ""unitQuantity"": { ""diminishingFactor"": 1.001 } }", "unitQuantity.diminishingFactor: 1.001 is not a number from 0 to 1")]
+        [InlineData(@"{ ""unitQuantity"": { ""diminishingFactor"": { ""naval"": 2 } } }", "unitQuantity.diminishingFactor.naval: 2 is not a number from 0 to 1")]
+        [InlineData(@"{ ""unitQuantity"": { ""diminishingFactor"": { ""sea"": 0.5 } } }", "unitQuantity.diminishingFactor.sea is not a setting (the settings are land, naval, air and security, in lower case)")]
+        [InlineData(@"{ ""unitQuantity"": { ""diminishingFactor"": -0.5 } }", "unitQuantity.diminishingFactor: -0.5 is not a number from 0 to 1")]
+        [InlineData(@"{ ""unitQuantity"": { ""diminishingFactor"": ""0.5"" } }", "unitQuantity.diminishingFactor: \"0.5\" is not a number from 0 to 1")]
+        [InlineData(@"{ ""unitQuantity"": { ""factor"": 0.5 } }", "unitQuantity.factor is not a setting")]
+        [InlineData(@"{ ""UnitQuantity"": { ""diminishingFactor"": 0.5 } }", "\"UnitQuantity\" is not a setting")]
+        public void AWrongDiminishingFactorSwitchesTheFileOff(string json, string said)
+        {
+            Assert.Null(R.Parse(json, out string problem));
+            Assert.StartsWith(said, problem);
+        }
+
+        [Fact]
+        public void AFileThatOnlyCountsTheNumberOfUnitsStillChangesTheGame()
+        {
+            const string vanilla = @"""revealedBy"": { ""sea"": ""land"", ""air"": ""land"" }";
+            Assert.False(Read("{ " + vanilla + " }").Changes);
+            Assert.False(Read("{ " + vanilla + @", ""unitQuantity"": { ""diminishingFactor"": 0 } }").Changes);
+            var cfg = Read("{ " + vanilla + @", ""unitQuantity"": { ""diminishingFactor"": 0.5 } }");
+            Assert.True(cfg.Changes);
+            Assert.False(cfg.AnyTarget);
+            Assert.True(Read("{}").Changes);
+        }
+
+        // the sum by its own definition, s1 + s2 r + s3 r^2 + ..., the strongest first, in exact decimals
+        static decimal ByDefinition(int[] strengths, decimal r)
+        {
+            decimal sum = 0, weight = 1;
+            foreach (int s in strengths.OrderByDescending(x => x)) { sum += s * weight; weight *= r; }
+            return sum;
+        }
+
+        [Theory]
+        [InlineData(500, 0)]
+        [InlineData(500, 5000, 5000)]
+        [InlineData(500, 7500, 5000, 5000)]
+        [InlineData(500, 8750, 5000, 5000, 5000)]
+        [InlineData(500, 6750, 3000, 1000, 5000)]           // 5 + 1.5 + 0.25, whatever order they stand in
+        [InlineData(500, 6750, 5000, 3000, 1000)]
+        [InlineData(500, 5000, 0, 5000, 0)]                 // a unit that detects nothing adds nothing and takes no place
+        [InlineData(500, 1937, 1000, 1000, 1000, 1000, 1000)] // 1.9375: cut to thousandths once, at the end
+        [InlineData(0, 5000, 3000, 5000, 5000)]             // the best alone
+        [InlineData(1000, 13000, 3000, 5000, 5000)]         // the plain sum
+        [InlineData(333, 1443, 1000, 1000, 1000)]           // 1 + 0.333 + 0.110889 = 1.443889
+        public void ManyUnitsCountEachForLessThanTheOneBefore(int factor, int together, params int[] strengths)
+        {
+            if (factor > 0) Assert.Equal((int)Math.Floor(ByDefinition(strengths, factor / 1000m)), together);   // the row itself
+            Assert.Equal(together, R.Together(strengths.ToArray(), strengths.Length, factor));
+        }
+
+        [Fact]
+        public void ManyUnitsNeverGiveMoreThanTheStrongestDividedByOneMinusTheFactor_AndEveryOneHelps()
+        {
+            foreach (int factor in new[] { 100, 500, 800 })
+            {
+                int before = 0;
+                for (int n = 1; n <= 200; n++)
+                {
+                    int now = R.Together(Enumerable.Repeat(5000, n).ToArray(), n, factor);
+                    Assert.True(n > 3 ? now >= before : now > before, $"{factor} {n}");
+                    Assert.True(now <= 5000 * 1000 / (1000 - factor), $"{factor} {n}: {now}");
+                    before = now;
+                }
+                Assert.InRange(before, 5000 * 1000 / (1000 - factor) - 2, 5000 * 1000 / (1000 - factor));   // and gets there
+            }
+        }
+
+        [Fact]
+        public void OnlyTheUnitsCountedAreLookedAt_AndHugeNumbersStayInsideAnInt()
+        {
+            Assert.Equal(1500, R.Together(new[] { 1000, 1000, 9000 }, 2, 500));
+            Assert.Equal(1500, R.Together(new[] { 1000, 1000, 500 }, 2, 500));   // what a longer row left behind is not sorted in
+            Assert.Equal(1000, R.Together(new[] { 1000, 1000, 9000 }, 2, 0));
+            Assert.Equal(0, R.Together(new int[4], 0, 500));
+            Assert.Equal(0, R.Together(new[] { -5000, -1 }, 2, 500));
+            Assert.Equal(int.MaxValue, R.Together(Enumerable.Repeat(int.MaxValue, 50).ToArray(), 50, 1000));
+        }
+
+        [Fact]
+        public void TheLandValueIsTheGamesOwnWithTheFurtherUnitsOnTop_UnderTheSameFactor()
+        {
+            Assert.Equal(6000, R.Land(6000, 0, 0, 1000));
+            Assert.Equal(8000, R.Land(6000, 1500, 500, 1000));
+            Assert.Equal(12000, R.Land(9000, 1500, 500, 1500));
+            Assert.Equal(6000, R.Land(6000, 1500, 500, 0));
+            Assert.Equal(int.MaxValue, R.Land(int.MaxValue, int.MaxValue, int.MaxValue, 1500));
+        }
+
+        [Theory]
+        [InlineData("0.5", "\nMore units detect more: the strongest counts in full, the next for 50%, the one after for 25%, and so on.")]
+        [InlineData("0.25", "\nMore units detect more: the strongest counts in full, the next for 25%, the one after for 6.25%, and so on.")]
+        [InlineData("1", "\nEvery unit adds its full detection.")]
+        [InlineData("0", "")]
+        public void ThePopupSaysWhatMoreUnitsDo(string factor, string said)
+        {
+            string plain = R.Explain(Read("{}"));
+            Assert.Equal(plain + said, R.Explain(Read("{ \"unitQuantity\": { \"diminishingFactor\": " + factor + " } }")));
+        }
+
+        // ---- security: police and secret services ----
+
+        const string Police = @"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"", ""LandUnit_Commandos"": [ ""land"", ""security"" ] } },
+            ""securityDetection"": { ""units"": { ""LandUnit_Agent"": 2 }, ""districts"": { ""Extension_Agency"": 5 }, ""infrastructure"": { ""Infrastructure_CityWatch"": 1, ""Infrastructure_Police"": 2.5 } } }";
+
+        [Fact]
+        public void SecurityIsGivenAndFindsOnlyWhatTheFileNames()
+        {
+            var cfg = Read(Police);
+            Assert.True(cfg.UsesSecurity);
+            Assert.True(cfg.AnyInfrastructure);
+            Assert.Null(cfg.FoundByNothing);
+            Assert.Equal(R.Kind.Security, R.RevealedBy(cfg, "LandUnit_Spy", R.UnitClass.Land));
+            Assert.Equal(R.Kind.Land | R.Kind.Security, R.RevealedBy(cfg, "LandUnit_Commandos", R.UnitClass.Land));
+            Assert.Equal(R.Kind.Land, R.RevealedBy(cfg, "LandUnit_Scout", R.UnitClass.Land));
+            foreach (R.UnitClass c in Enum.GetValues(typeof(R.UnitClass))) Assert.Equal(0, R.UnitGives(cfg.Security, "SomeUnit", c, 9000));
+            Assert.Equal(2000, R.UnitGives(cfg.Security, "LandUnit_Agent", R.UnitClass.Land, 9000));
+            Assert.Equal(5000, R.DistrictGives(cfg.Security, "Extension_Agency", 0));
+            Assert.Equal(0, R.DistrictGives(cfg.Security, "Extension_Other", 3000));
+            Assert.Equal(2500, R.InfrastructureGives(cfg.Security, "Infrastructure_Police"));
+            Assert.Equal(0, R.InfrastructureGives(cfg.Air, "Infrastructure_Police"));
+            Assert.Equal(1500, R.UnitGives(Read(@"{ ""securityDetection"": { ""shareOfRegular"": { ""land"": 0.5 } } }").Security, "SomeUnit", R.UnitClass.Land, 3000));
+        }
+
+        [Fact]
+        public void AFileWithoutSecurity_MeansWhatItMeant()
+        {
+            foreach (string json in new[] { "{}", @"{ ""securityDetection"": { ""comment"": """" } }", @"{ ""securityDetection"": { ""infrastructure"": { ""X"": 0 } } }" })
+            {
+                var cfg = Read(json);
+                Assert.False(cfg.UsesSecurity);
+                Assert.Equal(new[] { R.Kind.Land, R.Kind.Naval, R.Kind.Air }, cfg.RevealedBy);
+                Assert.DoesNotContain("Security", R.Explain(cfg));
+            }
+        }
+
+        [Fact]
+        public void SpiesThatNothingCanFindAreSaid()
+        {
+            Assert.Equal("security", Read(@"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"" } } }").FoundByNothing);
+            Assert.True(Read(@"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"" } } }").UsesSecurity);
+            Assert.True(Read(@"{ ""revealedBy"": { ""land"": ""security"" } }").UsesSecurity);
+        }
+
+        [Theory]
+        [InlineData(@"{ ""securityDetection"": 5 }", "\"securityDetection\" is not an object")]
+        [InlineData(@"{ ""securityDetection"": { ""police"": 5 } }", "securityDetection.police is not a setting")]
+        [InlineData(@"{ ""securityDetection"": { ""infrastructure"": { ""X"": -1 } } }", "securityDetection.infrastructure.X: -1 is not a number")]
+        [InlineData(@"{ ""securityDetectoin"": {} }", "the settings are revealedBy, navalDetection, airDetection, securityDetection and unitQuantity")]
+        public void AWrongSecuritySettingIsRefused(string json, string says)
+        {
+            Assert.Null(R.Parse(json, out string problem));
+            Assert.Contains(says, problem);
+        }
+
+        [Theory]
+        [InlineData((int)R.Kind.Security, 4)]
+        [InlineData((int)R.Kind.Land, 1)]
+        [InlineData((int)(R.Kind.Land | R.Kind.Security), 4)]
+        [InlineData((int)(R.Kind.Naval | R.Kind.Air), 3)]
+        public void SecurityCountsForWhatItFinds(int kind, int against) => Assert.Equal(against, R.Against((R.Kind)kind, 1, 2, 3, 4));
+
+        [Fact]
+        public void ThePopupNamesTheFourthValueAndWhereItComesFrom()
+        {
+            string said = R.Explain(Read(Police));
+            Assert.Contains("\n<c=C9A0FF>Security</c> comes from certain units, certain districts and certain infrastructure. It finds the units that the settings file names for it.", said);
+            Assert.EndsWith("\nSome units have a setting of their own.", said);
+            Assert.Contains("Hidden land units are found by the highest of Land and Security.", R.Explain(Read(@"{ ""revealedBy"": { ""land"": [ ""land"", ""security"" ] } }")));
+        }
+
+        [Fact]
+        public void TheTextsGetAPlaceForTheFourthValue()
+        {
+            foreach (bool label in new[] { false, true })
+            {
+                string plain = label ? R.DefaultLabelText : R.DefaultPinText;
+                Assert.Equal(plain, R.FormatFor(plain, label, false));
+                Assert.Equal(label ? R.SecurityLabelText : R.SecurityPinText, R.FormatFor(plain, label, true));
+                Assert.Equal("{3}/{0}", R.FormatFor("{3}/{0}", label, true));
+                Assert.Equal("{0} my own  <c=C9A0FF>{3}</c>", R.FormatFor("{0} my own", label, true));
+                Assert.Equal("", R.FormatFor("", label, true));     // switched off stays off
+                Assert.Equal("", R.FormatFor(null, label, true));
+            }
+            Assert.Equal("6  <c=C9A0FF>3</c>\n<c=6EC6FF>1</c>  <c=F2C14E>2</c>", R.PinText(R.SecurityPinText, "6", 1000, 2000, false, 2001));
+            Assert.Equal("<c=D08F70>Land 6</c>  <c=6EC6FF>Naval 0</c>  <c=F2C14E>Air 0</c>  <c=C9A0FF>Security 0</c>", R.PinText(R.SecurityLabelText, "6", 0, 0, true, 0));
+            Assert.Equal("6", R.PinText(R.SecurityPinText, "6", 0, 0, false, 0));
+            Assert.StartsWith("6  <c=C9A0FF>1</c>", R.PinText(R.SecurityPinText, "6", 0, 0, false, 1));
+        }
+
+        // ---- a factor for each value ----
+
+        [Fact]
+        public void EveryValueCanHaveItsOwnFactor_AndOneThatIsNotNamedKeepsTheGamesRule()
+        {
+            var cfg = Read(@"{ ""unitQuantity"": { ""diminishingFactor"": { ""comment"": 1, ""land"": 0.1, ""naval"": 0.8, ""air"": 0.25, ""security"": 1 } } }");
+            Assert.Equal(100, cfg.QuantityFactor[R.LandValue]);
+            Assert.Equal(800, cfg.QuantityFactor[R.NavalValue]);
+            Assert.Equal(250, cfg.QuantityFactor[R.AirValue]);
+            Assert.Equal(1000, cfg.QuantityFactor[R.SecurityValue]);
+            Assert.Equal(-1, cfg.OneFactor);
+            Assert.Equal("land 0.1, naval 0.8, air 0.25", R.FactorWords(cfg));
+            Assert.Equal("land 0, naval 0, air 0, security 0.5", R.FactorWords(Read(@"{ ""revealedBy"": { ""units"": { ""Spy"": ""security"" } }, ""unitQuantity"": { ""diminishingFactor"": { ""security"": 0.5 } } }")));
+
+            var naval = Read(@"{ ""unitQuantity"": { ""diminishingFactor"": { ""naval"": 0.8 } } }");
+            Assert.Equal(new[] { 800, 0, 0, 0 }, naval.QuantityFactor);
+            Assert.True(naval.CountsQuantity);
+            Assert.True(naval.Changes);
+            Assert.False(naval.CountsLandQuantity);
+            Assert.EndsWith("\nMore units detect more. Each one counts for this much of the one before it: Land 0%, Naval 80%, Air 0%.", R.Explain(naval));
+            Assert.Equal("land 0, naval 0.8, air 0", R.FactorWords(naval));   // no security in the log of a file without it
+
+            var idle = Read(@"{ ""unitQuantity"": { ""diminishingFactor"": { ""security"": 0.5 } } }");   // a factor for a value the file does not use
+            Assert.False(idle.CountsQuantity);
+
+            Assert.False(Read(@"{ ""unitQuantity"": { ""diminishingFactor"": {} } }").CountsQuantity);
+            Assert.Equal("0.5", R.FactorWords(Read(@"{ ""unitQuantity"": { ""diminishingFactor"": 0.5 } }")));
+        }
+
+        [Theory]
+        [InlineData("naval")]
+        [InlineData("air")]
+        [InlineData("security")]
+        public void ACityIsLookedAtWhenOneOfTheValuesAloneNamesInfrastructure(string value)
+        {
+            Assert.True(Read(@"{ """ + value + @"Detection"": { ""infrastructure"": { ""Some_Building"": 4 } } }").AnyInfrastructure);
+            Assert.False(Read(@"{ """ + value + @"Detection"": { ""units"": { ""Some_Unit"": 4 } } }").AnyInfrastructure);
+        }
+
+        [Fact]
+        public void SecuritysFactorIsSpokenOfOnlyWhileTheFileUsesSecurity()
+        {
+            const string three = @"""unitQuantity"": { ""diminishingFactor"": { ""land"": 0.5, ""naval"": 0.5, ""air"": 0.5 } }";
+            Assert.Equal(500, Read("{ " + three + " }").OneFactor);
+            var cfg = Read(@"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"" } }, " + three + " }");
+            Assert.Equal(-1, cfg.OneFactor);
+            Assert.EndsWith("Land 50%, Naval 50%, Air 50%, Security 0%.", R.Explain(cfg));
         }
     }
 }

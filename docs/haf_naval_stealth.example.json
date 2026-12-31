@@ -1,13 +1,20 @@
 {
   "version": 1,
-  "comment": "Copy to <Humankind>/BepInEx/config/haf_naval_stealth.json. See docs/Naval-Stealth-Detection.md. A starting point for the ENC mod: hidden ships are found by naval detection only, hidden aircraft by air detection only, everything else by land detection (the game's own). Ships and aircraft give as much of their own kind as they give regular detection today, the Sonar Buoy keeps its 2, and the radar station, the airfields, the anti-air units and the missile ships get air detection. Setting names are lower case exactly as written.",
+  "comment": "Copy to <Humankind>/BepInEx/config/haf_naval_stealth.json. See docs/Naval-Stealth-Detection.md. A starting point for the ENC mod: hidden ships are found by naval detection only, hidden aircraft by air detection only, spies and special forces by security detection only (police and secret services), everything else by land detection (the game's own). Ships and aircraft give as much of their own kind as they give regular detection today, the Sonar Buoy keeps its 2, and the radar station, the airfields, the anti-air units and the missile ships get air detection. Setting names are lower case exactly as written.",
 
   "revealedBy": {
-    "comment": "Which detection wears a hidden unit down: \"land\" (the game's own value), \"naval\", \"air\", or a list such as [\"land\", \"air\"] (the highest of them). Per class, then per unit name in \"units\", for example \"NavalUnit_Era6_Common_StealthCorvettes\": \"land\".",
+    "comment": "Which detection wears a hidden unit down: \"land\" (the game's own value), \"naval\", \"air\", \"security\", or a list such as [\"land\", \"security\"] (the highest of them). Per class, then per unit name in \"units\", for example \"NavalUnit_Era6_Common_StealthCorvettes\": \"land\".",
     "land": "land",
     "sea": "naval",
     "air": "air",
     "units": {
+      "LandUnit_Era3_Common_SecretAgents": "security",
+      "LandUnit_Era4_Common_SpyMasters": "security",
+      "LandUnit_Era3_Common_Spies": "security",
+      "LandUnit_Era5_AustriaHungary_EvidenzbureauAgents": "security",
+      "LandUnit_Era5_Common_Partisans": "security",
+      "LandUnit_Era6_Common_Commandos": "security",
+      "LandUnit_Era6_Common_SpecialForces": "security"
     }
   },
 
@@ -49,5 +56,42 @@
     },
     "infrastructure": {
     }
+  },
+
+  "securityDetection": {
+    "comment": "Who gives security detection, in the same four ways; nothing does unless it is named here. The infrastructure is, in this order: City Watch, Police Force, Secret Police, Neighborhood Watch, Customs Agency. A city's infrastructure adds up and counts in each of the city's territories: with the City Watch and the Police Force a spy loses 1 + 2 = 3 a turn there. The district is the American Defense Agency. Spies find spies. The other units are the scouts: with their 1 an army in the field can still find commandos, special forces and partisans, only slowly (commandos have 20 stealth, so 20 turns).",
+    "units": {
+      "LandUnit_Era3_Common_SecretAgents": 1,
+      "LandUnit_Era3_Common_Spies": 1,
+      "LandUnit_Era4_Common_SpyMasters": 2,
+      "LandUnit_Era5_AustriaHungary_EvidenzbureauAgents": 2,
+      "LandUnit_Era1_Common_Scouts": 1,
+      "LandUnit_Era1_HarappanCivilization_Runners": 1,
+      "LandUnit_Era1_Bantu_BantuPioneers": 1,
+      "LandUnit_Era1_Common_ScoutCavalry": 1,
+      "LandUnit_Era1_Assyria_AssyrianRaiders": 1,
+      "LandUnit_Era5_Common_ArmouredCar": 1,
+      "LandUnit_Era5_Common_ArmouredCarAfrica": 1,
+      "LandUnit_Era6_Common_ArmouredRecon": 1,
+      "LandUnit_Era6_Common_ArmouredReconAfrica": 1,
+      "LandUnit_Era6_Common_ReconHelicopter": 1,
+      "LandUnit_Era6_Common_ReconDrone": 1,
+      "LandUnit_Era6_Common_ReconZeppelin": 1
+    },
+    "districts": {
+      "Extension_Era6_USA": 3
+    },
+    "infrastructure": {
+      "Infrastructure_PublicOrder_Family01_01": 1,
+      "Infrastructure_PublicOrder_Family01_02": 2,
+      "Infrastructure_PublicOrder_Family05_01": 3,
+      "Infrastructure_PublicOrder_Family05B_01": 1,
+      "Infrastructure_Money_Family05_02": 1
+    }
+  },
+
+  "unitQuantity": {
+    "comment": "Do more units detect more? The strongest unit counts in full, and every further one for diminishingFactor of the one before it: with 0.5 that is 100%, 50%, 25% and so on, so many units never give more than twice the strongest. 0 = the strongest alone, the game's own rule; 1 = all of them in full. This one number is for land, naval, air and security detection alike; to give each its own, write { \"land\": 0.5, \"naval\": 0.8, \"air\": 0.5, \"security\": 0 } in its place (a name left out is 0). The units of all your armies in the territory count together, and your aircraft on patrol there apart from them. Of the districts only the strongest counts.",
+    "diminishingFactor": 0.5
   }
 }
