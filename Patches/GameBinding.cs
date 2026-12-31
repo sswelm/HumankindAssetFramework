@@ -180,6 +180,53 @@ namespace HumankindAssetFramework
         internal static Type UiBorderAnchor             => CachedDerived("UiBorderAnchor",      () => FieldOrPropType(UiTransform, "RightAnchor"));          // Amplitude.UI.UIBorderAnchor: one edge anchor (a struct)
         internal static Type UiPivotAnchor              => CachedDerived("UiPivotAnchor",       () => FieldOrPropType(UiTransform, "PivotXAnchor"));         // Amplitude.UI.UIPivotAnchor: one pivot anchor (a struct)
         internal static Type ArrayWithFrame             => Cached("Amplitude.Mercury.Interop.ArrayWithFrame`1");               // DepartmentOfScience.Technologies: the array sits in its Data field
+        // ---- naval stealth detection (Patches/NavalStealthPatch.cs): the stealth rule, what it reads, and where the Intelligence screen shows it ----
+        internal static Type StealthAncillary           => Cached("Amplitude.Mercury.Simulation.StealthAncillary");               // the stealth rule: who is under detection, what a turn costs
+        internal static Type AgentAncillary             => Cached("Amplitude.Mercury.Simulation.AgentAncillary");                 // infiltration experience reads the same detection value
+        internal static Type MajorEmpireTerritory       => Cached("Amplitude.Mercury.Simulation.MajorEmpireTerritory");           // one empire's detection in one territory
+        internal static Type SimulationProperty         => Cached("Amplitude.Framework.Simulation.Property");                     // a computed simulation value (a struct around the raw fixed point)
+        internal static Type FixedPoint                 => Cached("Amplitude.FixedPoint");
+        internal static Type SimUnitCollection          => Cached("Amplitude.Mercury.Simulation.UnitCollection");                 // an army or a squadron
+        internal static Type SimArmy                    => Cached("Amplitude.Mercury.Simulation.Army");
+        internal static Type SimSquadron                => Cached("Amplitude.Mercury.Simulation.Squadron");
+        internal static Type SimUnit                    => Cached("Amplitude.Mercury.Simulation.Unit");
+        internal static Type SimDistrict                => Cached("Amplitude.Mercury.Simulation.District");
+        internal static Type SimTerritory               => Cached("Amplitude.Mercury.Simulation.Territory");
+        internal static Type SimSettlement              => Cached("Amplitude.Mercury.Simulation.Settlement");                     // a city: the infrastructure it has built gives detection in its territories
+        internal static Type SimEmpire                  => Cached("Amplitude.Mercury.Simulation.Empire");
+        internal static Type DiplomaticRelation         => Cached("Amplitude.Mercury.Simulation.DiplomaticRelation");
+        internal static Type DiplomaticAmbassy          => Cached("Amplitude.Mercury.Simulation.DiplomaticAmbassy");
+        internal static Type DiplomaticAbility          => Cached("Amplitude.Mercury.Data.Simulation.DiplomaticAbility");         // ProtectAgainstDetection: an agreement that switches an empire's detection off against a partner
+        internal static Type SimulationDistrictDefinition => Cached("Amplitude.Mercury.Data.Simulation.DistrictDefinition");
+        internal static Type ConstructibleDefinition    => Cached("Amplitude.Mercury.Data.Simulation.ConstructibleDefinition");   // the database that holds every unit and district definition (the name check)
+        internal static Type SettlementImprovementDefinition => Cached("Amplitude.Mercury.Data.Simulation.SettlementImprovementDefinition");   // an infrastructure
+        internal static Type SimUnitList                => CachedDerived("SimUnitList",          () => FieldOrPropType(SimUnitCollection, "Units"));                       // ReferenceCollection<Unit>
+        internal static Type SimArmyReference           => CachedDerived("SimArmyReference",     () => FieldOrPropType(SimSquadron, "AircraftCarrierArmy"));               // Reference<Army>: the ship a squadron is aboard
+        internal static Type SimEmpireReference         => CachedDerived("SimEmpireReference",   () => FieldOrPropType(SimUnitCollection, "Empire"));                      // Reference<Empire>
+        internal static Type SimArmyList                => CachedDerived("SimArmyList",          () => FieldOrPropType(MajorEmpireTerritory, "ArmiesOnTerritory"));        // ReferenceCollection<Army>
+        internal static Type SimDistrictList            => CachedDerived("SimDistrictList",      () => FieldOrPropType(MajorEmpireTerritory, "DistrictsOnTerritory"));     // ReferenceCollection<District>
+        internal static Type SimTerritoryReference      => CachedDerived("SimTerritoryReference", () => FieldOrPropType(MajorEmpireTerritory, "Territory"));               // Reference<Territory>
+        internal static Type SimDistrictReference       => CachedDerived("SimDistrictReference", () => FieldOrPropType(SimTerritory, "AdministrativeDistrict"));          // Reference<District>: the territory's centre
+        internal static Type SimSettlementReference     => CachedDerived("SimSettlementReference", () => FieldOrPropType(SimDistrict, "Settlement"));                     // Reference<Settlement>
+        internal static Type SimImprovementList         => CachedDerived("SimImprovementList",   () => FieldOrPropType(SimSettlement, "SettlementImprovements"));         // ListOfStruct<SettlementImprovement>: one row per family
+        internal static Type SimImprovementRow          => CachedDerived("SimImprovementRow",    () => ElementType(FieldOrPropType(SimImprovementList, "Data")));   // SettlementImprovement: what is built of one family
+        internal static Type AirStrike                  => Cached("Amplitude.Mercury.Simulation.AirStrike");                      // a strike by aircraft or missiles, from its start to its end
+        internal static Type AirStrikeGroup             => CachedDerived("AirStrikeGroup",       () => FieldOrPropType(AirStrike, "AttackerGroup"));                       // one side of it: the units that take part
+        internal static Type SimulationController       => Cached("Amplitude.Framework.Simulation.SimulationController");         // the property engine: RefreshAll brings every computed value up to date
+        internal static Type SimWorld                   => CachedDerived("SimWorld",             () => FieldOrPropType(Sandbox, "World"));
+        internal static Type SimTileList                => CachedDerived("SimTileList",          () => FieldOrPropType(SimWorld, "TileInfo"));                             // ArrayWithFrame<TileInfo>: one row per tile of the map
+        internal static Type SimTile                    => CachedDerived("SimTile",              () => ElementType(FieldOrPropType(SimTileList, "Data")));
+        internal static Type StealthCursorSnapshot      => Cached("Amplitude.Mercury.Interop.StealthCursorSnapshot");             // the Intelligence screen's data, copied from the simulation
+        internal static Type StealthCursorData          => CachedDerived("StealthCursorData",    () => FieldOrPropType(StealthCursorSnapshot, "PresentationData"));
+        internal static Type StealthTerritoryRow        => Cached("Amplitude.Mercury.Interop.StealthPerTerritoryInfo");           // one territory's detection in that data: against the player, and the player's own
+        internal static Type StealthTerritoryValues     => CachedDerived("StealthTerritoryValues", () => FieldOrPropType(StealthTerritoryRow, "StealthDataAgainstLocalPlayer"));
+        internal static Type ArmyCursor                 => Cached("Amplitude.Mercury.Presentation.BaseArmyCursor");               // the cursor while an army is selected
+        internal static Type ArmyCursorHint             => Cached("Amplitude.Mercury.UI.MouseMarkersWindow+BaseArmyCursorClient");   // the text beside it ("will be discovered in N turns")
+        internal static Type StealthPinCore             => Cached("Amplitude.Mercury.UI.TerritoryStealthDetectionPin_Core");      // the round detection pin of one territory
+        internal static Type StealthPinLabel            => CachedDerived("StealthPinLabel",      () => FieldOrPropType(StealthPinCore, "toggleLabel"));                   // Amplitude.UI.UILabel
+        internal static Type StealthDetailsBrick        => Cached("Amplitude.Mercury.UI.Tooltips.StealthTerritoryDetectionDetailsTooltipBrick");   // the pin's tooltip: hostile detection and your own
+        internal static Type StealthDetailsRequest      => Cached("Amplitude.Mercury.Interop.StealthTerritoryDetectionDetailsRequest");
+        internal static Type StealthSelectedTerritory   => Cached("Amplitude.Mercury.UI.AllMilitaryForcesStealthLayerWindow_SelectedTerritory");   // the selected territory's line in the forces list
 
         // ---- A5, the STRUCT BATCH (2026-08-19): game structs HAF reaches STRUCTURALLY — as array elements and
         // field values off the types above — so their NAMES never appear in code and a name-based catalog entry
@@ -483,7 +530,7 @@ namespace HumankindAssetFramework
             new Dep(ClipCurveEntry, nameof(ClipCurveEntry), "EncodingFormat"),
             new Dep(Databases, nameof(Databases), "GetDatabase"),
             new Dep(DatatableElementReference, nameof(DatatableElementReference), "XmlSerializableElementName"),   // formation-by-size reads the unit's own formation through this
-            new Dep(SimulationUnitDefinition, nameof(SimulationUnitDefinition), "SpawnType", "TagAsAbilities"),   // era-scale domain (land/naval/air)
+            new Dep(SimulationUnitDefinition, nameof(SimulationUnitDefinition), "SpawnType", "TagAsAbilities", "Name"),   // era-scale domain (land/naval/air)
             new Dep(BattleContender, nameof(BattleContender), "Units"),
             new Dep(BattleUnit, nameof(BattleUnit), "Unit", "TargetUnit"),
             new Dep(GroundMaterialDefinition, nameof(GroundMaterialDefinition), "GroundMaterialAuthoringData"),
@@ -560,7 +607,7 @@ namespace HumankindAssetFramework
                 "Instance", "gpuPawnDescriptorFragmentEntries", "descriptorBufferDirty", "persistentFragmentEntryCount", "persistentPawnDefinitionCount", "temporaryPawnDefinitionCount", "temporaryFragmentEntryCount", "pawnDefinitions", "pawnEntries", "pawnCount"),
             // NATION FLAGS (UniversalInject.NationFlags.cs): whose pawn is it. The owner colours in a pawn entry are packed from
             // the empire record below; the record's faction name is the nation whose flag the unit shows.
-            new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot"),
+            new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot", "StealthCursorSnapshot", "Synchronize"),
             new Dep(GameSnapshot, nameof(GameSnapshot), "PresentationData"),
             new Dep(GameSnapshotData, nameof(GameSnapshotData), "EmpireInfo"),
             new Dep(InteropEmpireInfo, nameof(InteropEmpireInfo), "PrimaryColor", "SecondaryColor", "TertiaryColor", "CurrentFactionDefinitionName"),
@@ -616,7 +663,7 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave"),
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame", "World"),
             new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
             new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
             new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
@@ -629,6 +676,55 @@ namespace HumankindAssetFramework
             new Dep(TechnologyPrerequisite, nameof(TechnologyPrerequisite), "TechnologyNames"),
             new Dep(TechnologyItem, nameof(TechnologyItem), "RefreshTooltips", "TechnologyDefinitionName", "Title", "title", "tooltipTarget", "GetLinkableRect", "Bind", "artworkImages", "UITransform", "rightTooltipAnchor"),   // the tech screen's mark (TechRequireAllHint); GetLinkableRect: a card's rectangle for its links (TechLinks); Bind, artworkImages, UITransform, rightTooltipAnchor: a card's images and where its tooltips open (TechCardArt)
             new Dep(TechnologyInfo, nameof(TechnologyInfo), "PrerequisiteTechnologyNames"),
+            // naval stealth detection (NavalStealthPatch.cs): the methods it rewrites, every member its Bind resolves, and the three widgets it writes
+            new Dep(StealthAncillary, nameof(StealthAncillary), "GetUnitCollectionStealthRegenFromSpecificTerritory", "GetNumberOfTurnBeforeStealthDepleted", "GetNumberOfTurnBeforeStealthReplenished",
+                "GetStealthRegenFailureFlag", "GetTurnBeforeExhaustingStealth", "NewTurnBegin_UpdateStealth", "NewTurnBegin_SendNotificationForStealthActivity",
+                "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon", "majorEmpireTerritories", "Dirtyfy", "UpdateStealthStatus"),
+            new Dep(AgentAncillary, nameof(AgentAncillary), "GiveInfiltrationExperienceGainFor"),
+            new Dep(MajorEmpireTerritory, nameof(MajorEmpireTerritory), "DetectionForTerritory", "DetectionFactorBonus", "ArmiesOnTerritory", "SquadronsOnTerritory", "DistrictsOnTerritory", "Territory"),
+            new Dep(SimulationProperty, nameof(SimulationProperty), "Value", "FixedPointRawValue"),
+            new Dep(FixedPoint, nameof(FixedPoint), "FixedPointFromRawValue", "Raw"),
+            new Dep(SimUnitCollection, nameof(SimUnitCollection), "Units", "Empire", "GUID", "StealthValue"),
+            new Dep(SimArmy, nameof(SimArmy)),
+            new Dep(SimSquadron, nameof(SimSquadron), "AircraftCarrierArmy"),
+            new Dep(SimUnit, nameof(SimUnit), "UnitDefinition", "StealthDetection", "StealthValue"),
+            new Dep(SimDistrict, nameof(SimDistrict), "DistrictDefinition", "DistrictStatus", "StealthDetection", "Settlement"),
+            new Dep(SimTerritory, nameof(SimTerritory), "Index", "AdministrativeDistrict"),
+            new Dep(SimSettlement, nameof(SimSettlement), "Empire", "SettlementImprovements"),
+            new Dep(SimEmpire, nameof(SimEmpire), "Index", "Armies"),
+            new Dep(DiplomaticRelation, nameof(DiplomaticRelation), "GetEmpireEmbassy"),
+            new Dep(DiplomaticAmbassy, nameof(DiplomaticAmbassy), "CurrentAbilities"),
+            new Dep(DiplomaticAbility, nameof(DiplomaticAbility), "ProtectAgainstDetection"),
+            new Dep(SimulationDistrictDefinition, nameof(SimulationDistrictDefinition), "Name"),
+            new Dep(ConstructibleDefinition, nameof(ConstructibleDefinition)),
+            new Dep(SettlementImprovementDefinition, nameof(SettlementImprovementDefinition), "Name"),
+            new Dep(SimUnitList, nameof(SimUnitList), "Count"),
+            new Dep(SimArmyList, nameof(SimArmyList), "Count"),
+            new Dep(SimDistrictList, nameof(SimDistrictList), "Count"),
+            new Dep(SimArmyReference, nameof(SimArmyReference), "Entity"),
+            new Dep(SimEmpireReference, nameof(SimEmpireReference), "Entity"),
+            new Dep(SimTerritoryReference, nameof(SimTerritoryReference), "Entity"),
+            new Dep(SimDistrictReference, nameof(SimDistrictReference), "Entity"),
+            new Dep(SimSettlementReference, nameof(SimSettlementReference), "Entity"),
+            new Dep(SimImprovementList, nameof(SimImprovementList), "Data", "Length"),
+            new Dep(SimImprovementRow, nameof(SimImprovementRow), "BuiltImprovements"),
+            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup"),
+            new Dep(AirStrikeGroup, nameof(AirStrikeGroup), "Entities"),
+            new Dep(SimulationController, nameof(SimulationController), "RefreshAll"),
+            new Dep(SimWorld, nameof(SimWorld), "TileInfo"),
+            new Dep(SimTileList, nameof(SimTileList), "Data"),
+            new Dep(SimTile, nameof(SimTile), "TerritoryIndex"),
+            new Dep(StealthCursorSnapshot, nameof(StealthCursorSnapshot), "PresentationData", "Synchronize", "Enabled"),
+            new Dep(StealthCursorData, nameof(StealthCursorData), "LocalEmpireIndex", "ShowDetectionAgainstPlayer", "SelectedTerritoryIndex"),
+            new Dep(StealthTerritoryRow, nameof(StealthTerritoryRow), "StealthDataAgainstLocalPlayer"),
+            new Dep(StealthTerritoryValues, nameof(StealthTerritoryValues), "DetectionForTerritory"),
+            new Dep(ArmyCursor, nameof(ArmyCursor), "EntityGUID"),
+            new Dep(ArmyCursorHint, nameof(ArmyCursorHint), "Refresh"),
+            new Dep(StealthPinCore, nameof(StealthPinCore), "RefreshToggle", "toggleLabel", "territoryIndex"),
+            new Dep(StealthPinLabel, nameof(StealthPinLabel), "Text"),
+            new Dep(StealthDetailsBrick, nameof(StealthDetailsBrick), "BindRequestedData", "TryBindRequest", "hostileDetectionValueLabel", "myDetectionValueValueLabel", "allDetectionDescription"),
+            new Dep(StealthDetailsRequest, nameof(StealthDetailsRequest), "TerritoryIndex", "MajorEmpireIndex"),
+            new Dep(StealthSelectedTerritory, nameof(StealthSelectedTerritory), "RefreshSelectedTerritory", "territoryStealthDetectionLabel"),
             // the tech screen's links (TechLinkPatch.cs): a link between close cards keeps its elbow - every member its Bind resolves (GetLinkableRect is on the TechnologyItem row above)
             new Dep(TechScreenLink, nameof(TechScreenLink), "RebuildCurve", "Unbind", "Start", "End", "PathBuilder", "curviness", "IsVisible"),
             new Dep(TechScreenLinks, nameof(TechScreenLinks), "RefreshViewport"),
@@ -695,7 +791,7 @@ namespace HumankindAssetFramework
             new Dep(PresentationAirPatrolController, nameof(PresentationAirPatrolController), "presentationAirFormations"),
             new Dep(PresentationAirFormation, nameof(PresentationAirFormation), "airFormationUnits"),
             new Dep(PresentationAirUnit, nameof(PresentationAirUnit), "PresentationUnit", "MainPawn"),
-            new Dep(MajorEmpire, nameof(MajorEmpire), "DepartmentOfScience", "Armies", "Squadrons"),   // Armies/Squadrons: CurrentEra's built-unit walk (ScaleEra.cs), read through a name loop
+            new Dep(MajorEmpire, nameof(MajorEmpire), "DepartmentOfScience", "Armies", "Squadrons", "DiplomaticRelationByOtherEmpireIndex"),   // Armies/Squadrons: CurrentEra's built-unit walk (ScaleEra.cs), read through a name loop
             new Dep(DepartmentOfScience, nameof(DepartmentOfScience), "GetTechnologicalEra", "CurrentTechnologicalEraIndex",
                 "UpdateTechnologiesState", "CheckTechnologyPrerequisite", "AddLockedTechnologyToQueue", "RemoveTechnologyFromQueueAt",   // TechRequireAllPatch.cs: hook targets and the prerequisite call
                 "Technologies", "TechnologyQueue", "GetTechnologyIndex", "FindTechnologyIndexInQueue", "AddTechnologyToQueue", "MoveTechnologyInQueue"),   // ...and what its Bind resolves

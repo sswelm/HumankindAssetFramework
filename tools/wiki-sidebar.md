@@ -34,6 +34,7 @@
 - [Facing Persistence](Facing-Persistence)
 - [Camera Persistence](Camera-Persistence)
 - [Camera Rotation](Camera-Rotation)
+- [Naval Stealth Detection](Naval-Stealth-Detection)
 - [Yield Icons](Yield-Icons)
 - [Donor Clip Flight](Donor-Clip-Flight)
 

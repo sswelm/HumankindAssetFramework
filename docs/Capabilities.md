@@ -306,6 +306,16 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   facing north, so from behind they are upside down. HAF keeps each one on its tile and upright on the screen at any
   heading. On by default with free rotation; `TurnYieldIconsWithMap = false` in the config leaves them as the game
   draws them ([Camera-Rotation → The yield icons](Camera-Rotation.md#the-yield-icons)).
+- **Ships and aircraft can have a detection value of their own (2026-12-30; run on the game's own stealth code, the
+  rule not yet seen in the game).** The game wears every hidden army down with one detection value. With
+  `haf_naval_stealth.json` there are three (land, naval, air): the file says which finds which units (per class: land,
+  sea, air; and per unit: one of them, or the highest of several) and who gives the naval and the air one (per class a
+  share of the regular detection, per unit, district or infrastructure a fixed value). Hidden aircraft lose the air
+  detection of the territory they strike before the strike, and with none left the victim knows who did it (nuclear
+  strikes are left alone): the unmodded game never looks at the detection there. The Intelligence screen shows both values with the regular one. Not covered: the AI's
+  planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
+  when a submarine and a spy share a territory, and a bonus to naval or air detection alone
+  ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).
 - **Late-game saves load.** Loading a 180-turn save no longer crashes the game (2026-11-05): the drop watch's weak table
   used a Mono collection that throws under the game's runtime, and was replaced by HAF's own weak-keyed store.
 - **Fail-soft.** Every injection path (repoint, register, clip-reload, pose hook) is individually try/catch-wrapped:
@@ -319,8 +329,8 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   desync** — it changes what a unit *looks like*, not what the deterministic simulation computes (Humankind combat is
   tile/data-based, not mesh-raycast). Treat that as an architectural expectation, not a tested guarantee: it hasn't
   been stress-tested across asymmetric host/client pack setups.
-  **One opt-in exception (2026-11-20): the Tech Requires All list.** It is the only HAF feature that changes the
-  simulation, and it is inert until `haf_tech_requires_all.json` names a technology. With a list, a named technology
+  **Two opt-in exceptions.** *The Tech Requires All list (2026-11-20).* It is one of the two HAF features that change the
+  simulation (the other is naval stealth detection, below), and it is inert until `haf_tech_requires_all.json` names a technology. With a list, a named technology
   stays locked until all its prerequisites are researched, and the research queue is planned differently. Three
   consequences follow, none of which the paragraph above covers: in multiplayer every player needs the same list (a
   different list is a different simulation); a research queue planned under a list is written into the save with
@@ -329,6 +339,10 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   uninstalling. Seen in one game session (2026-11-21: the lock and the queue plan, one technology); removing and
   dragging in the queue, the AI and multiplayer are not. See
   [Editor Tools → Tech Requires All](Editor-Tools.md#utilities-diagnostics--safety).
+  *Naval stealth detection (2026-12-29).* Inert until `haf_naval_stealth.json` exists. With the file, which
+  detection value wears a hidden army down depends on its units, so in multiplayer every player needs the same file.
+  Unlike the list it leaves nothing in a save: the naval and air values are computed when they are asked for, and a save made with
+  the file loads as a vanilla game without it. See [Naval-Stealth-Detection](Naval-Stealth-Detection.md).
 - **Game updates fail loud, not silent.** HAF binds to the game's types by name via reflection (the cost of no source
   access), so a game update *could* rename one. Rather than misbehave silently, a startup **compatibility report**
   (`GameBinding`) resolves a catalog of **game types + their hot-path members** (including the army-walk

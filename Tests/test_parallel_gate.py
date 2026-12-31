@@ -207,7 +207,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             # started beside the drills, the first built the project at the same moment as the buffer hook drill (the
             # review of PR #312), and two of them at once would do the same to each other.
             if mode in ("push", "all"):
-                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-4:]
+                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-5:]
                 self.assertTrue(tail[0].startswith("STEP TechRequireAll game drill"), tail[0])
                 self.assertRegex(tail[0], r"\) bash \S+/tools/tech_requires_all_game_drill\.sh$")   # the label, then exactly this command
                 self.assertIn("LANE TechRequireAll game drill", result.stdout)
@@ -220,6 +220,9 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
                 self.assertTrue(tail[3].startswith("STEP tech card image game drill"), tail[3])
                 self.assertRegex(tail[3], r"\) bash \S+/tools/tech_card_art_game_drill\.sh$")
                 self.assertIn("LANE tech card image game drill", result.stdout)
+                self.assertTrue(tail[4].startswith("STEP naval stealth game drill"), tail[4])
+                self.assertRegex(tail[4], r"\) bash \S+/tools/naval_stealth_game_drill\.sh$")
+                self.assertIn("LANE naval stealth game drill", result.stdout)
 
     def test_gate_stop_request_signals_the_shell_before_it_takes_a_lock(self):
         self.env["HAF_GATE_CANCEL_FILE"] = (self.path / "cancel").as_posix()

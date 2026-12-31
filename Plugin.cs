@@ -159,6 +159,9 @@ namespace HumankindAssetFramework
         internal static ConfigEntry<bool>   TechRequireAllOn;     // TECHNOLOGIES: haf_tech_requires_all.json (Tech Requires All window) — listed technologies unlock only when ALL their prerequisites are completed
         internal static ConfigEntry<string> TechRequireAllMark;    // TECHNOLOGIES: the tech screen's mark in front of a listed technology's title (display only)
         internal static ConfigEntry<string> TechRequireAllTooltip; // TECHNOLOGIES: the line added to a listed technology's tooltip when it has two prerequisites, {0} and {1} (display only)
+        internal static ConfigEntry<bool>   NavalStealthOn;       // STEALTH: haf_naval_stealth.json - a naval and an air detection value that wear hidden ships and aircraft down (Patches/NavalStealthPatch.cs)
+        internal static ConfigEntry<string> NavalStealthPinText;   // STEALTH: how the Intelligence screen's round pin shows the naval and air values under the game's own, {0}, {1} and {2} (display only)
+        internal static ConfigEntry<string> NavalStealthLabelText; // STEALTH: the same for the pin's popup and the selected territory's line (display only)
         internal static ConfigEntry<bool>   YieldIconsOn;         // YIELD ICONS: haf_yield_icons.json (the F8 window's Yield icons dialog) - restyle the map's tile yield icons
         internal static ConfigEntry<string> TechRequireAllTooltipMany; // TECHNOLOGIES: the same line for three or more prerequisites, {0} = all but the last, {1} = the last (display only)
         internal static ConfigEntry<bool>   TechLinkElbows;       // TECHNOLOGIES: a tech screen link between cards that are close together keeps its elbow (vanilla: a straight line from centre to centre); display only
@@ -239,6 +242,13 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechLinkUnbind),       // TECHNOLOGIES: an unbound link's kept extent goes with its path (2026-12-12)
                 typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
+                typeof(Hk_NavalStealthRule),     // STEALTH: a hidden army loses stealth to the regular detection, the naval one, the air one or the highest of those that find its units (haf_naval_stealth.json); inert without the file (2026-12-29)
+                typeof(Hk_NavalStealthAirStrike), // STEALTH: hidden aircraft lose the hostile air detection of the territory they strike before they strike, and at 0 the strike is seen; inert without the file (2026-12-30)
+                typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval and air detection per territory, computed on the simulation thread in front of the game's copy for the Intelligence screen; and the check of the file's names (2026-12-29)
+                typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval and air values under the regular one; display only, main thread (2026-12-29)
+                typeof(Hk_NavalStealthPopupAsk), // STEALTH: remembers which territory the pin's popup asked about (the game clears the request before it fills the popup); display only, main thread (2026-12-30)
+                typeof(Hk_NavalStealthLabels),   // STEALTH: the same in the pin's popup, with a line that says which value finds what, and in the selected territory's line; display only, main thread (2026-12-29)
+                typeof(Hk_NavalStealthMoveHint), // STEALTH: the hint under the cursor when a hidden army is given a move ("will be discovered in N turns") counts with the value that finds that army; display only, main thread (2026-12-30)
         };
 
         private void Awake()
@@ -538,6 +548,24 @@ namespace HumankindAssetFramework
                                   "both of the card's images then turn over in their own place. Display " +
                                   "only: nothing is saved, and multiplayer is not affected. Inert when the file is absent or empty. false = the " +
                                   "file is not read and every image is where the game has it.");
+
+            // --- A detection value for ships and one for aircraft (Patches/NavalStealthPatch.cs). File-driven and inert without
+            //     haf_naval_stealth.json, so it defaults ON like TechRequireAll. ---
+            NavalStealthOn = Config.Bind("Stealth", "NavalStealthDetection", true,
+                "File-driven naval and air detection: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
+                "down by the regular stealth detection (\"land\"), the naval one, the air one or the highest of several (per class: land, sea, air; and per " +
+                "unit), and who gives naval and air detection (a share of the regular detection per class, a fixed value per unit, district or " +
+                "infrastructure). Hidden aircraft are also looked at where they strike. The Intelligence screen shows both values behind the regular one. Changes the simulation: in multiplayer every player " +
+                "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
+                "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
+            NavalStealthPinText = Config.Bind("Stealth", "NavalStealthPinText", NavalStealthRules.DefaultPinText,
+                "How a territory's round pin on the Intelligence screen shows its naval and air detection: {0} is the game's own text (the " +
+                "regular value), {1} the naval value, {2} the air value, \\n a new line. Plain text or the game's own text markup: an inline symbol such as " +
+                "[StealthDetection] or [DetectionRange], a colour as <c=6EC6FF>..</c>. The pin is small: a line that does not fit is cut by " +
+                "the game and ends in a dot. Shown only where one of the two is above 0. Empty = not shown on the pin. Display only.");
+            NavalStealthLabelText = Config.Bind("Stealth", "NavalStealthLabelText", NavalStealthRules.DefaultLabelText,
+                "The same for the pin's popup and for the selected territory's line. There a value of 0 is shown too. Empty = no naval " +
+                "and air value and no explanation in the popup, and none in the line. Display only.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +
