@@ -7058,6 +7058,32 @@ golden.
 `plants3.py`, `row_fuse.ps1`, `drill_holes.py`, `drill_holes_src.py`, `render_obl.py`), not in `tools/`; the
 reviewer's fixtures are in the worktree `C:/Repo/haf-wt/deckdown-review`, uncommitted.
 
+### A double wall stored inside out
+
+The battleship Rodina (2026-12-31, "some of the secondary turrets remain partially transparent after fusion"). The
+download is wound inside out nearly everywhere under double-sided materials. The six secondary turret shells, 329 faces
+each, have an opposite skin close to 55 % of their faces, 116 in front and 65 behind: undecided, so the fuse kept them as
+authored, facing inward. The rule (`ShowsOnlyItsBacks` in `editor/GlbDisconnectedParts.FuseRun.Direction.cs`) asks such
+a sheet what it shows from above, below and both sides before it believes the author.
+
+Guards, eight cases in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
+lining and a fitting is turned; the same shell wound the right way, under a cover, with one wall wound the other way,
+open on one side, a platform's underside past its top skin, and the two older fixtures of the SMS Wespe are kept. Eight
+breaks were planted, each refused: the rule off, always on, the fronts ignored, the least share ignored, the vote reversed,
+the view from below left out, one of the two side views left out, the mixed-winding guard off.
+
+Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
+from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
+
+- *The Rodina*, the user's own groups: 1,427 sheets turned; of 64,960 cells 5,064 were see-through and 4,059 are; 1,005
+  closed, none opened. The fuse before the change reproduced the user's file byte for byte.
+- Most of the rest lies in the 74 parts that are in no fuse group, which the fuse does not touch. With those in one more
+  group, 745.
+- *34 earlier fuse inputs*: 19 fuse to the same bytes; in the other 15, 111 cells closed and none opened.
+
+Not covered: a sheet seen only from the bow or the stern, or only at a slant, is kept; a view between the ten directions
+was not measured; nothing was looked at in the game.
+
 ### A shared buffer, held once
 
 The Model Fuser gathers a part by the vertices its triangles name and keeps every other vertex of the buffers the

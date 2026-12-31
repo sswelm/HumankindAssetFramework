@@ -1698,6 +1698,116 @@ public partial class GlbFuseTests
         }
     }
 
+    // The Rodina's secondary turret (2026-12-31) in ten faces: four walls and a roof in one sheet, a lining 0.1 inside two of
+    // the walls and a fitting 0.1 outside a third - six faces twinned, four on one side and two on the other, short of
+    // 70/30. `insideOut` winds all of it the way the download did.
+    static byte[] LinedTurret(bool insideOut, params Part[] more)
+    {
+        var parts = new List<Part> {
+            Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false),   // beneath; length along Z, width X
+            Wall("Turret", new (float x, float z)[] { (0f, 0f), (0f, 40f), (40f, 40f), (40f, 0f), (0f, 0f) }, 0, 40, 1, new[] { 1, 1, 1, 1 }, flip: insideOut),
+            Level("Turret", 0, 40, 0, 40, 40, down: insideOut),
+            Wall("Turret", new (float x, float z)[] { (0.1f, 0f), (0.1f, 40f) }, 0, 39, 1, new[] { 1 }, flip: !insideOut),
+            Wall("Turret", new (float x, float z)[] { (40f, 39.9f), (0f, 39.9f) }, 0, 39, 1, new[] { 1 }, flip: insideOut),
+            Wall("Turret", new (float x, float z)[] { (40f, -0.1f), (0f, -0.1f) }, 0, 40, 1, new[] { 1 }, flip: !insideOut) };
+        parts.AddRange(more);
+        return BuildGlb(parts.ToArray());
+    }
+    static readonly int[] TurretNodes = { 2, 3, 4, 5, 6 };
+    static bool OnTheShell(double[] c) => Math.Abs(c[1] - 40) < 1e-3 || Math.Abs(c[0]) < 1e-3 || Math.Abs(c[0] - 40) < 1e-3 || Math.Abs(c[2]) < 1e-3 || Math.Abs(c[2] - 40) < 1e-3;
+    static double Outward(double[] c, double[] n) => n[0] * (c[0] - 20) + n[1] * (c[1] - 20) + n[2] * (c[2] - 20);
+
+    [Fact]
+    public void A_double_wall_that_shows_the_outside_only_its_backs_is_turned()
+    {
+        var r = GlbDisconnectedParts.FuseNodes(LinedTurret(insideOut: true), TurretNodes, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("double skin 60% twinned (4 twin in front / 2 behind"), sheets);                 // the undecided vote, so the rule under test is the one asked
+        Assert.Contains("a double wall wound inside out: seen from outside it shows its backs", sheets);
+        Assert.Contains(r.Details, d => d.Contains("double walls wound inside out: 1 sheet(s)"));
+        var shell = FusedFaces(r, "Turret_Fused").Where(f => OnTheShell(f.c)).ToList();
+        Assert.Equal(10, shell.Count);
+        foreach (var (c, n) in shell) Assert.True(Outward(c, n) > 0, "the shell at " + string.Join(",", c) + " still faces in");
+    }
+
+    [Fact]
+    public void The_same_double_wall_wound_the_right_way_is_left_as_authored()
+    {
+        var r = GlbDisconnectedParts.FuseNodes(LinedTurret(insideOut: false), TurretNodes, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("double skin 60% twinned (2 twin in front / 4 behind"), sheets);
+        Assert.Contains("double wall, kept as authored", sheets);
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+        foreach (var (c, n) in FusedFaces(r, "Turret_Fused").Where(f => OnTheShell(f.c))) Assert.True(Outward(c, n) > 0, "the shell at " + string.Join(",", c) + " was turned");
+    }
+
+    [Fact]
+    public void A_double_wall_whose_own_winding_is_mixed_is_left_as_authored()
+    {
+        // the inside-out turret again, but the wall across the ship is wound outward: the parity walk turns those two faces
+        // to agree with the rest, and a sheet it had to turn faces of has no single authored side to be judged by
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(
+            Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false),
+            Wall("Turret", new (float x, float z)[] { (0f, 0f), (0f, 40f), (40f, 40f), (40f, 0f) }, 0, 40, 1, new[] { 1, 1, 1 }, flip: true),
+            Wall("Turret", new (float x, float z)[] { (40f, 0f), (0f, 0f) }, 0, 40, 1, new[] { 1 }, flip: false),
+            Level("Turret", 0, 40, 0, 40, 40, down: true),
+            Wall("Turret", new (float x, float z)[] { (0.1f, 0f), (0.1f, 40f) }, 0, 39, 1, new[] { 1 }, flip: false),
+            Wall("Turret", new (float x, float z)[] { (40f, 39.9f), (0f, 39.9f) }, 0, 39, 1, new[] { 1 }, flip: true),
+            Wall("Turret", new (float x, float z)[] { (40f, -0.1f), (0f, -0.1f) }, 0, 40, 1, new[] { 1 }, flip: false)), new[] { 2, 3, 4, 5, 6, 7 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("double skin 60% twinned (4 twin in front / 2 behind"), sheets);
+        Assert.Contains("double wall, kept as authored", sheets);
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+    }
+
+    [Fact]
+    public void The_underside_of_a_platform_past_the_edge_of_its_top_skin_is_not_turned()
+    {
+        // a down-facing sheet in three strips: a top skin just above the first, a plate just below the second, and the third
+        // open above and below. From above alone it shows a back and no front; from below it shows its front.
+        Part Strip(float x0, float x1, float y, bool down) => Level("Platform", x0, x1, 0, 40, y, down);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(
+            Box("Hull", 400, -600, -450, -400, inward: false), Box("Hull", 400, -600, -450, 0, inward: false),   // beside it, not beneath
+            Strip(0, 10, 20, true), Strip(10, 20, 20, true), Strip(20, 30, 20, true),
+            Strip(0, 10, 20.1f, false), Strip(10, 20, 19.9f, false)), new[] { 2, 3, 4, 5, 6 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("6 faces") && sheets.Contains("double skin 67% twinned (2 twin in front / 2 behind"), sheets);
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+        var under = FusedFaces(r, "Platform_Fused").Where(f => Math.Abs(f.c[1] - 20) < 1e-3).ToList();
+        Assert.Equal(6, under.Count);
+        foreach (var (c, n) in under) Assert.True(n[1] < 0, "the underside at x " + c[0] + " was turned up");
+    }
+
+    [Fact]
+    public void A_double_wall_that_nothing_outside_can_see_is_left_as_authored()
+    {
+        // the same inside-out shell under a closed cover of another part: no view, no evidence, no turn
+        var r = GlbDisconnectedParts.FuseNodes(LinedTurret(true, Box("Cover", 100, -30, -30, -30, inward: false)), TurretNodes, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("double skin 60% twinned (4 twin in front / 2 behind"), sheets);
+        Assert.Contains("double wall, kept as authored", sheets);
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+    }
+
+    [Fact]
+    public void A_double_wall_that_shows_the_outside_a_front_as_well_as_a_back_is_left_as_authored()
+    {
+        // three walls of a room open on its fourth side: the far wall is seen from both sides, a front one way and a back
+        // the other, and the two lined walls run across the ship, where no side view asks them
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(
+            Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false),
+            Wall("Room", new (float x, float z)[] { (40f, 0f), (0f, 0f), (0f, 40f), (40f, 40f) }, 0, 40, 1, new[] { 1, 1, 1 }, flip: true),
+            Wall("Room", new (float x, float z)[] { (40f, 39.9f), (0f, 39.9f) }, 0, 40, 1, new[] { 1 }, flip: true),
+            Wall("Room", new (float x, float z)[] { (40f, -0.1f), (0f, -0.1f) }, 0, 40, 1, new[] { 1 }, flip: false)), new[] { 2, 3, 4 }, 0.0);
+        string sheets = r.Details.First(d => d.StartsWith("largest islands:", StringComparison.Ordinal));
+        Assert.True(sheets.Contains("double skin 67% twinned (2 twin in front / 2 behind"), sheets);
+        Assert.Contains("double wall, kept as authored", sheets);
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+        var far = FusedFaces(r, "Room_Fused").Where(f => Math.Abs(f.c[0]) < 1e-3).ToList();
+        Assert.Equal(2, far.Count);
+        foreach (var (c, n) in far) Assert.True(n[0] > 0, "the far wall no longer faces into the room");
+    }
+
     [Fact]
     public void A_deck_joined_to_the_walls_above_it_shows_its_front_to_the_sky_and_is_not_recoloured()
     {

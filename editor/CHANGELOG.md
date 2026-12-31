@@ -5,6 +5,14 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **Model Fuser: a double wall stored inside out is turned** (2026-12-31, the battleship Rodina: "some of the secondary
+  turrets remain partially transparent after fusion"). A sheet with a second skin behind part of it and fittings before
+  another part kept its authored winding, on the ground that its author saw the right side. Where every material is
+  double-sided the author never saw a side at all: on this ship the fuse turned the hull and the decks and left the
+  shells of the six secondary turrets facing inward. Such a sheet is now asked what it shows from above, below and both
+  sides, against the whole model; one that shows its backs and (almost) no fronts is turned. The report's sheet line reads
+  `reversed whole (a double wall wound inside out: ...)` and a `double walls wound inside out:` line counts them. Fuse
+  the model again to get it. A part in no fuse group is not touched by the fuse, as before.
 - **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
   conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
   editor should support opening this kind of fbx file", "when opening the first time and don't know where the

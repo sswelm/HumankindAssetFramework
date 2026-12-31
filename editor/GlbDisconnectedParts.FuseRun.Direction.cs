@@ -358,7 +358,17 @@ public static partial class GlbDisconnectedParts
                 // the undecided double wall is asked FIRST, ahead of the volume: its volume is as much noise as its
                 // score (the deck plating round the Wespe's hatch, 96 faces, 48 twins in front / 48 behind, read a
                 // confident -0.70 and was reversed whole - see below)
-                if (doubleWall && !doubleSkin) asAuthored = true;
+                // ...AND ONLY WHILE ITS AUTHOR CAN BE BELIEVED (2026-12-31, the Rodina's secondary turrets, user: "some of the
+                // secondary turrets remain partially transparent after fusion"). See ShowsOnlyItsBacks.
+                if (doubleWall && !doubleSkin)
+                {
+                    if (joinMinor[ii] < 0 && ShowsOnlyItsBacks(isl, out double backShare))
+                    {
+                        reverse = true; System.Threading.Interlocked.Increment(ref doubleWallsTurned);
+                        vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a double wall wound inside out: seen from outside it shows its backs, {0:0}% of its surface, and no fronts)", 100.0 * backShare);
+                    }
+                    else asAuthored = true;
+                }
                 else if (volumeConfident && (volume >= 0 || !deckFacingUp)) reverse = volume < 0 && !enclosed;
                 else if (doubleSkin) reverse = twinInFront > twinBehind;
                 else if (deckFacingUp) reverse = false;         // a deck, already facing up: nothing to correct
@@ -602,6 +612,46 @@ public static partial class GlbDisconnectedParts
                 partnered > 0 ? string.Format(System.Globalization.CultureInfo.InvariantCulture, ", double skin {0:0}% twinned ({1} twin in front / {2} behind, at {3:0.00} of reach, {4:0.00} straight)", 100.0 * partnered / isl.Count, twinInFront, twinBehind, twinDist[ii], twinStraight[ii]) : "", upness, islandY);
         }
 
+        // A DOUBLE WALL WOUND INSIDE OUT (2026-12-31, the battleship Rodina). Keeping an undecided double wall as authored
+        // rests on "its author saw the skin that is visible". That fails where every material is double-sided: the
+        // author never saw a winding at all. The Rodina is stored inside out nearly everywhere; the fuse turned the
+        // ship round its six secondary turrets and left their shells, 329 faces each with a lining behind part of them
+        // and fittings before another part (116 twins in front / 65 behind), "as authored": see-through in the Lab.
+        // Neither the volume nor the score may answer for such a sheet (see the note at asAuthored). What may is the view
+        // from outside, against the whole model: straight from above and below for the level faces, from both sides
+        // for the upright ones. A sheet that shows its backs there and no fronts is wrong whatever its lining says.
+        //   * by area, at each face's centroid, in the AUTHORED winding;
+        //   * a face open on both sides (a lone bulwark, the underside of a platform past the edge of its top skin) gives
+        //     one front and one back: no evidence for a turn;
+        //   * a sheet in which the parity walk turned a face has no single authored side: not asked, kept as before.
+        const double DoubleWallBackShare = 0.05;   // of the sheet's surface: less is a sliver seen past an edge
+        bool ShowsOnlyItsBacks(List<int> isl, out double backShare)
+        {
+            backShare = 0;
+            foreach (int f in isl) if (flip[f]) return false;
+            double fronts = 0, backs = 0, area = 0;
+            void Vote(double outward, double nl) { if (outward > 0) fronts += nl; else backs += nl; }
+            foreach (int f in isl)
+            {
+                Vec3 nf = FaceNormal(f); double nl = FLen(nf); if (nl < 1e-12) continue;
+                area += nl;
+                double nw = Horizontal(nf, widthAxis);
+                if (Math.Abs(nf.Y) >= 0.5 * nl)
+                {
+                    if (Exposed(f, true)) Vote(nf.Y, nl);
+                    if (Exposed(f, false)) Vote(-nf.Y, nl);
+                }
+                if (Math.Abs(nw) >= 0.5 * nl)
+                {
+                    if (ExposedFromSide(f, widthAxis, true)) Vote(nw, nl);
+                    if (ExposedFromSide(f, widthAxis, false)) Vote(-nw, nl);
+                }
+            }
+            if (area <= 0) return false;
+            backShare = Math.Min(1.0, backs / area);
+            return backs >= DoubleWallBackShare * area && backs >= 10.0 * fronts;
+        }
+
         void JudgeDirections()
         {
             flipAtJudge = (bool[])flip.Clone();   // the winding the direction pass starts from, for LiesOnAFront: read by every sheet, changed by none
@@ -629,6 +679,8 @@ public static partial class GlbDisconnectedParts
                 "side joins: " + sideJoinsKept + " sheet(s) keep their authored parity minority because the exposed broadside already faces outward";
             if (undersidesKept > 0) plan.UndersideLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "undersides: {0} down-facing sheet(s) above the belly line keep their authored facing - a ceiling close above and air beneath is what an underside looks like, not an inside-out skin", undersidesKept);
+            if (doubleWallsTurned > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
+                "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside only their backs are turned whole";
             if (asAuthoredSheets > 0) plan.AsAuthoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "double walls: {0} sheet(s) twinned on most faces with an undecided vote keep their authored winding - the radial score and the parity walk judge single skins", asAuthoredSheets);
             if (twinsRestored > 0) plan.TwinsRestoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,

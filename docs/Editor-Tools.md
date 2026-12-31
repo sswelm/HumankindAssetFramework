@@ -913,7 +913,11 @@ The window and the game read, limit and write the file with the same source code
   over a deck, to be seen from below, is the same picture and is turned up as well, as it already was above the
   belly line: the Model Cutter's X mark removes one that is in the way, and the Vehicle Lab's Flip role turns a part
   back. The rule does not reach a sheet under cover, a deck that carries its rim in its sheet, or one thick enough
-  for the volume to judge. A part *double-sided by duplication* (every
+  for the volume to judge. **A double wall is kept as authored unless it shows only its backs** (0.5.7): a sheet with an
+  opposite skin close to most of its faces, some in front and some behind, is left the way its author wound it, but it
+  is first asked what it shows from above, from below and from both sides, against the whole model, each face at its centroid. Backs
+  on at least a twentieth of its surface, and ten times as much as fronts, turn it whole (`a double wall wound inside
+  out`); a sheet nothing outside can see, or one that shows both sides, is kept. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
   together they made four-face edges everywhere and an importer then dropped one copy at random. **Fix corners lit
   from behind** (0.5.7, a box of the Fuser, off by default): a vertex keeps its authored normal with one sign, by the sum of its faces, and a

@@ -10,6 +10,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **The fuse turns a double wall that was stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
+  secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
+  under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329
+  faces, 116 twins in front / 65 behind) under the rule of 2026-09-24 that an undecided double wall is left as authored.
+  That rule stays; it now first asks what the sheet shows from above, below and both sides. Backs and no fronts: turned.
+  On the Rodina 1,427 sheets; from ten directions 1,005 see-through cells closed and none opened. See docs/Testing.md,
+  *A double wall stored inside out*.
 - **Ships and aircraft can have a detection value of their own (2026-12-30; of it only the pin and its popup have been
   seen in the game, with the naval value alone).** The game wears every
   hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer

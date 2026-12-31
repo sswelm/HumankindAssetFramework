@@ -30,7 +30,7 @@ public static partial class GlbDisconnectedParts
             ghostWeight = null;
             flip = new bool[faceCount];
             sideJoinsKept = 0;
-            islandsMadeConsistent = 0; islandsNotOrientable = 0; asAuthoredSheets = 0; fromAboveKept = 0; reversalsVetoed = 0; sideReversalsVetoed = 0; undersidesKept = 0;
+            islandsMadeConsistent = 0; islandsNotOrientable = 0; asAuthoredSheets = 0; doubleWallsTurned = 0; fromAboveKept = 0; reversalsVetoed = 0; sideReversalsVetoed = 0; undersidesKept = 0;
             // the partner of every face-edge: the face across a two-face edge, -1 at a rim or a junction
             partner = new int[faceCount * 3]; for (int k = 0; k < partner.Length; k++) partner[k] = -1;
             for (int f = 0; f < faceCount; f++) for (int e = 0; e < 3; e++)

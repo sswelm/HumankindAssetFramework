@@ -59,7 +59,7 @@ public static partial class GlbDisconnectedParts
         bool[] ownNodeSkip;
         // FindSheets
         int lengthAxis; int widthAxis; double centreW; double bellyY; double floorY; bool[] flip; int sideJoinsKept; int islandsMadeConsistent;
-        int islandsNotOrientable; int asAuthoredSheets; int fromAboveKept; int reversalsVetoed; int sideReversalsVetoed; int undersidesKept;
+        int islandsNotOrientable; int asAuthoredSheets; int doubleWallsTurned; int fromAboveKept; int reversalsVetoed; int sideReversalsVetoed; int undersidesKept;
         int[] partner; List<List<int>> sheets; int[] sheetOf; int[] parityOf; Dictionary<long, bool> edgeSame;
         // MakeSheetsConsistent
         string[] islandConflict; int[] joinMinor; bool[] notOrientable;
