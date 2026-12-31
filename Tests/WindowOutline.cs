@@ -14,8 +14,10 @@ using Xunit;
 // with the conditions, disabled groups and rows it stands in as indentation, and under a button what a click does.
 // A call to a method of the window that draws is followed wherever it stands: its lines are in the call's place, so the
 // list is the same whether the window is one method or many. So are the methods named in `clicks` (they draw nothing).
-// Left out: tooltips, widths and heights, comments, the type of a local, and all of a text but its first 48 characters.
-// A local is shown by its name: renaming one changes a line. Anything else of the window's own is one line with its call.
+// Last come the window's own constants the lines name (choices of a popup, limits, captions), each with its value.
+// Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters;
+// of a text joined from pieces the first piece and what is no text. A local is shown by its name: renaming one changes a
+// line. Anything else of the window's own is one line with its call.
 // It reads syntax, not meaning: `using X = EditorGUILayout;`, or a control drawn by another class, is not seen as a control.
 sealed class WindowOutline
 {
@@ -75,6 +77,9 @@ sealed class WindowOutline
     {
         lines.Clear();
         Follow(method, 0);
+        foreach (var field in window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)))
+            foreach (var one in field.Declaration.Variables.Where(one => one.Initializer != null))
+                if (lines.Any(line => Regex.IsMatch(line, @"(?<![\w.])" + one.Identifier.ValueText + @"\b"))) Line(0, "constant " + one.Identifier.ValueText + " = " + Say(one.Initializer.Value));
         return lines.ToArray();
     }
 
@@ -154,11 +159,17 @@ sealed class WindowOutline
             {
                 Visit(statement, depth);
                 if (end == null || !Text(statement).StartsWith(end, StringComparison.Ordinal)) continue;
-                Line(depth, "(the rest of " + name + " is not listed)");
+                Line(depth, "(the rest of " + name + " is not listed, but for what draws or leaves in it:)");
+                foreach (var node in method.Body.Statements.Where(later => later.SpanStart > statement.SpanStart).SelectMany(later => later.DescendantNodesAndSelf()))
+                    if (IsControl(node) || Called(node, followed) || node is ReturnStatementSyntax || node is ThrowStatementSyntax || node is InvocationExpressionSyntax leaves && Text(leaves.Expression).EndsWith("ExitGUI", StringComparison.Ordinal))
+                    {
+                        var under = node.Ancestors().TakeWhile(ancestor => ancestor != method).OfType<IfStatementSyntax>().FirstOrDefault();
+                        Line(depth + 1, Say(node) + (under == null ? "" : " under " + Say(under.Condition)));
+                    }
                 ended = true;
                 break;
             }
-            Assert.True(ended, name + " has no statement that begins with `" + end + "`, after which it is not to be listed");
+            Assert.True(ended, name + " has no statement that begins with `" + end + "`, after which it is not to be listed: if that statement was changed, change its text in the test that makes this list");
         }
         inside.Pop();
     }
@@ -169,8 +180,10 @@ sealed class WindowOutline
         if (!Called(expression, followed)) return false;
         var call = (InvocationExpressionSyntax)expression;
         string name = ((IdentifierNameSyntax)call.Expression).Identifier.ValueText;
-        var takes = Method(name).ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText).ToArray();
-        var handed = call.ArgumentList.Arguments.Select((argument, i) => (takes: i < takes.Length ? takes[i] : "?", given: Say(argument))).Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given).ToArray();
+        var parameters = Method(name).ParameterList.Parameters;
+        var takes = parameters.Select(parameter => parameter.Identifier.ValueText).ToArray();
+        var handed = call.ArgumentList.Arguments.Select((argument, i) => (takes: i < takes.Length ? takes[i] : "?", given: Say(argument))).Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given)
+            .Concat(parameters.Skip(call.ArgumentList.Arguments.Count).Where(parameter => parameter.Default != null).Select(parameter => parameter.Identifier.ValueText + " = " + Say(parameter.Default.Value) + " by default")).ToArray();
         if (handed.Length > 0) Line(depth, "with " + string.Join(", ", handed));
         Follow(name, depth);
         return true;
@@ -187,7 +200,7 @@ sealed class WindowOutline
             case EmptyStatementSyntax _: return;
             case ExpressionStatementSyntax expression: Expression(expression.Expression, depth); return;
             case LocalDeclarationStatementSyntax local:
-                foreach (var variable in local.Declaration.Variables) Line(depth, "let " + variable.Identifier.ValueText + (variable.Initializer == null ? "" : " = " + Say(variable.Initializer.Value)));
+                foreach (var variable in local.Declaration.Variables) Line(depth, (local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword) ? "using " : "let ") + variable.Identifier.ValueText + (variable.Initializer == null ? "" : " = " + Say(variable.Initializer.Value)));
                 return;
             case IfStatementSyntax choice:
                 if (!Followed(choice.Condition, depth)) Line(depth, choice.Condition.DescendantNodesAndSelf().Any(IsControl) ? Say(choice.Condition) : "if " + Say(choice.Condition));
@@ -201,13 +214,24 @@ sealed class WindowOutline
             case ForEachStatementSyntax loop: Inside("for each " + loop.Identifier.ValueText + " in " + Say(loop.Expression), loop.Statement); return;
             case ForStatementSyntax loop: Inside("for " + Say(loop.WithStatement(SyntaxFactory.EmptyStatement())).Substring(4), loop.Statement); return;
             case WhileStatementSyntax loop: Inside("while " + Say(loop.Condition), loop.Statement); return;
+            case DoStatementSyntax loop: Inside("do, while " + Say(loop.Condition), loop.Statement); return;
+            case SwitchStatementSyntax choice:
+                Line(depth, "switch " + Say(choice.Expression));
+                foreach (var section in choice.Sections)
+                {
+                    foreach (var label in section.Labels) Line(depth + 1, Say(label).TrimEnd(':'));
+                    foreach (var one in section.Statements) Visit(one, depth + 2);
+                }
+                return;
             case TryStatementSyntax attempt:
                 Inside("try", attempt.Block);
-                foreach (var caught in attempt.Catches) Inside("catch " + (caught.Declaration == null ? "" : Text(caught.Declaration.Type)), caught.Block);
+                foreach (var caught in attempt.Catches) Inside("catch " + (caught.Declaration == null ? "" : Text(caught.Declaration.Type)) + (caught.Filter == null ? "" : " when " + Say(caught.Filter.FilterExpression)), caught.Block);
                 if (attempt.Finally != null) Inside("finally", attempt.Finally.Block);
                 return;
         }
+        Assert.False(statement.DescendantNodes().Any(node => Called(node, followed) && node.Parent is ExpressionStatementSyntax),
+            "the list does not look into a " + statement.Kind() + ", and a method that draws is called in one at line " + (statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1) + ": teach WindowOutline.Visit that statement");
         if (statement is ReturnStatementSyntax) Line(depth, Say(statement) + " (from " + inside.Peek() + ")");   // what it skips depends on the method it stands in
-        else Line(depth, Say(statement));   // a break, a throw; a switch or a local function whole
+        else Line(depth, Say(statement));   // a break, a throw; a local function whole
     }
 }

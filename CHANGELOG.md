@@ -114,7 +114,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
 - **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
-  `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 40 lines that name the window's rows and sections; each is
+  `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is
   a private method, and so is what a click on Clone or Remove does. Tests came first: everything the window draws is
   kept as a list that is made from the source and is the same before and after the split, but for the lines about the
   dropdown's choice that moved. New is also a test of Remove's order: undo copy, registry, then the files. See

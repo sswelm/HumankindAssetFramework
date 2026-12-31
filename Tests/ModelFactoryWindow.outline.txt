@@ -436,7 +436,9 @@ row
     previewZoom = 1.4f
     Repaint()
 let r = GUILayoutUtility.GetRect(200, 260)
-(the rest of DrawPreview is not listed)
+(the rest of DrawPreview is not listed, but for what draws or leaves in it:)
+  return under e.type != EventType.Repaint
+  GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, false) under tex != null
 HelpBox(«Bake imports the model, bakes a skeleton + atlas…» + ModelRegistry.SourcePath + ModelRegistry.RegistryPath + …, MessageType.None)
 row
   GUILayout.Button(«Open config folder»)
@@ -445,3 +447,8 @@ row
     ValidatePack()
   GUILayout.Label(«↑ haf_models.json + the plugin .cfg», EditorStyles.miniLabel)
 EndScrollView()
+constant AtlasSizes = { 256, 512, 1024, 2048, 4096, 8192 }
+constant AtlasSizeLabels = AtlasSizes.Select(size => size.ToString()).ToArray()
+constant AtlasSizeLabel = «Atlas size»
+constant AnimatedMaterialModeLabel = «Material mode»
+constant StaticMaterialModeLabel = «Material mode (animated bakes only)»

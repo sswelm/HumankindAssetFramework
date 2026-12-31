@@ -94,7 +94,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   Not yet seen in the editor window or in the game.
 
 - **Model Factory: the window, no change in behaviour meant, none found** (2026-12-31). The code that draws the Model
-  Factory was one method of 809 lines; it is a list of 40 lines now, and each row and section is a method of its own.
+  Factory was one method of 809 lines; it is a list of 38 lines now, and each row and section is a method of its own.
   The window drew and answered clicks on Refresh, Clone, Remove and Undo remove the same before and after in a test editor.
   Not yet opened in the author's own.
 - **Vehicle Lab: the clips, no change in behaviour meant, none found** (2026-12-30). The code that writes a vehicle's
