@@ -1760,6 +1760,101 @@ public partial class GlbFuseTests
         Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
     }
 
+    // ---- what the review of the double-wall rule refused: right sheets that show a straight view only their backs ----
+    // a flat patch p + s*u + t*v in nu x nv quads, facing the way of `want`
+    static Part Patch(string name, double[] p, double[] u, double[] v, double[] want, int nu = 4, int nv = 4, int material = -1)
+    {
+        var P = new List<float>(); var I = new List<int>(); int W = nu + 1;
+        for (int j = 0; j <= nv; j++) for (int i = 0; i <= nu; i++) for (int k = 0; k < 3; k++) P.Add((float)(p[k] + u[k] * i / nu + v[k] * j / nv));
+        bool ok = (u[1] * v[2] - u[2] * v[1]) * want[0] + (u[2] * v[0] - u[0] * v[2]) * want[1] + (u[0] * v[1] - u[1] * v[0]) * want[2] > 0;
+        for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++)
+        {
+            int c0 = j * W + i, c1 = c0 + 1, c2 = c0 + W + 1, c3 = c0 + W;
+            I.AddRange(ok ? new[] { c0, c1, c2, c0, c2, c3 } : new[] { c0, c2, c1, c0, c3, c2 });
+        }
+        return new Part { Name = name, Positions = P.ToArray(), Indices = I.ToArray(), Material = material };
+    }
+    static double[] D(double x, double y, double z) => new[] { x, y, z };
+    // four walls 40 x 40 standing at `o` outside the square 0..40, `h` high; k = 1 faces out, -1 in
+    static IEnumerable<Part> Ring(string name, double o, double h, double k, int n = 4)
+    {
+        yield return Patch(name, D(-o, 0, -o), D(0, 0, 40 + 2 * o), D(0, h, 0), D(-k, 0, 0), n, n);
+        yield return Patch(name, D(40 + o, 0, -o), D(0, 0, 40 + 2 * o), D(0, h, 0), D(k, 0, 0), n, n);
+        yield return Patch(name, D(-o, 0, -o), D(40 + 2 * o, 0, 0), D(0, h, 0), D(0, 0, -k), n, n);
+        yield return Patch(name, D(-o, 0, 40 + o), D(40 + 2 * o, 0, 0), D(0, h, 0), D(0, 0, k), n, n);
+    }
+    // a patch across the ship at z = `z`, facing `k` along Z: a locker's back, a fitting's back
+    static Part Across(double z, double k) => Patch("Tub", D(0, 0, z), D(40, 0, 0), D(0, 38, 0), D(0, 0, k));
+    // fuses every part after the two hull boxes but the last `left`, and counts the faces standing on the square 0..40 (the inner walls) by facing
+    static (GlbDisconnectedParts.Result r, int inward, int outward) FuseTub(IEnumerable<Part> tub, int left = 0)
+    {
+        var parts = new List<Part> { Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false) };
+        parts.AddRange(tub);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(2, parts.Count - 2 - left).ToArray(), 0.0);
+        int inward = 0, outward = 0;
+        foreach (var (c, n) in FusedFaces(r, "Tub_Fused"))
+        {
+            double k = Math.Abs(c[0]) < 1e-3 ? n[0] : Math.Abs(c[0] - 40) < 1e-3 ? -n[0] : Math.Abs(c[2]) < 1e-3 ? n[2] : Math.Abs(c[2] - 40) < 1e-3 ? -n[2] : 0;
+            if (k > 0) inward++; else if (k < 0) outward++;
+        }
+        return (r, inward, outward);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("BLEND")]
+    public void A_double_wall_that_is_a_floor_under_a_roof_with_nothing_beneath_is_not_turned(string roofMode)
+    {
+        // a bridge wing: from above the roof hides its fronts, from below its backs lie open; the cameras look in under the roof
+        Part Strip(double x, double y, double up) => Patch("Floor", D(x, y, 0), D(10, 0, 0), D(0, 0, 40), D(0, up, 0), 1, 4);
+        byte[] glb = BuildGlb(
+            Box("Hull", 400, -600, -450, -400, inward: false), Box("Hull", 400, -600, -450, 0, inward: false),
+            Strip(0, 20, 1), Strip(10, 20, 1), Strip(20, 20, 1), Strip(0, 19.9, -1), Strip(10, 20.1, -1),
+            Patch("Roof", D(-2, 50, -2), D(34, 0, 0), D(0, 0, 44), D(0, 1, 0), 1, 1, 1));
+        if (roofMode != null) { var g = Read(glb); ((JObject)g.Root["materials"][1])["alphaMode"] = roofMode; glb = WriteGlb(g.Root, g.Bin); }
+        var r = GlbDisconnectedParts.FuseNodes(glb, new[] { 2, 3, 4, 5, 6 }, 0.0);
+        Assert.Contains(r.Details, d => d.Contains("double wall, kept as authored"));
+        var floor = FusedFaces(r, "Floor_Fused").Where(f => Math.Abs(f.c[1] - 20) < 1e-3).ToList();
+        Assert.Equal(24, floor.Count);
+        foreach (var (c, n) in floor) Assert.True(n[1] > 0, "the floor at x " + c[0] + " was turned down");
+    }
+
+    [Theory]
+    [InlineData(36)]
+    [InlineData(30)]
+    [InlineData(20)]
+    public void A_double_wall_that_stands_above_its_outer_skin_is_not_turned(double outer)
+    {
+        // a gun tub, right as it stands: over its lower outer skin the inner one shows its backs sideways, its fronts only over the far wall
+        var t = FuseTub(Ring("Tub", 0, 40, -1).Concat(Ring("Tub", 0.1, outer, 1)).Concat(new[] { Across(0.08, -1), Across(39.92, 1) }));
+        Assert.Contains(t.r.Details, d => d.Contains("double wall, kept as authored"));
+        Assert.Equal((128, 0), (t.inward, t.outward));
+    }
+
+    [Fact]
+    public void A_double_wall_under_a_skin_in_its_own_plane_is_not_turned_whoever_owns_the_skin()
+    {
+        // a closed room, right as it stands: the outer skin is another part, not fused, lying in the walls' own plane and cut
+        // into other triangles. No camera sees the inside, and the backs lie on that skin's fronts.
+        var room = Ring("Tub", 0, 40, -1).Concat(new[] { Across(0.08, -1), Across(40.08, 1) });
+        var skin = Ring("Skin", 0, 40, 1, 3).Concat(new[] { Patch("Skin", D(0, 40, 0), D(40, 0, 0), D(0, 0, 40), D(0, 1, 0), 3, 3) }).ToList();
+        var t = FuseTub(room.Concat(skin), skin.Count);
+        Assert.Contains(t.r.Details, d => d.Contains("double wall, kept as authored"));
+        Assert.DoesNotContain(t.r.Details, d => d.Contains("double walls wound inside out"));
+        Assert.Equal((128, 0), (t.inward, t.outward));
+    }
+
+    [Fact]
+    public void Both_rings_of_a_double_wall_stored_inside_out_are_turned()
+    {
+        // turning only the outer ring, the one a level view sees, opened a view through both
+        var t = FuseTub(Ring("Tub", 0.1, 40, -1).Concat(Ring("Tub", 0, 40, 1)).Concat(new[] { Across(-0.18, -1), Across(40.18, 1), Across(0.08, 1), Across(39.92, -1) }));
+        Assert.Contains(t.r.Details, d => d.Contains("double walls wound inside out: 2 sheet(s)"));
+        Assert.Equal((128, 0), (t.inward, t.outward));
+        foreach (var (c, n) in FusedFaces(t.r, "Tub_Fused"))
+            if (c[0] < -0.05) Assert.True(n[0] < 0, "the outer ring still faces in"); else if (c[0] > 40.05) Assert.True(n[0] > 0, "the outer ring still faces in");
+    }
+
     [Fact]
     public void The_underside_of_a_platform_past_the_edge_of_its_top_skin_is_not_turned()
     {

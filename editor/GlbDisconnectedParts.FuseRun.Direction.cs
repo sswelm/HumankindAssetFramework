@@ -307,7 +307,7 @@ public static partial class GlbDisconnectedParts
             // review of a043f8e). Only an enclosed island may veto a volume reversal.
             bool enclosed = twinBehind * 10 >= isl.Count * 9 && enclosingIsland[ii] >= 0;   // …AND one enclosing island holds those twins and boxes this one in
             bool reverse = false, asAuthored = false, reversalVetoed = false; string vetoNote = "";
-            bool deckRule = false; List<int> keptOnFront = null;   // the deck-wound-down rule turned this sheet; its faces that lie on a front and keep their winding
+            bool deckRule = false, doubleRule = false; List<int> keptOnFront = null;   // the deck-wound-down rule turned this sheet; its faces that lie on a front and keep their winding
             if (notOrientable[ii]) { }   // kept as authored means KEPT: no whole-island reversal either — a volume or score read off a surface with no consistent winding is noise (review of 0097bd5: the reversed Möbius band came back "6 of 6 rewound")
             // the twin rule is a TIE-BREAKER (review of 9cacd9f): from inside a gap, air between two solids looks exactly
             // like a skin of material, so four cubes 5 mm apart read "twin in front" on every facing side. A closed
@@ -364,8 +364,8 @@ public static partial class GlbDisconnectedParts
                 {
                     if (joinMinor[ii] < 0 && ShowsOnlyItsBacks(isl, out double backShare))
                     {
-                        reverse = true; System.Threading.Interlocked.Increment(ref doubleWallsTurned);
-                        vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a double wall wound inside out: seen from outside it shows its backs, {0:0}% of its surface, and no fronts)", 100.0 * backShare);
+                        reverse = doubleRule = true;
+                        vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a double wall wound inside out: seen from outside it shows its backs, {0:0}% of its surface, and next to no fronts)", 100.0 * backShare);
                     }
                     else asAuthored = true;
                 }
@@ -574,8 +574,9 @@ public static partial class GlbDisconnectedParts
                     }
                 }
                 if (reverse) System.Threading.Interlocked.Increment(ref openReversed);
+                if (reverse && doubleRule) System.Threading.Interlocked.Increment(ref doubleWallsTurned);   // after the vetoes above
             }
-            // A DOUBLE WALL WITH AN UNDECIDED VOTE IS LEFT AS AUTHORED, parity flips included (2026-09-24, the Wespe's
+            // A DOUBLE WALL WITH AN UNDECIDED VOTE IS LEFT AS AUTHORED (unless ShowsOnlyItsBacks), parity flips included (2026-09-24, the Wespe's
             // companionway). The stairwell is doubled the way the gun was (every face has an opposite partner a
             // quarter of the reach away) but the copies are not coincident, so the coincidence rule does not see
             // them; and as on the gun's ring, the copies swap roles at the fold: the landing's up-facing faces belong
@@ -613,42 +614,49 @@ public static partial class GlbDisconnectedParts
         }
 
         // A DOUBLE WALL WOUND INSIDE OUT (2026-12-31, the battleship Rodina). Keeping an undecided double wall as authored
-        // rests on "its author saw the skin that is visible". That fails where every material is double-sided: the
+        // rests on "its author saw the skin that is visible". That fails where a download is double-sided throughout: its
         // author never saw a winding at all. The Rodina is stored inside out nearly everywhere; the fuse turned the
         // ship round its six secondary turrets and left their shells, 329 faces each with a lining behind part of them
         // and fittings before another part (116 twins in front / 65 behind), "as authored": see-through in the Lab.
         // Neither the volume nor the score may answer for such a sheet (see the note at asAuthored). What may is the view
-        // from outside, against the whole model: straight from above and below for the level faces, from both sides
-        // for the upright ones. A sheet that shows its backs there and no fronts is wrong whatever its lining says.
-        //   * by area, at each face's centroid, in the AUTHORED winding;
+        // from outside, against the whole model (SeenFrom): from the game's cameras (CoveredViews), from straight below and
+        // level from the four sides. A sheet that shows its backs there and next to no fronts is turned.
+        //   * by area, at each face's centroid, in the AUTHORED winding, a face once as a front and once as a back;
         //   * a face open on both sides (a lone bulwark, the underside of a platform past the edge of its top skin) gives
         //     one front and one back: no evidence for a turn;
+        //   * a back that lies on another surface's front is not seen (LiesOnAFront), whoever owns that surface;
         //   * a sheet in which the parity walk turned a face has no single authored side: not asked, kept as before.
+        // WHAT THE REVIEW REFUSED (the first cut asked straight up, down and to both sides only, each a fixture now): a
+        // right floor under a roof with nothing beneath it showed its backs from below and its fronts to no straight
+        // view; the right inner skin of a gun tub that stands above its outer one showed its backs sideways and its
+        // fronts only over the far wall; an inner wall whose outer skin lies in the same plane read as open; and of two
+        // rings both stored inside out only the outer was seen and turned, which opened a view through both. The materials'
+        // doubleSided flag is not read: converters write it either way.
         const double DoubleWallBackShare = 0.05;   // of the sheet's surface: less is a sliver seen past an edge
+        static readonly double[] DoubleWallViews = CoveredViews.Concat(new[] { 0.0, -1, 0,  1, 0, 0,  -1, 0, 0,  0, 0, 1,  0, 0, -1 }).ToArray();
         bool ShowsOnlyItsBacks(List<int> isl, out double backShare)
         {
             backShare = 0;
-            foreach (int f in isl) if (flip[f]) return false;
             double fronts = 0, backs = 0, area = 0;
-            void Vote(double outward, double nl) { if (outward > 0) fronts += nl; else backs += nl; }
+            foreach (int f in isl) { if (flip[f]) return false; area += FLen(FaceNormal(f)); }
             foreach (int f in isl)
             {
                 Vec3 nf = FaceNormal(f); double nl = FLen(nf); if (nl < 1e-12) continue;
-                area += nl;
-                double nw = Horizontal(nf, widthAxis);
-                if (Math.Abs(nf.Y) >= 0.5 * nl)
+                Vec3 unit = FScale(nf, 1.0 / nl); bool front = false, back = false, covered = false;
+                for (int w = 0; w < DoubleWallViews.Length && !(front && (back || covered)); w += 3)
                 {
-                    if (Exposed(f, true)) Vote(nf.Y, nl);
-                    if (Exposed(f, false)) Vote(-nf.Y, nl);
+                    var d = new Vec3 { X = DoubleWallViews[w], Y = DoubleWallViews[w + 1], Z = DoubleWallViews[w + 2] };
+                    double facing = FDot(unit, d);
+                    if (Math.Abs(facing) < CoveredFacing || (facing > 0 ? front : back || covered) || !SeenFrom(f, d)) continue;
+                    if (facing > 0) front = true;
+                    else if (LiesOnAFront(f, FScale(unit, -1.0))) covered = true;
+                    else back = true;
                 }
-                if (Math.Abs(nw) >= 0.5 * nl)
-                {
-                    if (ExposedFromSide(f, widthAxis, true)) Vote(nw, nl);
-                    if (ExposedFromSide(f, widthAxis, false)) Vote(-nw, nl);
-                }
+                if (front) { fronts += nl; if (10.0 * fronts > area) return false; }   // more fronts than any backs could outweigh
+                if (back) backs += nl;
             }
             if (area <= 0) return false;
-            backShare = Math.Min(1.0, backs / area);
+            backShare = backs / area;
             return backs >= DoubleWallBackShare * area && backs >= 10.0 * fronts;
         }
 
@@ -680,7 +688,7 @@ public static partial class GlbDisconnectedParts
             if (undersidesKept > 0) plan.UndersideLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "undersides: {0} down-facing sheet(s) above the belly line keep their authored facing - a ceiling close above and air beneath is what an underside looks like, not an inside-out skin", undersidesKept);
             if (doubleWallsTurned > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
-                "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside only their backs are turned whole";
+                "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside their backs and next to no fronts are turned whole";
             if (asAuthoredSheets > 0) plan.AsAuthoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "double walls: {0} sheet(s) twinned on most faces with an undecided vote keep their authored winding - the radial score and the parity walk judge single skins", asAuthoredSheets);
             if (twinsRestored > 0) plan.TwinsRestoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,

@@ -202,13 +202,36 @@ public static partial class GlbDisconnectedParts
         // The ray is bounded to a hair on either side of the face's plane: twice the column's skin. This also lets a
         // covered face keep its winding when another part of its sheet votes to turn; a distant ceiling is not a
         // coplanar front. Alpha-tested and blended faces cannot supply that front in either tree.
-        bool LiesOnAFront(int f)
+        bool LiesOnAFront(int f) => LiesOnAFront(f, new Vec3 { X = 0, Y = 1, Z = 0 });
+
+        // ...and the same question toward any side: a ray along `toward` from a hair behind the face.
+        bool LiesOnAFront(int f, Vec3 toward)
         {
             Vec3 c = FScale(FAdd(FAdd(P(f, 0), P(f, 1)), P(f, 2)), 1.0 / 3.0);
             EnsureOccluders();
             double hair = 2e-6 * Math.Max(1.0, modelTop - modelBottom);
+            TriBvh own = EnsureOwnFronts();
+            Vec3 o = FSub(c, FScale(toward, hair));
+            if (own.Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, null, null, 2 * hair)) return true;
+            return fileCache.RayTree().Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, ownNodeSkip, null, 2 * hair);
+        }
+
+        // Does anything of the model, whichever way it is wound, stand between the face's centroid and a far camera in
+        // direction `d` (a unit vector)? Alpha-tested and blended surfaces are not in the trees: they hide nothing.
+        bool SeenFrom(int f, Vec3 d)
+        {
+            Vec3 c = FScale(FAdd(FAdd(P(f, 0), P(f, 1)), P(f, 2)), 1.0 / 3.0);
+            EnsureOccluders();
+            Vec3 o = FAdd(c, FScale(d, 1e-6 * Math.Max(1.0, modelTop - modelBottom)));   // past the face itself, as the column's skin
+            if (EnsureOwnFronts().Blocked(o.X, o.Y, o.Z, d.X, d.Y, d.Z, null, null, double.PositiveInfinity, true)) return false;
+            return !fileCache.RayTree().Blocked(o.X, o.Y, o.Z, d.X, d.Y, d.Z, ownNodeSkip, null, double.PositiveInfinity, true);
+        }
+
+        TriBvh EnsureOwnFronts()
+        {
             TriBvh own = System.Threading.Volatile.Read(ref ownFronts);
-            if (own == null) lock (ownFrontsGate)
+            if (own != null) return own;
+            lock (ownFrontsGate)
             {
                 if (ownFronts == null)
                 {
@@ -227,10 +250,8 @@ public static partial class GlbDisconnectedParts
                     ownNodeSkip = skipNodes;
                     System.Threading.Volatile.Write(ref ownFronts, new TriBvh(new[] { corners }, nonOpaque, rounding));   // published last
                 }
-                own = ownFronts;
+                return ownFronts;
             }
-            if (own.Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, null, null, 2 * hair)) return true;
-            return fileCache.RayTree().Blocked(c.X, c.Y - hair, c.Z, 0, 1, 0, ownNodeSkip, null, 2 * hair);
         }
 
         // The same whole-model exposure question for the broadside. Build its length/height grid only when

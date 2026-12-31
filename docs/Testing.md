@@ -7064,25 +7064,37 @@ The battleship Rodina (2026-12-31, "some of the secondary turrets remain partial
 download is wound inside out nearly everywhere under double-sided materials. The six secondary turret shells, 329 faces
 each, have an opposite skin close to 55 % of their faces, 116 in front and 65 behind: undecided, so the fuse kept them as
 authored, facing inward. The rule (`ShowsOnlyItsBacks` in `editor/GlbDisconnectedParts.FuseRun.Direction.cs`) asks such
-a sheet what it shows from above, below and both sides before it believes the author.
+a sheet what it shows from 30 directions before it believes the author: the fuse's 25 camera views, straight below, and
+level from the four sides.
 
-Guards, eight cases in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
-lining and a fitting is turned; the same shell wound the right way, under a cover, with one wall wound the other way,
-open on one side, a platform's underside past its top skin, and the two older fixtures of the SMS Wespe are kept. Eight
-breaks were planted, each refused: the rule off, always on, the fronts ignored, the least share ignored, the vote reversed,
-the view from below left out, one of the two side views left out, the mixed-winding guard off.
+**What a review refused before the push.** The first cut asked straight up, down and to both sides only. It passed its
+own tests and 34 ships, and turned sheets that were right: a floor under a roof with nothing beneath it, the inner skin
+of a gun tub that stands above its outer one, an inner wall whose outer skin lies in the same plane. Of two rings both
+stored inside out it turned only the outer one, which opened a view through both. The slanted views answer all but the
+plane; for that a back lying on another surface's front is not counted as seen.
+
+Guards, 15 cases in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
+lining and a fitting is turned, and so are both of two inside-out rings; kept are the same shell wound the right way,
+under a cover, with one wall wound the other way and open on one side, a platform's underside past its top skin, the
+floor under an opaque and under a glass roof, the gun tub at three heights, the room under a skin in its own plane, and
+the two older fixtures of the SMS Wespe. Ten breaks were planted, each refused: the rule off, the fronts ignored, the
+least share ignored, fronts and backs swapped, the mixed-winding guard off, the slanted views left out, the view from
+below left out, the skin in the same plane ignored, the other parts hiding nothing, the group's own faces hiding nothing.
 
 Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
 from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
 
-- *The Rodina*, the user's own groups: 1,427 sheets turned; of 64,960 cells 5,064 were see-through and 4,059 are; 1,005
+- *The Rodina*, the user's own groups: 2,456 sheets turned; of 64,960 cells 5,064 were see-through and 3,995 are; 1,069
   closed, none opened. The fuse before the change reproduced the user's file byte for byte.
+  From 24 other directions, 30 to 78 degrees above the horizon, counting only cells through which one looks far behind
+  the first surface: 10,197 of 32,122 closed, 3 of 799,141 opened. The hidden-twin pass leaves out 52 more faces.
 - Most of the rest lies in the 74 parts that are in no fuse group, which the fuse does not touch. With those in one more
-  group, 745.
-- *34 earlier fuse inputs*: 19 fuse to the same bytes; in the other 15, 111 cells closed and none opened.
+  group, 662.
+- *34 earlier fuse inputs*: 26 fuse to the same bytes; in the other 8, 131 cells closed and none opened.
+- *Time*: the Espana's 25 groups, alone on the machine, 12.3 and 11.9 s before, 12.1 and 12.2 s after.
 
-Not covered: a sheet seen only from the bow or the stern, or only at a slant, is kept; a view between the ten directions
-was not measured; nothing was looked at in the game.
+Not covered: a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a turn that a later
+veto takes back is left out of the count by reading, no fixture reaches it; nothing was looked at in the game.
 
 ### A shared buffer, held once
 

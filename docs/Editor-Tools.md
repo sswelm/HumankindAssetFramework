@@ -915,9 +915,11 @@ The window and the game read, limit and write the file with the same source code
   back. The rule does not reach a sheet under cover, a deck that carries its rim in its sheet, or one thick enough
   for the volume to judge. **A double wall is kept as authored unless it shows only its backs** (0.5.7): a sheet with an
   opposite skin close to most of its faces, some in front and some behind, is left the way its author wound it, but it
-  is first asked what it shows from above, from below and from both sides, against the whole model, each face at its centroid. Backs
-  on at least a twentieth of its surface, and ten times as much as fronts, turn it whole (`a double wall wound inside
-  out`); a sheet nothing outside can see, or one that shows both sides, is kept. A part *double-sided by duplication* (every
+  is first asked what it shows the game's cameras (straight above and 24 slanted directions), and from straight below and
+  level from the four sides, against the whole model, each face at its centroid. Backs on at least a twentieth of its
+  surface, and ten times as much as fronts, turn it whole (`a double wall wound inside out`); a back lying on another
+  surface's front does not count as seen, and glass hides nothing. A sheet nothing outside can see, one that shows its
+  fronts as well, and one whose own winding is mixed are kept. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded
   together they made four-face edges everywhere and an importer then dropped one copy at random. **Fix corners lit
   from behind** (0.5.7, a box of the Fuser, off by default): a vertex keeps its authored normal with one sign, by the sum of its faces, and a
