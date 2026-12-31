@@ -476,8 +476,8 @@ static class NavalStealthGameDrill
         row.SetValue(rows, info, new object[] { at });
         f.SetValue(world, rows);
     }
-    // this squadron strikes this tile with its first n units: "hidden" or "seen", and the stealth each of its units has afterwards
-    static string Strike(object squadron, int tile, int n = 1)
+    // The squadron strikes with n consecutive units. Report whether it was seen and each unit's remaining stealth.
+    static string Strike(object squadron, int tile, int n = 1, int first = 0)
     {
         var tStrike = T(SIM + "AirStrike");
         object strike = Activator.CreateInstance(tStrike, true);
@@ -486,7 +486,7 @@ static class NavalStealthGameDrill
         object group = Activator.CreateInstance(fGroup.FieldType, Enum.Parse(T("Amplitude.Mercury.Interop.BattleGroupRoleType"), "Attacker"));
         fGroup.SetValue(strike, group);
         var ids = Array.CreateInstance(Id(squadron).GetType(), n);
-        for (int i = 0; i < n; i++) ids.SetValue(Id(UnitOf(squadron, i)), i);
+        for (int i = 0; i < n; i++) ids.SetValue(Id(UnitOf(squadron, first + i)), i);
         Set(squadron, "PoolAllocationIndex", mapRow);
         Set(squadron, "LastStealthValue", FP(Value(squadron, "StealthValue")));   // as the game leaves it at the last change
         striking = true;
@@ -1012,6 +1012,29 @@ static class NavalStealthGameDrill
         ResetStealth(); strikes += $", {Strike(wing, 0, 2)}";
         SetStealth(8000); strikes += $", {Strike(wing, 0)}";
         Check("a wing of two: only the one that strikes loses stealth, both when both do; and the wing is found with its weakest", strikes == "hidden 13+21, hidden 13+13, seen 0+8", strikes);
+        var mixedWing = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Bomber", "U_Sub"),
+                                   Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"));
+        Call(register, "RegisterSimulationEntity", mixedWing);
+        for (int i = 0; i < 2; i++) Call(register, "RegisterSimulationEntity", UnitOf(mixedWing, i));
+        ResetStealth();
+        strikes = Strike(mixedWing, 0);
+        ResetStealth();
+        strikes += ", " + Strike(mixedWing, 0, 2);
+        Check("in a mixed wing, air detection applies to the participating aircraft it can find",
+            strikes == "hidden 21+21, hidden 21+13", strikes);
+        ResetStealth();
+        Point(wing, "AircraftCarrierArmy", cruiseBoat);
+        SetOne(UnitOf(wing, 1), 8000);
+        strikes = $"{Strike(wing, 0)} {Stealth(cruiseBoat)}, {Strike(wing, 0, first: 1)} {Stealth(cruiseBoat)}";
+        Check("aboard a hidden carrier, the strike uses the stealth of the aircraft that actually fly",
+            strikes == "hidden 21+8 21, seen 21+8 21", strikes);
+        Point(wing, "AircraftCarrierArmy", null);
+        ResetStealth();
+        Point(mixedWing, "AircraftCarrierArmy", cruiseBoat);
+        SetOne(UnitOf(mixedWing, 0), 1000);   // the bomber, found by land: the air value does not look at it
+        strikes = $"{Strike(mixedWing, 0, 2)} {Stealth(cruiseBoat)}";
+        Check("... and of a mixed wing aboard it, only the aircraft that air detection can find", strikes == "hidden 1+21 21", strikes);
+        Point(mixedWing, "AircraftCarrierArmy", null);
         SetStealth(9000); strikes = $"{Strike(cruise, 0)} {Stealth(cruiseBoat)}";
         SetStealth(8000); strikes += $", {Strike(cruise, 0)} {Stealth(cruiseBoat)}";
         Check("MISSILES FROM A HIDDEN SUBMARINE: with 9 stealth against 8 the strike is hidden, with 8 it is seen; either way the submarine and the missiles keep all of theirs", strikes == "hidden 9 9, seen 8 8", strikes);
@@ -1215,14 +1238,19 @@ static class NavalStealthGameDrill
         for (int i = 0; i < 20000; i++) Publish();
         Console.WriteLine(FormattableString.Invariant($"      measured: one table for the screen {watch.Elapsed.TotalMilliseconds * 1000 / 20000:F1} us (3 empires x 4 territories, 6 units, 2 districts and 4 infrastructures that count)"));
 
-        // ---- a rewrite that fails later switches the whole feature off, and it stays off ----
-        NavalStealth.Settle(new InvalidOperationException("planted by the drill"));
-        Check("a failure reported after the feature went live switches it off, with one warning", !NavalStealth.Live && log.Count(l => l.StartsWith("Warning") && l.Contains("switched OFF for this launch")) == 1, string.Join(" / ", log.Where(l => l.StartsWith("Warning"))));
+        // A later mod can change the instruction sequence while preserving the game's behavior.
+        var other = new Harmony("haf.drill.navalstealth.other");
+        var regenMethod = bound.Targets.First(m => m.Name == "GetUnitCollectionStealthRegenFromSpecificTerritory");
+        string repatch = Throws(() => other.Patch(regenMethod,
+            transpiler: new HarmonyMethod(typeof(NavalStealthGameDrill), nameof(SplitDetectionRead))));
+        Check("a later transpiler that changes the read can still install", repatch == "", repatch);
+        Check("a changed read after going live switches the feature off with one warning", !NavalStealth.Live && log.Count(l => l.StartsWith("Warning") && l.Contains("switched OFF for this launch")) == 1, string.Join(" / ", log.Where(l => l.StartsWith("Warning"))));
         Check("... and every rewritten method is the game's again: the submarine loses the regular 6", Regen(subArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 4, $"{Regen(subArmy, 0)} {TurnsLeft(subArmy, 0)}");
         strikes = Strikes();
         Check("... and an air strike goes by the game's own rule", strikes == StrikesVanilla, strikes);
+        other.Unpatch(regenMethod, HarmonyPatchType.Transpiler, other.Id);
         NavalStealth.Settle(null);
-        Check("... and a later success does not switch it back on", !NavalStealth.Live);
+        Check("... and restoring the original read does not switch it back on", !NavalStealth.Live);
         said = $"{Lines()}; {Pin(0, true, 0)}; {SelectedLine(0, 1)}; {Popup(0, 0)}; {about}; {Lines()}";
         Check("... and the pin, the line and the popup are the game's, the popup's sign too", said == LinesWithRoom + "; 6 [StealthDetection]; 0; 0 | 4; " + NoOther + "; " + LinesOfTheGame, said);
         return Finish();
@@ -1474,8 +1502,11 @@ static class NavalStealthGameDrill
         Check("... and it stays off", !NavalStealth.ScreensCount);
         NavalStealth.ScreensCount = true;
         var copy = AccessTools.Method(GameBinding.StealthAncillary, "ProcessStealthTerritoryDetectionDetails");
-        threw = Throws(() => AccessTools.Method(typeof(Hk_NavalStealthLandShown), "Transpiler").Invoke(null, new object[] { new List<CodeInstruction>(), copy })) != "";
-        Check("another mod that changes one of the four later switches the screens' part off, not the rule", threw && !NavalStealth.ScreensCount && NavalStealth.Live);
+        var other = new Harmony("haf.drill.navalstealth.otherscreens");
+        string repatch = Throws(() => other.Patch(copy, transpiler: new HarmonyMethod(typeof(NavalStealthGameDrill), nameof(SplitDetectionRead))));
+        said = $"{repatch}|{Details(0, 0)}";
+        Check("another mod that changes one of the four later can still install, and switches the screens' part off, not the rule", said.StartsWith("|7000 of 1") && !NavalStealth.ScreensCount && NavalStealth.Live, said);
+        other.Unpatch(copy, HarmonyPatchType.Transpiler, other.Id);
         NavalStealth.ScreensCount = true;
         Func<int, int, string> expecting = (picks, reads) => Throws(() => Hk_NavalStealthLandShown.Sites(PatchProcessor.GetOriginalInstructions(copy), copy, picks, reads));
         said = $"{expecting(1, 3)}|{expecting(1, 2)}|{expecting(0, 3)}";
@@ -1487,6 +1518,16 @@ static class NavalStealthGameDrill
         said = $"{now()} | {(Round(310) ? Copied(0) : "not told")} | {Details(0, 0)} | {AtTile(0)}";
         Check("SWITCHED OFF, everything is the game's again: 7 for all of them (scout 5, plane 1, buoy 1), in the rule, on the screen and in the popup", said == "-7000 -7000 -7000 -7000 | 7000 of 1 | 7000 of 1, own 0, all 0 7000 5000 | 7000 0", said);
         return Finish();
+    }
+
+    public static IEnumerable<CodeInstruction> SplitDetectionRead(IEnumerable<CodeInstruction> instructions)
+    {
+        foreach (var instruction in instructions)
+        {
+            yield return instruction;
+            if (instruction.opcode == System.Reflection.Emit.OpCodes.Ldflda && Equals(instruction.operand, NavalStealth.BoundForTests.Detection))
+                yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Nop);
+        }
     }
 
     static string Throws(Action a) { try { a(); return ""; } catch (Exception ex) { return ex.Message; } }

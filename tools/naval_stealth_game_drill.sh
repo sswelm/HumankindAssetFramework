@@ -32,7 +32,7 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=86      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_FULL=90      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 EXPECT_NOFILE=19
 EXPECT_QUANTITY=48
 EXPECT_SECURITY=30

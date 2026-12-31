@@ -425,6 +425,17 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0, R.Territory(0, 0, 0, 0, 5000));
         }
 
+        [Fact]
+        public void LargeDetectionValuesAreScaledBeforeTheyAreClamped()
+        {
+            long army = R.UnitGives(Read(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 100 } } }").Naval,
+                                   "NavalUnit_Frigate", R.UnitClass.Sea, 30000000);
+            Assert.Equal(3000000000L, army);
+            Assert.Equal(1500000000, R.Territory(1500000000, 1500000000, 0, 0, 500));
+            Assert.Equal(1500000000, R.Territory(0, 0, 0, 3000000000L, 500));
+            Assert.Equal(int.MaxValue, R.Territory(0, 0, 0, 10000000000000L, int.MaxValue));
+        }
+
         // ---- what the Intelligence screen shows ----
 
         [Theory]
@@ -435,6 +446,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(1001, "2")]
         [InlineData(7500, "8")]
         [InlineData(12000, "12")]
+        [InlineData(int.MaxValue, "2147484")]
         public void AValueIsShownRoundedUpLikeTheGames(int raw, string shown) => Assert.Equal(shown, R.Shown(raw));
 
         [Fact]
@@ -616,7 +628,7 @@ namespace HumankindAssetFramework.Tests
         public void ManyUnitsCountEachForLessThanTheOneBefore(int factor, int together, params int[] strengths)
         {
             if (factor > 0) Assert.Equal((int)Math.Floor(ByDefinition(strengths, factor / 1000m)), together);   // the row itself
-            Assert.Equal(together, R.Together(strengths.ToArray(), strengths.Length, factor));
+            Assert.Equal(together, R.Together(strengths.Select(x => (long)x).ToArray(), strengths.Length, factor));
         }
 
         [Fact]
@@ -624,27 +636,28 @@ namespace HumankindAssetFramework.Tests
         {
             foreach (int factor in new[] { 100, 500, 800 })
             {
-                int before = 0;
+                long before = 0;
                 for (int n = 1; n <= 200; n++)
                 {
-                    int now = R.Together(Enumerable.Repeat(5000, n).ToArray(), n, factor);
+                    long now = R.Together(Enumerable.Repeat(5000L, n).ToArray(), n, factor);
                     Assert.True(n > 3 ? now >= before : now > before, $"{factor} {n}");
                     Assert.True(now <= 5000 * 1000 / (1000 - factor), $"{factor} {n}: {now}");
                     before = now;
                 }
-                Assert.InRange(before, 5000 * 1000 / (1000 - factor) - 2, 5000 * 1000 / (1000 - factor));   // and gets there
+                Assert.InRange(before, 5000L * 1000 / (1000 - factor) - 2, 5000L * 1000 / (1000 - factor));   // and gets there
             }
         }
 
         [Fact]
-        public void OnlyTheUnitsCountedAreLookedAt_AndHugeNumbersStayInsideAnInt()
+        public void OnlyTheUnitsCountedAreLookedAt_AndHugeNumbersDoNotWrapAround()
         {
-            Assert.Equal(1500, R.Together(new[] { 1000, 1000, 9000 }, 2, 500));
-            Assert.Equal(1500, R.Together(new[] { 1000, 1000, 500 }, 2, 500));   // what a longer row left behind is not sorted in
-            Assert.Equal(1000, R.Together(new[] { 1000, 1000, 9000 }, 2, 0));
-            Assert.Equal(0, R.Together(new int[4], 0, 500));
-            Assert.Equal(0, R.Together(new[] { -5000, -1 }, 2, 500));
-            Assert.Equal(int.MaxValue, R.Together(Enumerable.Repeat(int.MaxValue, 50).ToArray(), 50, 1000));
+            Assert.Equal(1500, R.Together(new long[] { 1000, 1000, 9000 }, 2, 500));
+            Assert.Equal(1500, R.Together(new long[] { 1000, 1000, 500 }, 2, 500));   // what a longer row left behind is not sorted in
+            Assert.Equal(1000, R.Together(new long[] { 1000, 1000, 9000 }, 2, 0));
+            Assert.Equal(0, R.Together(new long[4], 0, 500));
+            Assert.Equal(0, R.Together(new long[] { -5000, -1 }, 2, 500));
+            Assert.Equal(50L * int.MaxValue, R.Together(Enumerable.Repeat((long)int.MaxValue, 50).ToArray(), 50, 1000));   // cut behind the detection factor, not here
+            Assert.Equal(long.MaxValue / 2000000, R.Together(Enumerable.Repeat(100L * int.MaxValue, 5000).ToArray(), 5000, 1000));
         }
 
         [Fact]
@@ -655,6 +668,8 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(12000, R.Land(9000, 1500, 500, 1500));
             Assert.Equal(6000, R.Land(6000, 1500, 500, 0));
             Assert.Equal(int.MaxValue, R.Land(int.MaxValue, int.MaxValue, int.MaxValue, 1500));
+            Assert.Equal(1500000000, R.Land(0, 1500000000, 1500000000, 500));   // scaled first, cut to an int after
+            Assert.Equal(1500000000, R.Territory(R.Together(new[] { 1500000000L, 1500000000L }, 2, 1000), 0, 0, 0, 500));
         }
 
         [Theory]
