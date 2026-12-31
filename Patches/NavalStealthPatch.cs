@@ -1172,6 +1172,7 @@ namespace HumankindAssetFramework
     // beside a value without it would name the wrong empire. The rule does not need this class (RawAgainst finds its own best).
     [HarmonyPatch] internal static class Hk_NavalStealthLandShown
     {
+        [ProcessLived("the four game methods that copy a land value; found once, while patching")]
         static MethodBase[] copies;
         [ProcessLived("which of the copies are rewritten; patching only")]
         static readonly HashSet<MethodBase> rewritten = new HashSet<MethodBase>();
