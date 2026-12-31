@@ -32,10 +32,11 @@
 # ($UNITY, default below) the script exits 3: SKIP, the hooks were not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT_FULL=90      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
-EXPECT_NOFILE=19
-EXPECT_QUANTITY=48
-EXPECT_SECURITY=30
+EXPECT_FULL=92      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT_NOFILE=20
+EXPECT_QUANTITY=49
+EXPECT_SECURITY=31
+EXPECT_THRESHOLD=41
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the naval stealth hooks were NOT drilled)"; exit 3; }
@@ -78,7 +79,7 @@ judge() {   # judge <label> <expected checks> <rc> <output>: the runtime, the dr
 
 # The stage is this script's to set, never the shell's (a stage left exported from a hand run would run twice and pass).
 # A scratch folder per stage: the plugin reads haf_naval_stealth.json from it, and the second stage must find none.
-mkdir -p "$TMPD/full" "$TMPD/nofile" "$TMPD/quantity" "$TMPD/security"
+mkdir -p "$TMPD/full" "$TMPD/nofile" "$TMPD/quantity" "$TMPD/security" "$TMPD/threshold"
 OUT=$(HAF_DRILL_STAGE=full "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/full" 2>&1); rc=$?
 judge "the hooks with a file" "$EXPECT_FULL" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=nofile "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/nofile" 2>&1); rc=$?
@@ -87,4 +88,6 @@ OUT=$(HAF_DRILL_STAGE=quantity "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "
 judge "the number of units counts" "$EXPECT_QUANTITY" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=security "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/security" 2>&1); rc=$?
 judge "spies are found by security" "$EXPECT_SECURITY" "$rc" "$OUT"
-echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_QUANTITY + $EXPECT_SECURITY checks"
+OUT=$(HAF_DRILL_STAGE=threshold "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/threshold" 2>&1); rc=$?
+judge "some hidden units are harder to find" "$EXPECT_THRESHOLD" "$rc" "$OUT"
+echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_QUANTITY + $EXPECT_SECURITY + $EXPECT_THRESHOLD checks"

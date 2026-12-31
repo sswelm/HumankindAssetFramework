@@ -18,7 +18,10 @@
 //     highest counts);
 //   * whether the NUMBER of units counts ("unitQuantity", 2026-12-30), in all the values: the game takes the best unit
 //     alone; with a factor r (one for all values, or one for each) it is s1 + s2 r + s3 r^2 + ..., the strongest first, over the units of an empire's armies in
-//     the territory and again over its aircraft on patrol there. Districts keep the game's rule. 0 = the best alone.
+//     the territory and again over its aircraft on patrol there. Districts keep the game's rule. 0 = the best alone;
+//   * how HARD a hidden unit is to find ("stealthThreshold", 2026-12-31) - per class, and per unit name: that much is
+//     taken off every single detector (unit, district, infrastructure) before anything is added up or multiplied, and
+//     one with nothing left does not count. So a crowd of outdated ships finds no more than one of them. 0 = as before.
 // Without the file every rule here is unused and the game is vanilla.
 //
 // Every number is the game's fixed point: an int holding thousandths (2000 = 2). The arithmetic is the game's own
@@ -167,8 +170,20 @@ namespace HumankindAssetFramework
                 }
             }
 
+            // ---- how much of every detector a hidden unit shrugs off ----
+            public readonly int[] Threshold = new int[3];   // by UnitClass; thousandths of detection
+            public readonly Dictionary<string, int> UnitThreshold = new Dictionary<string, int>(StringComparer.Ordinal);
+            public bool AnyThreshold
+            {
+                get
+                {
+                    foreach (int t in Threshold) if (t > 0) return true;
+                    return AnyAboveZero(UnitThreshold);
+                }
+            }
+
             /// <summary>False when the file changes nothing: every read is then the game's own.</summary>
-            public bool Changes => AnyTarget || CountsQuantity;
+            public bool Changes => AnyTarget || CountsQuantity || AnyThreshold;
 
             /// <summary>False when no unit can ever be worn down by an added value.</summary>
             public bool AnyTarget
@@ -194,6 +209,40 @@ namespace HumankindAssetFramework
                         if ((k & given) == 0 && !never.Contains(Word(k))) never.Add(Word(k));
                     return never.Count == 0 ? null : string.Join(", ", never);
                 }
+            }
+
+            /// <summary>Hidden units whose threshold no detector can get past, by class and by name in the file. Said only where the file
+            /// alone decides it: every value that finds them has fixed numbers and no share. Null = none.</summary>
+            public string OutOfReach
+            {
+                get
+                {
+                    var names = new List<string>();
+                    for (int c = 0; c < Threshold.Length; c++) if (Beyond(RevealedBy[c], Threshold[c])) names.Add(ClassNames[c]);
+                    foreach (string unit in UnitThreshold.Keys.Union(UnitRevealedBy.Keys))
+                    {
+                        int c = ClassByName(unit);
+                        if (!UnitRevealedBy.TryGetValue(unit, out var kind)) { if (c < 0) continue; kind = RevealedBy[c]; }
+                        if (!UnitThreshold.TryGetValue(unit, out int threshold)) threshold = c < 0 ? 0 : Threshold[c];
+                        if (Beyond(kind, threshold)) names.Add(unit);
+                    }
+                    return names.Count == 0 ? null : string.Join(", ", names);
+                }
+            }
+            bool Beyond(Kind kind, int threshold)
+            {
+                if (threshold <= 0 || (kind & Kind.Land) != 0) return false;   // what gives land detection is the game's data
+                bool given = false;
+                for (int v = 0; v < Added; v++)
+                {
+                    if ((kind & KindOf(v)) == 0) continue;
+                    var g = Givers[v];
+                    if (g.DistrictShare > 0 || g.Share.Any(s => s > 0)) return false;
+                    foreach (int gives in g.UnitFixed.Values.Concat(g.DistrictFixed.Values).Concat(g.InfrastructureFixed.Values))
+                        if (gives > threshold) return false;
+                    given |= g.Any;
+                }
+                return given;   // given by nothing at all is FoundByNothing's
             }
         }
 
@@ -278,8 +327,32 @@ namespace HumankindAssetFramework
                             for (int v = 0; v < Published; v++) cfg.QuantityFactor[v] = all;
                         }
                         break;
+                    case "stealthThreshold":
+                        if (!(p.Value is JObject thresholds)) { problem = "\"stealthThreshold\" is not an object"; return null; }
+                        foreach (var q in thresholds.Properties())
+                        {
+                            int c = Array.IndexOf(ClassKeys, q.Name);
+                            if (c >= 0)
+                            {
+                                if (!TryThousandths(q.Value, MaxFixed, out cfg.Threshold[c])) { problem = $"stealthThreshold.{q.Name}: {Shown(q.Value)} is not a number from 0 to {MaxFixed / One}"; return null; }
+                            }
+                            else if (q.Name == "units")
+                            {
+                                if (!(q.Value is JObject units)) { problem = "stealthThreshold.units is not an object"; return null; }
+                                foreach (var u in units.Properties())
+                                {
+                                    string name = u.Name.Trim();
+                                    if (name == "comment") continue;
+                                    if (name.Length == 0) { problem = "stealthThreshold.units has a line with no unit name"; return null; }
+                                    if (!TryThousandths(u.Value, MaxFixed, out int t)) { problem = $"stealthThreshold.units.{name}: {Shown(u.Value)} is not a number from 0 to {MaxFixed / One}"; return null; }
+                                    cfg.UnitThreshold[name] = t;
+                                }
+                            }
+                            else if (q.Name != "comment") { problem = $"stealthThreshold.{q.Name} is not a setting (the settings are land, sea, air and units, in lower case)"; return null; }
+                        }
+                        break;
                     default:
-                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection, airDetection, securityDetection and unitQuantity)";
+                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity and stealthThreshold)";
                         return null;
                 }
             }
@@ -351,12 +424,21 @@ namespace HumankindAssetFramework
         /// <summary>The factors for the log: "0.5", or "land 0.5, naval 0.8, air 0" when they differ; security only while the file uses it.</summary>
         internal static string FactorWords(Config cfg)
         {
-            Func<int, string> number = f => (f / (decimal)One).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-            if (cfg.OneFactor >= 0) return number(cfg.OneFactor);
+            if (cfg.OneFactor >= 0) return Number(cfg.OneFactor);
             var each = new List<string>();
-            for (int i = 0; i < ValueKeys.Length; i++) if (i - 1 != SecurityValue || cfg.UsesSecurity) each.Add(ValueKeys[i] + " " + number(cfg.QuantityFactor[i == 0 ? LandValue : i - 1]));
+            for (int i = 0; i < ValueKeys.Length; i++) if (i - 1 != SecurityValue || cfg.UsesSecurity) each.Add(ValueKeys[i] + " " + Number(cfg.QuantityFactor[i == 0 ? LandValue : i - 1]));
             return string.Join(", ", each);
         }
+
+        /// <summary>The thresholds for the log: "land 0, sea 2, air 0, 3 unit line(s)".</summary>
+        internal static string ThresholdWords(Config cfg)
+        {
+            var each = new List<string>();
+            for (int c = 0; c < ClassKeys.Length; c++) each.Add(ClassKeys[c] + " " + Number(cfg.Threshold[c]));
+            each.Add(cfg.UnitThreshold.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " unit line(s)");
+            return string.Join(", ", each);
+        }
+        static string Number(int thousandths) => (thousandths / (decimal)One).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>A kind in the file's own words: "land", "naval+air".</summary>
         internal static string Word(Kind kind)
@@ -382,12 +464,54 @@ namespace HumankindAssetFramework
         internal static UnitClass ClassOf(int spawnType) =>
             spawnType == 1 ? UnitClass.Sea : spawnType == 2 || spawnType == 3 ? UnitClass.Air : UnitClass.Land;
 
+        /// <summary>The class as the name in the file says it (UnitClass as an int), -1 when it does not. For texts only: the
+        /// rule goes by the game's own class of the unit.</summary>
+        internal static int ClassByName(string unit) =>
+            unit.StartsWith("LandUnit_", StringComparison.Ordinal) ? 0 : unit.StartsWith("NavalUnit_", StringComparison.Ordinal) ? 1 : unit.StartsWith("AirUnit_", StringComparison.Ordinal) ? 2 : -1;
+
         /// <summary>The game's fixed point product: (a x b) / 1000 in a long, truncated.</summary>
         internal static long Times(int raw, int thousandths) => (long)raw * thousandths / One;
 
         /// <summary>Which value wears this unit down: its own line in the file, else its class's.</summary>
         internal static Kind RevealedBy(Config cfg, string unitName, UnitClass cls) =>
             unitName != null && cfg.UnitRevealedBy.TryGetValue(unitName, out var k) ? k : cfg.RevealedBy[(int)cls];
+
+        /// <summary>How hard this unit is to find: its own line in the file, else its class's.</summary>
+        internal static int ThresholdOf(Config cfg, string unitName, UnitClass cls) =>
+            unitName != null && cfg.UnitThreshold.TryGetValue(unitName, out int t) ? t : cfg.Threshold[(int)cls];
+
+        /// <summary>What one detector has left against a hidden unit with this threshold. 0 = it does not count.</summary>
+        internal static long Past(long detection, int threshold) => Math.Max(0, detection - threshold);
+
+        /// <summary>
+        /// How a whole hidden army or squadron is found: the values that find one of its units, and for each value the LOWEST
+        /// threshold among the units it finds. A group hides as its easiest unit does, and the lower the threshold the more every
+        /// detector has left, so per value that one unit decides. Empty = found by nothing in particular, no threshold.
+        /// </summary>
+        internal struct Hidden : IEquatable<Hidden>
+        {
+            public Kind Kind;
+            int naval, air, security, land;
+            public int this[int value] => value == NavalValue ? naval : value == AirValue ? air : value == SecurityValue ? security : land;
+            public bool AnyThreshold => (naval | air | security | land) != 0;
+
+            public void Add(Kind foundBy, int threshold)
+            {
+                Lower(Kind.Naval, foundBy, threshold, ref naval);
+                Lower(Kind.Air, foundBy, threshold, ref air);
+                Lower(Kind.Security, foundBy, threshold, ref security);
+                Lower(Kind.Land, foundBy, threshold, ref land);
+                Kind = Merge(Kind == 0 ? (Kind?)null : Kind, foundBy);
+            }
+            void Lower(Kind one, Kind foundBy, int threshold, ref int lowest)
+            {
+                if ((foundBy & one) != 0 && ((Kind & one) == 0 || threshold < lowest)) lowest = threshold;
+            }
+            public static Hidden Of(Kind foundBy, int threshold) { var h = new Hidden(); h.Add(foundBy, threshold); return h; }
+            public bool Equals(Hidden o) => Kind == o.Kind && naval == o.naval && air == o.air && security == o.security && land == o.land;
+            public override bool Equals(object o) => o is Hidden h && Equals(h);
+            public override int GetHashCode() => (((((int)Kind * 397 ^ naval) * 397 ^ air) * 397) ^ security) * 397 ^ land;
+        }
 
         /// <summary>
         /// The naval or air detection one unit gives: its own fixed value from the file, else its class's share of the
@@ -487,7 +611,7 @@ namespace HumankindAssetFramework
                 sb.Append('\n').Append(v == NavalValue ? NavalColour : v == AirValue ? AirColour : SecurityColour).Append(ValueNames[v + 1]).Append(ColourEnd)
                   .Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
                 Finds(sb, cfg, KindOf(v));
-                if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft lose that much stealth when they strike here.");
+                if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft it finds striking here are named, and lose ").Append(AnyAirThreshold(cfg) ? "up to " : "").Append("that much stealth.");
             }
             for (int c = 0; c < ClassNames.Length; c++)   // a class found by more than one value
             {
@@ -510,7 +634,29 @@ namespace HumankindAssetFramework
                         sb.Append(i == 0 ? "" : ", ").Append(ValueNames[i]).Append(' ').Append(Percent(cfg.QuantityFactor[i == 0 ? LandValue : i - 1]));
                 sb.Append('.');
             }
+            Thresholds(sb, cfg);
             return sb.ToString();
+        }
+        // "Harder to find: Nuclear Submarines (5) and all other ships (2), but not Steam Submarines. ...": the highest first
+        static void Thresholds(System.Text.StringBuilder sb, Config cfg)
+        {
+            if (!cfg.AnyThreshold) return;
+            List<string> harder = new List<string>(), not = new List<string>();
+            foreach (var line in cfg.UnitThreshold.OrderByDescending(x => x.Value))   // a stable sort: the file's order among equals
+            {
+                string words = UnitWords(line.Key);
+                int c = ClassByName(line.Key);
+                if (line.Value == 0 && (c < 0 || cfg.Threshold[c] == 0)) continue;   // an exception only to its own class
+                var into = line.Value > 0 ? harder : not;
+                if (line.Value > 0) words += " (" + Number(line.Value) + ")";
+                if (!into.Contains(words)) into.Add(words);
+            }
+            Cut(harder);
+            for (int c = 0; c < ClassNames.Length; c++)
+                if (cfg.Threshold[c] > 0) harder.Add((cfg.UnitThreshold.Any(x => x.Value > 0 && ClassByName(x.Key) == c) ? "all other " : "") + ClassNames[c] + " (" + Number(cfg.Threshold[c]) + ")");
+            sb.Append("\nHarder to find: ").Append(Listed(harder));
+            if (not.Count > 0) { Cut(not); sb.Append(", but not ").Append(Listed(not)); }
+            sb.Append(". That much is taken off each detector first; one with nothing left finds nothing.");
         }
         static List<string> NamesOf(Kind kind)
         {
@@ -525,11 +671,15 @@ namespace HumankindAssetFramework
             var names = new List<string>();
             foreach (var line in cfg.UnitRevealedBy)
                 if (line.Value == kind && UnitWords(line.Key) is string words && !names.Contains(words)) names.Add(words);
-            if (names.Count <= MostNames) return names;
+            Cut(names);
+            return names;
+        }
+        static void Cut(List<string> names)
+        {
+            if (names.Count <= MostNames) return;
             int more = names.Count - MostNames + 1;
             names.RemoveRange(MostNames - 1, more);
             names.Add(more.ToString(System.Globalization.CultureInfo.InvariantCulture) + " other kinds of units");
-            return names;
         }
         static List<Kind> Mixed(Config cfg)
         {
@@ -569,6 +719,12 @@ namespace HumankindAssetFramework
         {
             foreach (var kind in cfg.UnitRevealedBy.Values) if (SeenStriking(kind)) return true;
             return SeenStriking(cfg.RevealedBy[(int)UnitClass.Air]);
+        }
+        static bool AnyAirThreshold(Config cfg)
+        {
+            if (cfg.Threshold[(int)UnitClass.Air] > 0) return true;
+            foreach (var line in cfg.UnitThreshold) if (line.Value > 0 && (ClassByName(line.Key) < 0 || ClassByName(line.Key) == (int)UnitClass.Air)) return true;
+            return false;
         }
         // the file's own names are the game's internal ones, so a thing with a value of its own is "certain units"
         static string GiversOf(Giver giver)

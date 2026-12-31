@@ -216,7 +216,8 @@ history and shipped examples.
   so a spy catcher finds a submarine as fast as a destroyer does. With `haf_naval_stealth.json` there are
   up to four values, land, naval, air and security (police): the file says which units each value finds (per class: land, sea, air; and per
   unit) and who gives the added ones (a share of the regular detection per class, a fixed value per unit,
-  district or infrastructure), whether more units in a territory detect more than the best one alone,
+  district or infrastructure), whether more units in a territory detect more than the best one alone, how hard a hidden
+  unit is to find for outdated detectors, and whether the victim of an air strike learns who it was,
   and the Intelligence screen shows them with the regular value. Changes the simulation, so every player in a
   multiplayer game needs the same file; inert without the file; nothing is saved. Run on the game's own stealth code
   by the push gate; in the game the numbers on the screen have been seen, the rule not yet. See [Naval-Stealth-Detection.md](docs/Naval-Stealth-Detection.md).

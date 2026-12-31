@@ -479,6 +479,41 @@ static class NavalStealthGameDrill
     // The squadron strikes with n consecutive units. Report whether it was seen and each unit's remaining stealth.
     static string Strike(object squadron, int tile, int n = 1, int first = 0)
     {
+        object strike = StrikeOf(squadron, tile, n, first);
+        int units = (int)Get(squadron, "Units").GetType().GetProperty("Count").GetValue(Get(squadron, "Units"), null);
+        return ((bool)Get(strike, "IsInvisible") ? "hidden " : "seen ") + string.Join("+", Enumerable.Range(0, units).Select(i => Stealth(UnitOf(squadron, i))));
+    }
+    // The report of a strike, made by the game's own AirStrike.Begin when anti-air fires (what the fire does is left out: the
+    // one that fires is no unit and no district here), or not made because there is none.
+    static string Report(object squadron, int tile, bool antiAir = true)
+    {
+        object strike = StrikeOf(squadron, tile, 1, 0);
+        var fGroup = Field(strike.GetType(), "DefenderGroup");
+        object group = Activator.CreateInstance(fGroup.FieldType, Enum.Parse(T("Amplitude.Mercury.Interop.BattleGroupRoleType"), "Defender"));
+        fGroup.SetValue(strike, group);
+        if (antiAir) ((IList)Get(group, "GroundToAirEntities")).Add(corvetteArmy);
+        var begin = strike.GetType().GetMethod("Begin", ALL);
+        var state = begin.GetParameters()[1].ParameterType;
+        foreach (string next in new[] { "DogfightResolution", "Return" })   // the second must leave the report alone
+            begin.Invoke(null, new[] { strike, Enum.Parse(state, "Preparation"), Enum.Parse(state, next) });
+        int at = (int)Get(strike, "BombardmentAftermathIndex");
+        if (at < 0) return "no report";
+        object pool = Get(reports, "BombardmentAftermathInfo"), report = pool.GetType().GetProperty("Item").GetValue(pool, new object[] { at });
+        return ((bool)Get(report, "IsStealthy") ? "anonymous" : "named") + (Equals(Get(report, "StrikerEmpireIndex"), 0) && Equals(Get(report, "TileIndex"), tile) ? "" : " (and its other entries are lost)");
+    }
+    static object reports;
+    static void BuildReports(Harmony h)
+    {
+        var f = Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "BombardmentAftermathManager");
+        f.SetValue(null, reports = Activator.CreateInstance(f.FieldType, true));
+        var helper = T(SIM + "BombardmentHelper");
+        foreach (var part in new[] { "FillWorldDogfightAftermathInfoBefore", "FillWorldDogfightAftermathInfoAfter", "ComputeWorldDogfightAftermathResults" })
+            h.Patch(helper.GetMethod(part, ALL), prefix: Stub(nameof(Skip)));
+        foreach (var part in new[] { "ReportDogfightDamages", "ReportAirStrikeReturn" })
+            h.Patch(T(SIM + "AirStrike").GetMethod(part, ALL), prefix: Stub(nameof(Skip)));
+    }
+    static object StrikeOf(object squadron, int tile, int n, int first)
+    {
         var tStrike = T(SIM + "AirStrike");
         object strike = Activator.CreateInstance(tStrike, true);
         Set(strike, "PositionTileIndex", tile);
@@ -492,8 +527,7 @@ static class NavalStealthGameDrill
         striking = true;
         try { tStrike.GetMethod("IncludeAttackerParticipant", ALL).Invoke(strike, new[] { squadron, ids, group }); }
         finally { striking = false; }
-        int units = (int)Get(squadron, "Units").GetType().GetProperty("Count").GetValue(Get(squadron, "Units"), null);
-        return ((bool)Get(strike, "IsInvisible") ? "hidden " : "seen ") + string.Join("+", Enumerable.Range(0, units).Select(i => Stealth(UnitOf(squadron, i))));
+        return strike;
     }
 
     // ---- the hint under the cursor: the game's own MouseMarkersWindow+BaseArmyCursorClient.Refresh ----
@@ -824,7 +858,7 @@ static class NavalStealthGameDrill
         Console.WriteLine("runtime: " + (mono ? "Mono" : ".NET Framework") + (IntPtr.Size == 8 ? " 64-bit" : " 32-bit"));
         if (!mono) { Console.WriteLine("DRILL FAIL (this drill runs on Mono only: .NET Framework cannot load every type of the game's simulation assembly, and the engine scans them all)"); return 1; }
         string stage = Environment.GetEnvironmentVariable("HAF_DRILL_STAGE");
-        bool noFile = stage == "nofile", quantity = stage == "quantity", police = stage == "security";   // quantity: the same world and file, and the number of units counts; security: the same, and spies are found by police
+        bool noFile = stage == "nofile", quantity = stage == "quantity", police = stage == "security", harder = stage == "threshold";   // quantity: the same world and file, and the number of units counts; security: the same, and spies are found by police; threshold: the same, and some hidden units are harder to find
         framework = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Framework.dll"));
         firstpass = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Firstpass.dll"));
         dataAsm = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Data.dll"));
@@ -855,7 +889,7 @@ static class NavalStealthGameDrill
         repository = Field(tController, "EntityRepository").GetValue(null);
         BuildWorld();
         BuildScreen();
-        BuildStrikes();
+        BuildStrikes(); BuildReports(h);
         BuildHint(h);
 
         Console.WriteLine("--- CONTROL: the game's own code, HAF's hooks not applied ---");
@@ -876,6 +910,8 @@ static class NavalStealthGameDrill
         SetStealth(0);
         strikes = Strike(ghost, 0);
         Check("vanilla: a squadron that is found already strikes seen", strikes == "seen 0", strikes);
+        ResetStealth(); strikes = $"{Report(bombers, 0)}, {Report(bombers, 0, false)}";
+        Check("vanilla: the report of a hidden strike that anti-air fired at names the striker; without anti-air it is made later", strikes == "named, no report", strikes);
         ResetStealth();
         Set(cruise, "LastStealthValue", FP(21000));
         SetOne(UnitOf(cruise, 0), 0);
@@ -901,15 +937,15 @@ static class NavalStealthGameDrill
                                   ""infrastructure"": { ""Infrastructure_Radar1"": 2, ""Infrastructure_Radar2"": 4, ""Infrastructure_Typo"": 9 } } @QUANTITY@ }"
                 .Replace("@SPY@", police ? @", ""LandUnit_Spy"": ""security""" : "")
                 .Replace("@QUANTITY@", quantity ? @", ""unitQuantity"": { ""diminishingFactor"": 0.5 }" : police ? @", ""securityDetection"": { ""units"": { ""NavalUnit_Hunter"": 3, ""LandUnit_Typo"": 1 },
-                    ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Plain"": 4 } }" : ""));
+                    ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Plain"": 4 } }" : harder ? Thresholds : ""));
         int applied = 0;
-        foreach (var hook in new[] { typeof(Hk_NavalStealthRule), typeof(Hk_NavalStealthAirStrike), typeof(Hk_NavalStealthLandShown), typeof(Hk_NavalStealthTable), typeof(Hk_NavalStealthPin), typeof(Hk_NavalStealthPopupAsk), typeof(Hk_NavalStealthLabels), typeof(Hk_NavalStealthMoveHint) })
+        foreach (var hook in new[] { typeof(Hk_NavalStealthRule), typeof(Hk_NavalStealthAirStrike), typeof(Hk_NavalStealthStrikeReport), typeof(Hk_NavalStealthLandShown), typeof(Hk_NavalStealthTable), typeof(Hk_NavalStealthPin), typeof(Hk_NavalStealthPopupAsk), typeof(Hk_NavalStealthLabels), typeof(Hk_NavalStealthMoveHint) })
         {
             var patched = h.CreateClassProcessor(hook).Patch();
             applied += patched?.Count ?? 0;
             Console.WriteLine($"      {hook.Name}: {patched?.Count ?? 0} method(s)");
         }
-        Check("the eight hook classes patched 9 + 1 + 4 + 2 + 1 + 1 + 2 + 1 methods of the game", applied == 21, applied.ToString());
+        Check("the nine hook classes patched 9 + 1 + 1 + 4 + 2 + 1 + 1 + 2 + 1 methods of the game", applied == 22, applied.ToString());
         Check("eleven detection reads were rewritten, in nine methods", log.Any(l => l.Contains("hooked 11 detection reads in 9 methods")), string.Join(" / ", log));
         Check("no warning or error while hooking", !log.Any(l => l.StartsWith("Warning") || l.StartsWith("Error")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
 
@@ -938,6 +974,7 @@ static class NavalStealthGameDrill
 
         if (quantity) return Quantity();
         if (police) return Security();
+        if (harder) return Threshold();
 
         Console.WriteLine("--- HOOKED, WITH THE FILE ---");
         Check("with the file the feature is live", NavalStealth.Live);
@@ -995,23 +1032,25 @@ static class NavalStealthGameDrill
 
         // ---- AN AIR STRIKE is looked at where it strikes. Air 8 on the first tile, 3 on the second, 1 on the third ----
         strikes = Strikes();
-        Check("AN AIR STRIKE: the ghosts lose the target's air detection first, 21 -> 13 and 21 -> 18 (they are based on the first tile both times); the phantoms (found by naval or air) the same; the bombers (found by land) and the missiles aboard a hidden submarine nothing",
-              strikes == "ghost: hidden 13, hidden 18 | bombers: hidden 21, hidden 21 | phantom: hidden 13, hidden 18 | cruise: hidden 21, hidden 21", strikes);
-        Check("... said in the log with its numbers", log.Contains("Info: [NavalStealth] hidden aircraft strike territory 0: air detection 8 there against 21 stealth - still hidden, 13 left"), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
+        Check("AN AIR STRIKE that air detection finds at the target is SEEN at once, however much stealth is left: the ghosts lose 21 -> 13 and 21 -> 18 by it (they are based on the first tile both times), the phantoms (found by naval or air) the same, the missiles aboard a hidden submarine nothing; the bombers (found by land) stay hidden",
+              strikes == "ghost: seen 13, seen 18 | bombers: hidden 21, hidden 21 | phantom: seen 13, seen 18 | cruise: seen 21, seen 21", strikes);
+        Check("... said in the log with its numbers", log.Contains("Info: [NavalStealth] hidden aircraft strike territory 0: air detection 8 there - the strike by empire 0 is seen; its stealth goes from 21 to 13"), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
         string only = Strike(phantom, 2);
-        Check("only the AIR value counts against a strike: the phantoms lose 1 under the patrol plane, not its naval 2", only == "hidden 20", only);
+        Check("only the AIR value counts against a strike: the phantoms lose 1 under the patrol plane, not its naval 2", only == "seen 20", only);
+        ResetStealth(); strikes = $"{Report(ghost, 0)}, {Report(bombers, 0)}, {Report(bombers, 0, false)}";
+        Check("ITS REPORT when anti-air fired: the ghosts, found, are named; the bombers, which nobody found, are anonymous; without anti-air nothing is made here", strikes == "named, anonymous, no report", strikes);
         ResetStealth(); Mail(0, "");
         strikes = $"{Strike(ghost, 0)}, {Strike(ghost, 0)}, {Mail(0, Revealed).Count}, {Strike(ghost, 0)}";
         int told0 = Mail(0, Revealed).Count;
         strikes += $", {told0}, {Strike(ghost, 0)}, {Mail(0, Revealed).Count}";
-        Check("strike after strike: 13, 5, and the third is SEEN at 0; the owner is told by the game once, then; a fourth is simply seen", strikes == "hidden 13, hidden 5, 0, seen 0, 1, seen 0, 0", strikes);
+        Check("strike after strike: 13, 5, 0, every one of them seen; that the squadron itself is found the owner is told by the game once, at 0", strikes == "seen 13, seen 5, 0, seen 0, 1, seen 0, 0", strikes);
         SetStealth(8000); strikes = Strike(ghost, 0);
         SetStealth(8001); strikes += ", " + Strike(ghost, 0);
-        Check("as much detection as stealth is seen, a thousandth less is not", strikes == "seen 0, hidden 0.001", strikes);
+        Check("how much stealth is left has no say in it: 0 or a thousandth, both are seen", strikes == "seen 0, seen 0.001", strikes);
         ResetStealth(); strikes = Strike(wing, 0);
         ResetStealth(); strikes += $", {Strike(wing, 0, 2)}";
         SetStealth(8000); strikes += $", {Strike(wing, 0)}";
-        Check("a wing of two: only the one that strikes loses stealth, both when both do; and the wing is found with its weakest", strikes == "hidden 13+21, hidden 13+13, seen 0+8", strikes);
+        Check("a wing of two: only the one that strikes loses stealth, both when both do; and the wing is found with its weakest", strikes == "seen 13+21, seen 13+13, seen 0+8", strikes);
         var mixedWing = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Bomber", "U_Sub"),
                                    Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"));
         Call(register, "RegisterSimulationEntity", mixedWing);
@@ -1021,38 +1060,38 @@ static class NavalStealthGameDrill
         ResetStealth();
         strikes += ", " + Strike(mixedWing, 0, 2);
         Check("in a mixed wing, air detection applies to the participating aircraft it can find",
-            strikes == "hidden 21+21, hidden 21+13", strikes);
+            strikes == "hidden 21+21, seen 21+13", strikes);
         ResetStealth();
         Point(wing, "AircraftCarrierArmy", cruiseBoat);
         SetOne(UnitOf(wing, 1), 8000);
         strikes = $"{Strike(wing, 0)} {Stealth(cruiseBoat)}, {Strike(wing, 0, first: 1)} {Stealth(cruiseBoat)}";
-        Check("aboard a hidden carrier, the strike uses the stealth of the aircraft that actually fly",
-            strikes == "hidden 21+8 21, seen 21+8 21", strikes);
+        Check("aboard a hidden carrier nothing is taken from the aircraft or the ship, whichever flies",
+            strikes == "seen 21+8 21, seen 21+8 21", strikes);
         Point(wing, "AircraftCarrierArmy", null);
         ResetStealth();
         Point(mixedWing, "AircraftCarrierArmy", cruiseBoat);
         SetOne(UnitOf(mixedWing, 0), 1000);   // the bomber, found by land: the air value does not look at it
-        strikes = $"{Strike(mixedWing, 0, 2)} {Stealth(cruiseBoat)}";
-        Check("... and of a mixed wing aboard it, only the aircraft that air detection can find", strikes == "hidden 1+21 21", strikes);
+        strikes = $"{Strike(mixedWing, 0)} {Stealth(cruiseBoat)}, {Strike(mixedWing, 0, 2)} {Stealth(cruiseBoat)}";
+        Check("... and of a mixed wing aboard it, only an aircraft that air detection can find gives the strike away", strikes == "hidden 1+21 21, seen 1+21 21", strikes);
         Point(mixedWing, "AircraftCarrierArmy", null);
         SetStealth(9000); strikes = $"{Strike(cruise, 0)} {Stealth(cruiseBoat)}";
         SetStealth(8000); strikes += $", {Strike(cruise, 0)} {Stealth(cruiseBoat)}";
-        Check("MISSILES FROM A HIDDEN SUBMARINE: with 9 stealth against 8 the strike is hidden, with 8 it is seen; either way the submarine and the missiles keep all of theirs", strikes == "hidden 9 9, seen 8 8", strikes);
-        Check("... and the log says why nothing is taken", log.Any(l => l.EndsWith("against 9 stealth - still hidden (aboard a hidden ship: nothing is taken from either)")) && log.Any(l => l.EndsWith("against 8 stealth - the strike by empire 0 is seen (aboard a hidden ship: nothing is taken from either)")), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
+        Check("MISSILES FROM A HIDDEN SUBMARINE: the strike is seen, the submarine and the missiles keep all of their stealth", strikes == "seen 9 9, seen 8 8", strikes);
+        Check("... and the log says why nothing is taken", log.Any(l => l.EndsWith("air detection 8 there - the strike by empire 0 is seen; aboard a hidden ship, so nothing is taken from either")), log.LastOrDefault(l => l.Contains("strike territory")) ?? "-");
         ResetStealth(); SetOne(UnitOf(cruiseBoat, 0), 0);
         strikes = Strike(cruise, 0);
-        Check("from a ship that is found already there is nothing to give away: the missiles lose their stealth like any squadron", strikes == "hidden 13", strikes);
+        Check("from a ship that is found already there is nothing to give away: the missiles lose their stealth like any squadron", strikes == "seen 13", strikes);
         // missiles: ability 18 is a missile strike, 17 a nuclear one (which the game announces with its sender)
         ResetStealth(); var abilities = (bool[])Get(UnitOf(ghost, 0), "TagAsAbilities");
         abilities[18] = true; strikes = Strike(ghost, 0); abilities[18] = false;
         ResetStealth(); abilities[17] = true; strikes += ", " + Strike(ghost, 0); abilities[17] = false;
-        Check("a missile strike costs stealth like a bomber's; a nuclear one, which every empire is told of, costs nothing", strikes == "hidden 13, hidden 21", strikes);
+        Check("a missile strike costs stealth like a bomber's; a nuclear one, which every empire is told of, costs nothing", strikes == "seen 13, hidden 21", strikes);
         ResetStealth(); Protect(0, 1, true);
         int lines = log.Count;
         strikes = Strike(ghost, 0);
         Check("an agreement with everyone who watches there: nothing is taken, and nothing is said", strikes == "hidden 21" && log.Count == lines, strikes);
         Protect(0, 1, false);
-        Check("no warning or error in any of it", !log.Any(l => l.Contains("could not be looked at")));
+        Check("no warning or error in any of it", !log.Any(l => l.Contains("could not be looked at") || l.Contains("detection update failed") || l.Contains("could not be made anonymous")));
         ResetStealth(); Mail(0, "");
 
         // ---- the screen's data, through the game's own round over its snapshots ----
@@ -1084,7 +1123,7 @@ static class NavalStealthGameDrill
         Check("... in lines without the detection sign and its margin, that get smaller letters when they are wider than the popup; a popup before it that had no values was left as it is",
               untouched == LinesOfTheGame && Lines() == LinesWithRoom, untouched + " / " + Lines());
         Check("... and it says what the three numbers are, behind the game's own sentence",
-              about == NoOther + "\n<c=D08F70>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft. It alone finds hidden Corvette.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships. It alone finds hidden Sea Plane.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. It alone finds hidden Ghost, Cruise and Balloon. Hidden aircraft lose that much stealth when they strike here.\nHidden Phantom are found by the highest of Naval and Air.", about);
+              about == NoOther + "\n<c=D08F70>Land</c> is the game's normal detection, from any unit or district. It finds hidden land units and aircraft. It alone finds hidden Corvette.\n<c=6EC6FF>Naval</c> comes from ships, certain units, certain districts and certain infrastructure. It finds hidden ships. It alone finds hidden Sea Plane.\n<c=F2C14E>Air</c> comes from aircraft, certain units, certain districts and certain infrastructure. It alone finds hidden Ghost, Cruise and Balloon. Hidden aircraft it finds striking here are named, and lose that much stealth.\nHidden Phantom are found by the highest of Naval and Air.", about);
         said = $"{Popup(0, 1)}; {Popup(2, 0)}";
         Check("the popup for the empire that watches: your own naval 7 and air 8, and 9 and 6 against it (the third empire's hunter); and for the territory where only a scout watches: air 3 alone",
               said == "<c=D08F70>Land 0</c> <c=6EC6FF>Naval 9</c> <c=F2C14E>Air 6</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 7</c> <c=F2C14E>Air 8</c>; <c=D08F70>Land 0</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 3</c> | <c=D08F70>Land 4</c> <c=6EC6FF>Naval 0</c> <c=F2C14E>Air 0</c>", said);
@@ -1246,8 +1285,8 @@ static class NavalStealthGameDrill
         Check("a later transpiler that changes the read can still install", repatch == "", repatch);
         Check("a changed read after going live switches the feature off with one warning", !NavalStealth.Live && log.Count(l => l.StartsWith("Warning") && l.Contains("switched OFF for this launch")) == 1, string.Join(" / ", log.Where(l => l.StartsWith("Warning"))));
         Check("... and every rewritten method is the game's again: the submarine loses the regular 6", Regen(subArmy, 0) == -6000 && TurnsLeft(subArmy, 0) == 4, $"{Regen(subArmy, 0)} {TurnsLeft(subArmy, 0)}");
-        strikes = Strikes();
-        Check("... and an air strike goes by the game's own rule", strikes == StrikesVanilla, strikes);
+        strikes = Strikes() + ", " + Report(bombers, 0);
+        Check("... and an air strike and its report go by the game's own rule", strikes == StrikesVanilla + ", named", strikes);
         other.Unpatch(regenMethod, HarmonyPatchType.Transpiler, other.Id);
         NavalStealth.Settle(null);
         Check("... and restoring the original read does not switch it back on", !NavalStealth.Live);
@@ -1363,6 +1402,152 @@ static class NavalStealthGameDrill
         return Finish();
     }
 
+    // every ship 2, the spy 4, the ghosts 2, the corvette (a ship) nothing
+    const string Thresholds = @", ""stealthThreshold"": { ""sea"": 2, ""units"": { ""LandUnit_Spy"": 4, ""AirUnit_Ghost"": 2, ""NavalUnit_Corvette"": 0, ""LandUnit_Typo"": 1 } }";
+    // SOME HIDDEN UNITS ARE HARDER TO FIND: their threshold is taken off every single detector before anything is added up.
+    // Empire 1 in territory 0: land scout 5, buoy 1; naval destroyer 3, patrol plane 2, buoy 2; air scout 3, patrol 1, buoy 4.
+    static int Threshold()
+    {
+        Console.WriteLine("--- HOOKED, WITH THE FILE, AND SOME HIDDEN UNITS ARE HARDER TO FIND ---");
+        Check("the feature is live and the log names the thresholds", NavalStealth.Live && log.Any(l => l.Contains("; taken off each detector first - land 0, sea 2, air 0, 4 unit line(s).")), string.Join(" / ", log));
+        ResetStealth();
+        string said = $"{Regen(subArmy, 0)} {Regen(subArmy, 1)} {Regen(farSub, 2)} {Regen(lone, 3)}";
+        Check("the submarine (2): of 3, 2 and 2 only the destroyer has 1 left, 1.5 under the factor; the one under the patrol plane alone REGAINS 3, as where nobody watches", said == "-1000 -1500 3000 3000", said);
+        said = $"{Regen(spyArmy, 0)} {Regen(spyArmy, 1)} {Regen(spyArmy, 2)} {Regen(spyArmy, 3)}";
+        Check("the spy (4), by the land value, which the game does not keep per detector: the scout's 5 has 1 left, 1.5 under the factor, the buoy's 1 nothing (0 where nobody watches: it is found where it stands now, and regains nothing)", said == "-1000 -1500 -1000 0", said);
+        said = $"{Regen(ghost, 0)} {Regen(ghost, 2)} {Regen(ghost, 3)} | {Regen(corvetteArmy, 0)} {Regen(phantom, 0)} {Regen(seaplanes, 0)}";
+        Check("the ghosts (2): scout 1 + buoy 2 = 3, then 1, then none is taken; the corvette with its own 0, the phantoms and the seaplanes as before", said == "-3000 -1000 0 | -6000 -8000 -7000", said);
+        said = $"{TurnsLeft(subArmy, 0)} {UnderDetection(lone)} {UnderDetection(subArmy)} {TurnsToFull(lone, 3)} {Infiltration(spyArmy, 0)}";
+        Check("the turns left, the under-detection test and the infiltration go by the same number", said == $"21 False True 3 1000", said);
+        Turn();
+        said = Stealth(subArmy, spyArmy, farSpy, lone, ghost, corvetteArmy);
+        Check("THE TURN takes exactly that", said == "20 20 20 24 18 15", said);
+        ResetStealth();
+
+        // an army with units of two thresholds: the easier one gives it away
+        object pair = Army(0, Hidden("NavalUnitDefinition", "NavalUnit_Sub", "U_Sub"), Hidden("NavalUnitDefinition", "NavalUnit_OldSub", "U_Sub"));
+        ResetStealth();
+        string written = File.ReadAllText(settings);
+        Action<string, string> with = (thresholds, more) => { NavalStealth.UseForTests(R.Parse(written.Replace(Thresholds, ", \"stealthThreshold\": " + thresholds) .TrimEnd().TrimEnd('}') + more + "}", out string wrong)); if (wrong != "") throw new Exception(wrong); NavalStealth.Live = true; };
+        string both = Regen(pair, 0).ToString();
+        with(@"{ ""sea"": 2, ""units"": { ""NavalUnit_OldSub"": 1 } }", "");
+        both += " " + Regen(pair, 0) + " " + Regen(subArmy, 0);
+        with(@"{ ""sea"": 1, ""units"": { ""NavalUnit_Sub"": 2 } }", "");
+        both += " " + Regen(pair, 0) + " " + Regen(subArmy, 0);
+        Check("a submarine beside an older one is found as the older one is (2 + 1 + 1 = 4), whichever stands first in the army; alone it loses 1", both == "-1000 -4000 -1000 -4000 -1000", both);
+        with(@"{ ""units"": { ""LandUnit_Spy"": 4, ""NavalUnit_Sub"": 3 } }", "");
+        said = $"{Regen(mixedArmy, 0)} {Regen(mixedArmy, 3)}";
+        Check("a submarine (3) with a spy (4): each by its own value past its own threshold, the higher counts: 1 of the scout, then nothing", said == "-1000 0", said);
+
+        with(@"{ ""units"": { ""LandUnit_Spy"": 0.5 } }", "");
+        said = $"{Regen(spyArmy, 0)} {Regen(spyArmy, 1)}";
+        object scoutPlane = Unit("AirUnitDefinition", "AirUnit_Watcher", "U_Destroyer");   // regular detection 3
+        AddTo(records[0 * E + 1], "SquadronsOnTerritory", scoutPlane);
+        Refresh();
+        said += $" {Regen(spyArmy, 0)}";
+        Call(Get(records[0 * E + 1], "SquadronsOnTerritory"), "Remove", scoutPlane);
+        Refresh();
+        Check("a spy with 0.5: the scout's 4.5 and the buoy's 0.5, 7.5 under the factor; with an aircraft of 3 on patrol its 2.5 as well", said == "-5000 -7500 -7500", said);
+
+        // the screen's table and the hint
+        NavalStealth.UseForTests(R.Parse(written, out _)); NavalStealth.Live = true;
+        Call(snapshot, "Start");
+        LoadDefinitions();
+        ResetStealth(); Round(400);
+        said = $"{Against(0, 0)} {AgainstAir(0, 0)} {Against(3, 0)}; {Pin(0, true, 0)}";
+        Check("the screen keeps the values before any threshold: they differ per hidden unit", said == "7000 8000 2000; <c=D08F70>6</c>/<c=6EC6FF>7</c>  <c=F2C14E>8</c>", said);
+        said = string.Join(" | ", new[] { subArmy, spyArmy, corvetteArmy, balloon, pair }.Select(a => $"{Hint(a, 0)}, {Hint(a, 2)}, {Hint(a, 3)}"));
+        Check("THE HINT UNDER THE CURSOR counts with what is left: 1 and 21 turns for the submarine and the spy, none where nothing is left; the corvette and the balloon as before",
+              said == "1 21 turns, -, - | 1 21 turns, 1 21 turns, - | 6 4 turns, 5 5 turns, - | 8 3 turns, 3 7 turns, 1 21 turns | 1 21 turns, -, -", said);
+        object running = Field(T("Amplitude.Mercury.Sandbox.SandboxManager"), "Sandbox").GetValue(null);
+        Action<int> sits = i => running.GetType().GetProperty("LocalEmpireIndex", ALL).SetValue(running, i, null);
+        Func<int> inTable = () => ((int[])Field(typeof(NavalStealth), "table").GetValue(null))[2];
+        int mine = inTable(); sits(1); Publish(); int theirs = inTable();
+        sits(-1); Publish(); theirs += inTable(); sits(0); Publish();
+        Check("only the player's own armies get a place in it, since a row costs a look at the whole map: none for another player, or for nobody", mine > 5 && theirs == 0 && inTable() == mine, $"{mine} {theirs}");
+        Popup(0, 0);
+        Check("the popup says who is harder to find", about.EndsWith("\nHarder to find: Spy (4), Ghost (2), Typo (1) and ships (2), but not Corvette. That much is taken off each detector first; one with nothing left finds nothing."), about);
+        Check("the wrong name under stealthThreshold is said", log.Any(l => l.StartsWith("Warning") && l.Contains("1 unit name(s)") == false && l.Contains("LandUnit_Typo")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
+
+        // the infrastructure of the city, each built step on its own
+        Build("Drill_Listening", "Infrastructure_Listening"); Build("Drill_Radar", "Infrastructure_Radar1", "Infrastructure_Radar2");
+        said = $"{Regen(subArmy, 0)} {Regen(ghost, 0)} {Regen(lone, 3)} {Regen(phantom, 0)}";
+        Check("INFRASTRUCTURE, each on its own: listening post 5 - 2, radar 2 - 2 and 4 - 2: the submarine 4, the ghosts 5, the phantoms all of it", said == "-4000 -5000 -3000 -14000", said);
+        bool told = Round(401);
+        said = $"{told} {Hint(subArmy, 0)}, {Hint(subArmy, 2)}, {Hint(subArmy, 3)}";
+        Check("... and the hint has it, in every territory of the city", said == "True 4 6 turns, 3 7 turns, 3 7 turns", said);
+        Call(Get(city, "SettlementImprovements"), "Clear");
+
+        // security: a scout 3, the buoy 2, the police 4, each less 1 for the spy
+        Build("Drill_Police", "Infrastructure_Plain");
+        written = written.Replace("\"LandUnit_Balloon\": \"air\"", "\"LandUnit_Balloon\": \"air\", \"LandUnit_Spy\": \"security\"");
+        with(@"{ ""units"": { ""LandUnit_Spy"": 1 } }", @", ""securityDetection"": { ""units"": { ""LandUnit_Scout"": 3 }, ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Plain"": 4 } }");
+        said = $"{Regen(spyArmy, 0)} {Regen(spyArmy, 1)} {Regen(spyArmy, 2)} {Regen(spyArmy, 3)}";
+        Check("SECURITY the same: 2 + 1 + 3 = 6, 9 under the factor, 2 + 3 beside a scout, and 3 of the police where nobody stands", said == "-6000 -9000 -5000 -3000", said);
+        said = $"{(Round(403) ? "" : "not told ")}{Hint(spyArmy, 0)}, {Hint(spyArmy, 3)}";
+        Check("... and the hint", said == "6 4 turns, 3 7 turns", said);
+        Call(Get(city, "SettlementImprovements"), "Clear");
+        written = File.ReadAllText(settings);
+        NavalStealth.UseForTests(R.Parse(written, out _)); NavalStealth.Live = true;
+
+        // who leads can change
+        Protect(0, 2, false);
+        string ranks = $"{Regen(phantom, 0)} {Regen(ghost, 0)}";
+        Check("two hostile empires, air 8 (3 + 1 + 4) and 6 (one hunter): the first leads against the phantoms, the SECOND against the ghosts: 3 against 4", ranks == "-9000 -4000", ranks);
+        Protect(0, 2, true);
+
+        // air strikes
+        ResetStealth();
+        said = $"{Strike(ghost, 0)}, "; ResetStealth(); said += $"{Strike(ghost, 1)}, "; ResetStealth();
+        int lines = log.Count(l => l.Contains("aircraft strike territory")); said += Strike(ghost, 2);
+        Check("AN AIR STRIKE by the ghosts loses what is left at the target: 3, 1, and where the patrol plane's 1 does not get past their 2 the strike stays hidden, which the log does not mention", said == "seen 18, seen 20, hidden 21" && lines == log.Count(l => l.Contains("aircraft strike territory")), said);
+        Check("... and the log says why it is less than the screen", log.Contains("Info: [NavalStealth] hidden aircraft strike territory 0: air detection 3 there past its threshold of 2 - the strike by empire 0 is seen; its stealth goes from 21 to 18"), log.LastOrDefault(l => l.Contains("strike territory 0")) ?? "-");
+        object duo = Squadron(0, Hidden("AirUnitDefinition", "AirUnit_Ghost", "U_Sub"), Hidden("AirUnitDefinition", "AirUnit_Phantom", "U_Sub"));
+        Call(register, "RegisterSimulationEntity", duo);
+        for (int i = 0; i < 2; i++) Call(register, "RegisterSimulationEntity", UnitOf(duo, i));
+        ResetStealth();
+        said = Strike(duo, 0, 2);
+        string line = log.LastOrDefault(l => l.Contains("strike territory 0")) ?? "-";
+        ResetStealth(); said += ", " + Strike(duo, 2, 2);
+        ResetStealth(); said += $", {Report(ghost, 2)}, {Report(phantom, 2)}";
+        Check("a ghost (2) and a phantom (0) together: 3 and 8 are taken; where only the phantom is found the strike is seen, and the ghost alone would be anonymous", said == "seen 18+13, seen 21+20, anonymous, named", said);
+        Check("... and the log has the one that is found best", line.Contains("air detection 8 there - the strike"), line);
+
+        // THE NUMBER OF UNITS: the threshold first, then the sum
+        const string Half = @", ""unitQuantity"": { ""diminishingFactor"": 0.5 }";
+        ResetStealth();
+        object fleet = Swarm(1, 0, 1, "NavalUnit_Destroyer", "U_Destroyer", 2);
+        with(@"{ ""sea"": 2, ""units"": { ""LandUnit_Spy"": 2 } }", Half);
+        said = $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)}";
+        Check("three destroyers of 3 past a threshold of 2: 1 + 0.5 + 0.25; the spy (2) by scout 3 and three destroyers of 1: 3 + 0.5 + 0.25 + 0.125", said == "-1750 -3875", said);
+        Round(402);
+        said = $"{Hint(subArmy, 0)}, {Hint(spyArmy, 0)}, {Hint(spyArmy, 2)}";
+        Check("... and the hint", said == "1.75 12 turns, 3.875 6 turns, 3 7 turns", said);
+        object armada = Swarm(1, 0, 1, "NavalUnit_Destroyer", "U_Destroyer", 40);
+        with("{ }", Half);
+        said = Regen(subArmy, 0).ToString();
+        with(@"{ ""units"": { ""NavalUnit_Sub"": 3 } }", Half);
+        said += $" {Regen(subArmy, 0)} {TurnsToFull(subArmy, 0)}";
+        Check("OUTDATED SHIPS, forty-three destroyers of 3: they take 9.999 from an old submarine, and from a modern one (3) nothing: it regains 3 a turn", said == "-9999 3000 3", said);
+        foreach (var a in new[] { fleet, armada }) Call(Get(records[0 * E + 1], "ArmiesOnTerritory"), "Remove", a);
+        Refresh();
+        with("{ }", "");
+        said = $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Regen(ghost, 0)} {Regen(mixedArmy, 0)}";
+        Check("an empty stealthThreshold is no threshold", said == "-7000 -6000 -8000 -7000", said);
+        NavalStealth.UseForTests(R.Parse(written, out _)); NavalStealth.Live = true;
+
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 20000; i++) Publish();
+        Console.WriteLine(FormattableString.Invariant($"      measured: one table for the screen {time.Elapsed.TotalMilliseconds * 1000 / 20000:F1} us with thresholds (3 empires x 4 territories)"));
+        Check("no warning or error in any of it, but for the wrong names in the file", !log.Any(l => l.StartsWith("Error") || l.StartsWith("Warning") && !l.Contains("(no effect)")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
+
+        NavalStealth.Settle(new InvalidOperationException("planted by the drill"));
+        Changed(404); Round(404);
+        said = $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Hint(subArmy, 0)}";
+        Check("SWITCHED OFF, the game's own value finds them again", said == "-6000 -6000 6 4 turns", said);
+        return Finish();
+    }
+
     static string settings;   // the drill's haf_naval_stealth.json
     // THE NUMBER OF UNITS, factor 0.5: the strongest in full, the next for half, the next for a quarter
     static int Quantity()
@@ -1460,7 +1645,7 @@ static class NavalStealthGameDrill
         Protect(0, 2, true);
         ResetStealth();
         said = Strike(ghost, 0);
-        Check("an air strike meets the same air value: 21 -> 12.25", said == "hidden 12.25", said);
+        Check("an air strike meets the same air value: 21 -> 12.25", said == "seen 12.25", said);
 
         // a second buoy: of the districts the best alone counts
         object second = New("District");

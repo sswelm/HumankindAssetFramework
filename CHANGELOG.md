@@ -10,6 +10,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
+  yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,
+  and the report says "Anonymous". Before, a bomber stayed anonymous until its stealth was worn down to 0. Being found still costs it that
+  stealth. And the report of a strike that nobody found says "Anonymous" also when anti-air fired at it, where the unmodded
+  game names the striker. War support for a killed unit still goes to the real striker, as in the unmodded game. A stealth bomber that should pass an old radar gets a `stealthThreshold`. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#an-air-strike).
+- **Outdated detectors can miss modern units: the stealth threshold (2026-12-31; not yet seen in the game).** `"stealthThreshold"` in
+  `haf_naval_stealth.json` gives a hidden unit (per class, or by name) a number that is taken off every single detector before
+  they are added up; one with nothing left does not count, however many there are. A nuclear submarine with 5 loses 5 to a destroyer
+  of 10 and nothing to ten destroyers of 5. It holds for land, naval, air and security detection, for districts,
+  infrastructure and air strikes, and in the hint for a hidden army's move. 0, the default, is the rule as it was. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#stealththreshold-outdated-detectors).
 - **Spies can be found by police: a fourth detection value, security (2026-12-30; seen on the screen, not yet at work in the game).**
   `"securityDetection"` in `haf_naval_stealth.json` says who gives it (units, districts and above all infrastructure: City Watch,
   Police Force, Secret Police), and `"security"` under `revealedBy.units` which units it finds: in the example the spies,
@@ -33,8 +45,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   the regular detection a unit or district already has, per unit or district name a fixed value, and per infrastructure
   name a fixed value that every territory of the city that built it gets on top. The
   game checks hidden aircraft only where they are based, so no detection at the target ever told who made an air strike.
-  Now the hostile air detection where they strike is taken off their stealth first, and with none left the strike is
-  seen and the victim knows who did it (missiles from a hidden submarine are judged without taking the submarine's
+  Now hostile air detection where they strike does (missiles from a hidden submarine are judged without taking the submarine's
   stealth; nuclear strikes, which the game announces, are left alone). The Intelligence screen shows the naval and air values with the
   regular one: on a second line of a territory's pin, in its popup, which also says where each value comes from and
   which units it finds, and in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText`

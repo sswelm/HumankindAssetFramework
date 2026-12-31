@@ -212,6 +212,10 @@ namespace HumankindAssetFramework
         internal static Type SimImprovementRow          => CachedDerived("SimImprovementRow",    () => ElementType(FieldOrPropType(SimImprovementList, "Data")));   // SettlementImprovement: what is built of one family
         internal static Type AirStrike                  => Cached("Amplitude.Mercury.Simulation.AirStrike");                      // a strike by aircraft or missiles, from its start to its end
         internal static Type AirStrikeGroup             => CachedDerived("AirStrikeGroup",       () => FieldOrPropType(AirStrike, "AttackerGroup"));                       // one side of it: the units that take part
+        internal static Type AirStrikeState             => CachedDerived("AirStrikeState",       () => FieldOrPropType(AirStrike, "AirStrikeState"));                      // the enum of what a strike is doing
+        internal static Type AftermathManager           => CachedDerived("AftermathManager",     () => FieldOrPropType(Sandbox, "BombardmentAftermathManager"));           // the reports of strikes and bombardments
+        internal static Type AftermathPool              => CachedDerived("AftermathPool",        () => FieldOrPropType(AftermathManager, "BombardmentAftermathInfo"));     // PoolAllocator<BombardmentAftermathInfo>
+        internal static Type AftermathInfo              => Cached("Amplitude.Mercury.Interop.BombardmentAftermathInfo");   // one report
         internal static Type SimulationController       => Cached("Amplitude.Framework.Simulation.SimulationController");         // the property engine: RefreshAll brings every computed value up to date
         internal static Type SimWorld                   => CachedDerived("SimWorld",             () => FieldOrPropType(Sandbox, "World"));
         internal static Type SimTileList                => CachedDerived("SimTileList",          () => FieldOrPropType(SimWorld, "TileInfo"));                             // ArrayWithFrame<TileInfo>: one row per tile of the map
@@ -665,7 +669,7 @@ namespace HumankindAssetFramework
             new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
             new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
             // world
-            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame", "World"),
+            new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame", "World", "BombardmentAftermathManager", "LocalEmpireIndex"),
             new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),
             new Dep(StorageContainerInfo, nameof(StorageContainerInfo), "Name"),
             new Dep(GameSaveDescriptor, nameof(GameSaveDescriptor), "StorageContainerInfo", "GUID", "DateTime"),
@@ -711,8 +715,12 @@ namespace HumankindAssetFramework
             new Dep(SimSettlementReference, nameof(SimSettlementReference), "Entity"),
             new Dep(SimImprovementList, nameof(SimImprovementList), "Data", "Length"),
             new Dep(SimImprovementRow, nameof(SimImprovementRow), "BuiltImprovements"),
-            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup"),
+            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup", "Begin", "BombardmentAftermathIndex", "AirStrikeState"),
             new Dep(AirStrikeGroup, nameof(AirStrikeGroup), "Entities"),
+            new Dep(AirStrikeState, nameof(AirStrikeState), "DogfightResolution"),
+            new Dep(AftermathManager, nameof(AftermathManager), "BombardmentAftermathInfo"),
+            new Dep(AftermathPool, nameof(AftermathPool), "Item"),
+            new Dep(AftermathInfo, nameof(AftermathInfo), "IsStealthy"),
             new Dep(SimulationController, nameof(SimulationController), "RefreshAll"),
             new Dep(SimWorld, nameof(SimWorld), "TileInfo"),
             new Dep(SimTileList, nameof(SimTileList), "Data"),

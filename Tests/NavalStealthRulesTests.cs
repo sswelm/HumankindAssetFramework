@@ -478,7 +478,7 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal("4", R.PinText("", "4", 0, 0, true));   // an empty format still switches it off
         }
 
-        const string Strikes = " Hidden aircraft lose that much stealth when they strike here.";
+        const string Strikes = " Hidden aircraft it finds striking here are named, and lose that much stealth.";
         [Fact]
         public void TheDefaultLabelOfAnEarlierBuildBecomesTodays()
         {
@@ -546,7 +546,7 @@ namespace HumankindAssetFramework.Tests
         {
             string said = R.Explain(Read("{ \"airDetection\": { \"shareOfRegular\": { \"air\": 0 } } }"));
             Assert.Contains("Air</c> detection is given by nothing. It finds hidden aircraft.", said);
-            Assert.DoesNotContain("strike", said);
+            Assert.DoesNotContain("strik", said);
         }
 
         [Fact]
@@ -683,6 +683,126 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(plain + said, R.Explain(Read("{ \"unitQuantity\": { \"diminishingFactor\": " + factor + " } }")));
         }
 
+        // ---- the stealth threshold: how hard a hidden unit is to find ----
+
+        const string Hard = @"{ ""stealthThreshold"": { ""comment"": ""x"", ""sea"": 1.5, ""units"": { ""comment"": ""x"", ""NavalUnit_Nuclear"": 5, "" NavalUnit_Steam "": 0 } } }";
+
+        [Fact]
+        public void AThresholdIsReadPerClassAndPerUnit_AndIsZeroUnlessTheFileSaysSo()
+        {
+            var cfg = Read(Hard);
+            Assert.Equal(5000, R.ThresholdOf(cfg, "NavalUnit_Nuclear", R.UnitClass.Sea));
+            Assert.Equal(0, R.ThresholdOf(cfg, "NavalUnit_Steam", R.UnitClass.Sea));    // its own line beats the class
+            Assert.Equal(1500, R.ThresholdOf(cfg, "NavalUnit_Other", R.UnitClass.Sea));
+            Assert.Equal(1500, R.ThresholdOf(cfg, null, R.UnitClass.Sea));
+            Assert.Equal(0, R.ThresholdOf(cfg, "LandUnit_Spy", R.UnitClass.Land));
+            Assert.Equal(0, R.ThresholdOf(cfg, "AirUnit_Ghost", R.UnitClass.Air));
+            Assert.True(cfg.AnyThreshold);
+            Assert.Equal("land 0, sea 1.5, air 0, 2 unit line(s)", R.ThresholdWords(cfg));
+            foreach (string none in new[] { "{}", @"{ ""stealthThreshold"": {} }", @"{ ""stealthThreshold"": { ""land"": 0, ""units"": { ""NavalUnit_Nuclear"": 0 } } }" })
+                Assert.False(Read(none).AnyThreshold);
+        }
+
+        [Fact]
+        public void AFileWithOnlyAThresholdChangesTheGame()
+        {
+            const string vanilla = @"""revealedBy"": { ""land"": ""land"", ""sea"": ""land"", ""air"": ""land"" }";
+            Assert.False(Read("{ " + vanilla + " }").Changes);
+            Assert.True(Read("{ " + vanilla + @", ""stealthThreshold"": { ""units"": { ""NavalUnit_Nuclear"": 0.001 } } }").Changes);
+        }
+
+        [Theory]
+        [InlineData(@"{ ""stealthThreshold"": 5 }", "\"stealthThreshold\" is not an object")]
+        [InlineData(@"{ ""stealthThreshold"": { ""Sea"": 5 } }", "stealthThreshold.Sea is not a setting")]
+        [InlineData(@"{ ""stealthThreshold"": { ""sea"": -1 } }", "stealthThreshold.sea: -1 is not a number from 0 to 10000")]
+        [InlineData(@"{ ""stealthThreshold"": { ""air"": ""5"" } }", "stealthThreshold.air: \"5\" is not a number")]
+        [InlineData(@"{ ""stealthThreshold"": { ""units"": 5 } }", "stealthThreshold.units is not an object")]
+        [InlineData(@"{ ""stealthThreshold"": { ""units"": { "" "": 5 } } }", "stealthThreshold.units has a line with no unit name")]
+        [InlineData(@"{ ""stealthThreshold"": { ""units"": { ""NavalUnit_Nuclear"": 10001 } } }", "stealthThreshold.units.NavalUnit_Nuclear: 10001 is not a number from 0 to 10000")]
+        public void AWrongThresholdSwitchesTheFileOffByName(string json, string problem)
+        {
+            Assert.Null(R.Parse(json, out string said));
+            Assert.Contains(problem, said);
+        }
+
+        [Theory]
+        [InlineData(10000, 5000, 5000)]
+        [InlineData(5000, 5000, 0)]        // as much as the threshold does not count
+        [InlineData(5001, 5000, 1)]
+        [InlineData(3000, 5000, 0)]        // never less than nothing
+        [InlineData(3000, 0, 3000)]
+        public void WhatADetectorHasLeftPastAThreshold(long detection, int threshold, long left) => Assert.Equal(left, R.Past(detection, threshold));
+
+        [Fact]
+        public void TheThresholdComesOffEveryDetectorBeforeTheSum()
+        {
+            Func<int, long, long> fleet = (ships, each) => R.Together(Enumerable.Range(0, ships).Select(_ => R.Past(each, 5000)).ToArray(), ships, 500);
+            Assert.Equal(5000, fleet(1, 10000));      // the table in the guide
+            Assert.Equal(7500, fleet(2, 10000));
+            Assert.Equal(0, fleet(10, 5000));
+        }
+
+        [Fact]
+        public void AGroupIsAsEasyToFindAsItsEasiestUnit_ForEachValueApart()
+        {
+            var group = new R.Hidden();
+            Assert.False(group.AnyThreshold);
+            group.Add(R.Kind.Naval, 5000);
+            Assert.Equal(5000, group[R.NavalValue]);
+            Assert.Equal(0, group[R.AirValue]);       // nothing in it is found by air
+            group.Add(R.Kind.Naval | R.Kind.Air, 7000);
+            Assert.Equal(5000, group[R.NavalValue]);  // the first one stays the easier
+            Assert.Equal(7000, group[R.AirValue]);
+            group.Add(R.Kind.Land, 2000);
+            group.Add(R.Kind.Security, 3000);
+            Assert.Equal(R.Kind.Land | R.Kind.Naval | R.Kind.Air | R.Kind.Security, group.Kind);
+            Assert.Equal(new[] { 5000, 7000, 3000, 2000 }, new[] { group[R.NavalValue], group[R.AirValue], group[R.SecurityValue], group[R.LandValue] });
+            group.Add(R.Kind.Naval, 0);
+            Assert.Equal(0, group[R.NavalValue]);
+            Assert.True(group.AnyThreshold);
+            Assert.Equal(R.Hidden.Of(R.Kind.Air, 1000), R.Hidden.Of(R.Kind.Air, 1000));
+            Assert.NotEqual(R.Hidden.Of(R.Kind.Air, 1000), R.Hidden.Of(R.Kind.Air, 2000));
+            Assert.NotEqual(R.Hidden.Of(R.Kind.Air, 1000), R.Hidden.Of(R.Kind.Naval, 1000));
+            Assert.NotEqual(R.Hidden.Of(R.Kind.Air, 0), R.Hidden.Of(R.Kind.Naval, 0));
+        }
+
+        [Theory]
+        [InlineData(@"{ ""units"": { ""NavalUnit_Era6_Common_DieselSubmarine"": 2, ""NavalUnit_Era6_Common_NuclearSubmarines"": 5.5 } }", "Nuclear Submarines (5.5) and Diesel Submarine (2)")]
+        [InlineData(@"{ ""sea"": 2 }", "ships (2)")]
+        [InlineData(@"{ ""land"": 1, ""sea"": 2, ""units"": { ""NavalUnit_Nuclear"": 5 } }", "Nuclear (5), land units (1) and all other ships (2)")]   // a ship is no "other" of the land units
+        [InlineData(@"{ ""sea"": 2, ""units"": { ""NavalUnit_Steam"": 0 } }", "ships (2), but not Steam")]
+        [InlineData(@"{ ""sea"": 2, ""units"": { ""LandUnit_Era6_Common_SpecialForces"": 3 } }", "Special Forces (3) and ships (2)")]
+        [InlineData(@"{ ""units"": { ""NavalUnit_Steam"": 0, ""NavalUnit_Nuclear"": 5 } }", "Nuclear (5)")]
+        [InlineData(@"{ ""land"": 2, ""units"": { ""NavalUnit_Steam"": 0, ""LandUnit_Scout"": 0, ""Odd"": 0 } }", "land units (2), but not Scout")]   // a ship is no exception to the land units
+        [InlineData(@"{ ""sea"": 2, ""units"": { ""NavalUnit_A"": 9, ""NavalUnit_B"": 8, ""NavalUnit_C"": 7, ""NavalUnit_D"": 6, ""NavalUnit_E"": 5, ""NavalUnit_F"": 4, ""NavalUnit_G"": 3, ""NavalUnit_H"": 2, ""NavalUnit_I"": 1 } }", "A (9), B (8), C (7), D (6), E (5), F (4), G (3), 2 other kinds of units and all other ships (2)")]
+        public void ThePopupSaysWhoIsHarderToFind(string thresholds, string who)
+        {
+            string plain = R.Explain(Read("{}"));
+            Assert.Equal(plain + "\nHarder to find: " + who + ". That much is taken off each detector first; one with nothing left finds nothing.", R.Explain(Read(@"{ ""stealthThreshold"": " + thresholds + " }")));
+            Assert.Equal(plain, R.Explain(Read(@"{ ""stealthThreshold"": { ""sea"": 0, ""units"": { ""NavalUnit_Nuclear"": 0 } } }")));
+        }
+
+        [Theory]
+        [InlineData(@"{ ""air"": 1 }", "up to that much")]
+        [InlineData(@"{ ""units"": { ""AirUnit_Ghost"": 1 } }", "up to that much")]
+        [InlineData(@"{ ""units"": { ""Ghost"": 1 } }", "up to that much")]                          // the name does not say what it is
+        [InlineData(@"{ ""sea"": 1, ""units"": { ""AirUnit_Ghost"": 0, ""NavalUnit_Sub"": 2 } }", "lose that much")]
+        public void WhatAStrikeCostsIsTheMostItCanBe(string thresholds, string says) => Assert.Contains(says + " stealth.", R.Explain(Read(@"{ ""stealthThreshold"": " + thresholds + " }")));
+
+        const string SpiesBySecurity = @"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"" } }, ""securityDetection"": { ""units"": { ""LandUnit_Scout"": 1 }, ""infrastructure"": { ""Police"": 3 } }, ""stealthThreshold"": ";
+        [Theory]
+        [InlineData(SpiesBySecurity + @"{ ""units"": { ""LandUnit_Spy"": 2.999 } } }", null)]
+        [InlineData(SpiesBySecurity + @"{ ""units"": { ""LandUnit_Spy"": 3 } } }", "LandUnit_Spy")]
+        [InlineData(SpiesBySecurity + @"{ ""land"": 3 } }", "LandUnit_Spy")]                                                                        // by its class; the other land units are found by the land value
+        [InlineData(SpiesBySecurity + @"{ ""land"": 3, ""units"": { ""LandUnit_Spy"": 0 } } }", null)]
+        [InlineData(@"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": [ ""land"", ""security"" ] } }, ""securityDetection"": { ""infrastructure"": { ""Police"": 3 } }, ""stealthThreshold"": { ""land"": 3 } }", null)]   // the land value may still
+        [InlineData(@"{ ""stealthThreshold"": { ""sea"": 9 } }", null)]                                                                             // ships give a share: the game's data decides
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""units"": { ""NavalUnit_Destroyer"": 5 } }, ""stealthThreshold"": { ""sea"": 5, ""units"": { ""NavalUnit_Old"": 4 } } }", "ships")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""districts"": { ""Buoy"": 5 } }, ""stealthThreshold"": { ""units"": { ""NavalUnit_Nuclear"": 5, ""Odd"": 9 } } }", "NavalUnit_Nuclear")]
+        [InlineData(@"{ ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 } }, ""stealthThreshold"": { ""sea"": 1 } }", null)]                 // given by nothing: said by the other warning
+        [InlineData(@"{ ""revealedBy"": { ""sea"": [ ""naval"", ""air"" ] }, ""navalDetection"": { ""shareOfRegular"": { ""sea"": 0 }, ""districts"": { ""Buoy"": 5 } }, ""stealthThreshold"": { ""sea"": 5 } }", null)]   // aircraft may still
+        public void AThresholdThatNothingCanGetPastIsSaid(string json, string who) => Assert.Equal(who, Read(json).OutOfReach);
+
         // ---- security: police and secret services ----
 
         const string Police = @"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"", ""LandUnit_Commandos"": [ ""land"", ""security"" ] } },
@@ -731,7 +851,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(@"{ ""securityDetection"": 5 }", "\"securityDetection\" is not an object")]
         [InlineData(@"{ ""securityDetection"": { ""police"": 5 } }", "securityDetection.police is not a setting")]
         [InlineData(@"{ ""securityDetection"": { ""infrastructure"": { ""X"": -1 } } }", "securityDetection.infrastructure.X: -1 is not a number")]
-        [InlineData(@"{ ""securityDetectoin"": {} }", "the settings are revealedBy, navalDetection, airDetection, securityDetection and unitQuantity")]
+        [InlineData(@"{ ""securityDetectoin"": {} }", "the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity and stealthThreshold")]
         public void AWrongSecuritySettingIsRefused(string json, string says)
         {
             Assert.Null(R.Parse(json, out string problem));
