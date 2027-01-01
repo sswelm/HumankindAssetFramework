@@ -9295,9 +9295,9 @@ The Iowa (unit `Battleships`, a static bake, 2026-12-31) lost its railings in th
 picture, 12.5 % of it opaque: one wire, a stripe across it. Its 7,320 triangles lie over 7.98 tiles of V, but none
 runs more than 0.045 past its own tile. Eight tiles are too many for a window on 128 px, so the cell got two repeats
 under the whole run and most wires read see-through texels, which the game's 50 % cut removes. `AtlasTileRules.FoldFaces`
-now folds such an axis (no window, and no counted face more than `FoldEdgeSlack` = 0.05 past its tile) face by face,
-with the picture once in the cell. Static bakes only; not with height-based UVs, and not for nation flag cells. On the
-Iowa it applies to V of materials 0, 18 and 43.
+folds a capped axis when every face stays within `FoldEdgeSlack` (0.05) of its tile, including faces excluded from
+the span estimate. This keeps one copy of the picture in the cell. The rule applies to static bakes with source UVs
+and ordinary atlas cells. On the Iowa it applies to V of materials 0, 18 and 43.
 
 **The Iowa, old code against new** (a one-off outside the repository, `C:/tmp/haf-build/iowa-rails`; old = master
 `4ffaca86`; stand-ins for the game's SDK types, so with Pack mesh off; the entry is otherwise the user's). Each face
@@ -9324,6 +9324,10 @@ code, as in the section above:
 | the fix with `FoldFaces` answering no | 44 | 6 | both FAIL: `strip 0 at band 1 shows (200, 40, 40), 160 off` |
 
 With the real SDK's assemblies in a temporary project, all 50 feature rows pass on the fix.
+
+The review adds alpha-cutoff checks to both stacked-strip rows and a third fixture with a small strip spanning ten
+tiles. That strip is excluded from the measured UV range because of its high stretch. Its baked UVs must still
+span the cell under the fallback mapping, since it is part of the rendered mesh.
 
 ### The naval stealth hooks against the game's own code
 

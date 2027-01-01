@@ -180,6 +180,7 @@ public class AtlasTileRulesTests
         Assert.False(AtlasTileRules.FoldFaces(true, true, 0.0));       // the window keeps the picture exactly
         Assert.False(AtlasTileRules.FoldFaces(false, false, 0.0));     // untiled: folded already
         Assert.False(AtlasTileRules.FoldFaces(true, false, double.NaN));
+        Assert.False(AtlasTileRules.FoldFaces(true, false, double.PositiveInfinity));
         Assert.Equal(0.25, AtlasFoldRules.PastEdge(2.5f, 3.25f, 2.75f), 6);   // folded by 2, a quarter past 3
         Assert.Equal(0.125, AtlasFoldRules.PastEdge(2.875f, 3.5f, 3.5f), 6);  // folded by 3, an eighth before it
         Assert.Equal(5.0, AtlasFoldRules.PastEdge(0f, 10f, 5f), 6);           // a face over ten tiles
@@ -188,19 +189,12 @@ public class AtlasTileRulesTests
     }
 
     [Fact]
-    public void The_static_bake_alone_folds_such_an_axis_and_never_a_nation_flags()
+    public void Only_eligible_static_materials_are_measured_for_folding()
     {
         string baker = BakerSource.Main(), still = BakerSource.StaticBake();
-        Assert.Contains("foldFaces: nationCells.Select(nation => !cfg.heightUV && !nation).ToArray()))", still);
-        Assert.DoesNotContain("foldFaces:", baker);                    // the animated bake folds per vertex
-        Assert.Contains("AtlasTileRules.FoldFaces(ts.TiledU, ts.WindowU, ts.PastU), foldV = AtlasTileRules.FoldFaces(ts.TiledV, ts.WindowV, ts.PastV);", baker);
-        Assert.Contains("if (foldU) { ts.FoldU = true; ts.RU = 1;", baker);
-        Assert.Contains("if (foldV) { ts.FoldV = true; ts.RV = 1;", baker);
-        Assert.Contains("public bool TiledU => Any && !FoldU && ", baker);
-        Assert.Contains("public bool TiledV => Any && !FoldV && ", baker);
-        Assert.Contains("if (cu[t]) PastU = Math.Max(PastU, AtlasFoldRules.PastEdge(a.x, b.x, c.x)); else outU++;", baker);
-        Assert.Contains("if (cv[t]) PastV = Math.Max(PastV, AtlasFoldRules.PastEdge(a.y, b.y, c.y)); else outV++;", baker);
-        Assert.Equal("'rail': UVs run over 8 tiles along V, but every face lies inside one -> folded face by face, its cell holds the picture once along V",
+        Assert.Contains("measureFoldEdges: !cfg.heightUV && !nationCells[i0] && !flatSwatch[i0]", still);
+        Assert.DoesNotContain("measureFoldEdges:", baker);
+        Assert.Equal("'rail': UVs run over 8 tiles along V, with every face within 0.05 of its tile -> folded face by face, its cell holds the picture once along V",
             AtlasTileRules.FoldLine("rail", "V", 7.98f));
     }
 

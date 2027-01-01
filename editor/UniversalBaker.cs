@@ -2078,9 +2078,8 @@ public static partial class UniversalBaker
         public float RawU0 = float.PositiveInfinity, RawU1 = float.NegativeInfinity, RawV0 = float.PositiveInfinity, RawV1 = float.NegativeInfinity;
         public bool Any => !float.IsInfinity(U0);
         public float SpanU => U1 - U0; public float SpanV => V1 - V0;
-        // the furthest a counted face runs past its own tile, and whether the axis is therefore folded face by face
-        // instead of tiled (AtlasTileRules.FoldFaces; set by PreTileAlbedos, static bakes only)
-        public double PastU, PastV;
+        // Face overruns for the static fold check. Infinity marks an axis that was ineligible for measurement.
+        public double PastU = double.PositiveInfinity, PastV = double.PositiveInfinity;
         public bool FoldU, FoldV;
         public bool TiledU => Any && !FoldU && SpanU > (float)BakerRules.TiledSpan;
         public bool TiledV => Any && !FoldV && SpanV > (float)BakerRules.TiledSpan;
@@ -2101,7 +2100,7 @@ public static partial class UniversalBaker
             area.Add(0.5 * Vector3.Cross(ab, ac).magnitude);
         }
         // Measure the span from the gathered triangles. Returns a log line when outliers were left out of it, else null.
-        public string Resolve(string label)
+        public string Resolve(string label, bool measureFoldEdges = false)
         {
             var cu = BakerRules.SpanCounts(stretchU, area); var cv = BakerRules.SpanCounts(stretchV, area);
             float ru0 = float.PositiveInfinity, ru1 = float.NegativeInfinity, rv0 = float.PositiveInfinity, rv1 = float.NegativeInfinity;
@@ -2114,15 +2113,23 @@ public static partial class UniversalBaker
                     if (cu[t]) { if (uv.x < U0) U0 = uv.x; if (uv.x > U1) U1 = uv.x; }
                     if (cv[t]) { if (uv.y < V0) V0 = uv.y; if (uv.y > V1) V1 = uv.y; }
                 }
-            for (int t = 0; t < cu.Length; t++)
-            {
-                Vector2 a = triUv[3 * t], b = triUv[3 * t + 1], c = triUv[3 * t + 2];
-                if (cu[t]) PastU = Math.Max(PastU, AtlasFoldRules.PastEdge(a.x, b.x, c.x)); else outU++;
-                if (cv[t]) PastV = Math.Max(PastV, AtlasFoldRules.PastEdge(a.y, b.y, c.y)); else outV++;
-            }
+            for (int t = 0; t < cu.Length; t++) { if (!cu[t]) outU++; if (!cv[t]) outV++; }
             RawU0 = ru0; RawU1 = ru1; RawV0 = rv0; RawV1 = rv1;
             // both axes or neither: Any reads U0 alone, and every counted axis needs a value (SpanCounts keeps >= 1 triangle)
             if (float.IsInfinity(U0) || float.IsInfinity(V0)) { U0 = ru0; U1 = ru1; V0 = rv0; V1 = rv1; }
+            if (measureFoldEdges)
+            {
+                if (TiledU) PastU = 0.0;
+                if (TiledV) PastV = 0.0;
+                const double slack = AtlasTileRules.FoldEdgeSlack;
+                // The span estimate can exclude outliers. Folding changes every face, including those outliers.
+                for (int t = 0; t < triUv.Count && (PastU <= slack || PastV <= slack); t += 3)
+                {
+                    Vector2 a = triUv[t], b = triUv[t + 1], c = triUv[t + 2];
+                    if (PastU <= slack) PastU = Math.Max(PastU, AtlasFoldRules.PastEdge(a.x, b.x, c.x));
+                    if (PastV <= slack) PastV = Math.Max(PastV, AtlasFoldRules.PastEdge(a.y, b.y, c.y));
+                }
+            }
             // Remapping only needs the resolved bounds. Release the buffers before atlas and mesh allocation.
             triUv.Clear(); triUv.TrimExcess();
             stretchU.Clear(); stretchU.TrimExcess();
@@ -2183,9 +2190,9 @@ public static partial class UniversalBaker
     // Decide what every tiled cell holds and replace its albedo with that image (same pixel size: the repeats share the
     // texture's own resolution). Per tiled axis: the window of the picture the run covers, so every coordinate reads the
     // texel it was authored on, or - a run too long for the picture - capped whole repeats (AtlasTileRules).
-    // `foldFaces` (per material; the static bake, which folds by face): such a run whose faces each lie inside one tile
-    // is folded instead, and is no longer tiled. Swatches and untiled cells are untouched. Returns the log lines.
-    static List<string> PreTileAlbedos(Texture2D[] albs, TileSpan[] spans, bool[] flatSwatch, string[] labels, bool preserveSourceMapping = true, bool[] foldFaces = null)
+    // Eligible static materials can fold a capped axis if every face stays within its tile's edge tolerance.
+    // Swatches and untiled cells are untouched. Returns the log lines.
+    static List<string> PreTileAlbedos(Texture2D[] albs, TileSpan[] spans, bool[] flatSwatch, string[] labels, bool preserveSourceMapping = true)
     {
         var log = new List<string>();
         for (int i = 0; i < albs.Length; i++)
@@ -2198,12 +2205,10 @@ public static partial class UniversalBaker
             ts.WindowU = preserveSourceMapping && AtlasTileRules.Window(ts.TiledU, ts.SpanU, a.width, TileMinRepeatPx);
             ts.WindowV = preserveSourceMapping && AtlasTileRules.Window(ts.TiledV, ts.SpanV, a.height, TileMinRepeatPx);
             string label = labels != null && i < labels.Length ? labels[i] : "material " + i;
-            if (foldFaces != null && foldFaces[i])
-            {
-                bool foldU = AtlasTileRules.FoldFaces(ts.TiledU, ts.WindowU, ts.PastU), foldV = AtlasTileRules.FoldFaces(ts.TiledV, ts.WindowV, ts.PastV);
-                if (foldU) { ts.FoldU = true; ts.RU = 1; log.Add(AtlasTileRules.FoldLine(label, "U", ts.SpanU)); }
-                if (foldV) { ts.FoldV = true; ts.RV = 1; log.Add(AtlasTileRules.FoldLine(label, "V", ts.SpanV)); }
-            }
+            if (AtlasTileRules.FoldFaces(ts.TiledU, ts.WindowU, ts.PastU))
+            { ts.FoldU = true; ts.RU = 1; log.Add(AtlasTileRules.FoldLine(label, "U", ts.SpanU)); }
+            if (AtlasTileRules.FoldFaces(ts.TiledV, ts.WindowV, ts.PastV))
+            { ts.FoldV = true; ts.RV = 1; log.Add(AtlasTileRules.FoldLine(label, "V", ts.SpanV)); }
             if (ts.RU == 1 && ts.RV == 1 && !ts.WindowU && !ts.WindowV) continue;   // tiled but the texture is too small to hold a repeat
             var src = a.GetPixels32(); int w = a.width, h = a.height;
             var dst = new Color32[src.Length];
