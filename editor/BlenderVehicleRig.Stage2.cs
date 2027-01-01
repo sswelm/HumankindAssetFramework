@@ -60,6 +60,7 @@ public static partial class BlenderVehicleRig
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
             var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
             var rows = new List<(BlenderRigAnim.SceneObject o, int v0, int vmid, int target, int v1, int vraw, bool weld, string name, float ratio)>();
+            var kept = new Dictionary<int, (BlenderRigAnim.MeshData mesh, float[] normals)>();   // a texture-true tier: per pending row, the mesh with numbered normals and their table
             foreach (string rn in rnames)
             {
                 checkpoint?.Invoke();
@@ -77,7 +78,8 @@ public static partial class BlenderVehicleRig
                 }
                 var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
                 var layers = new BlenderWeld.Layers();
-                var bm = FromMeshData(o.Mesh, layers, faceNormals: true, vertexNormals: false);
+                var input = o.Mesh; float[] normals = a.KeepTexture && weld ? TextureReduce.TakeNormals(ref input) : null;
+                var bm = FromMeshData(input, layers, faceNormals: true, vertexNormals: false);
                 if (timing) Console.Error.WriteLine($"TIME   from_mesh {sw.ElapsedMilliseconds} ms");
                 // weld within each material: the vertices whose corners all share one material index, grouped as first met
                 // o.dimensions reads the bounds as last evaluated (bounds_eval): a part listed twice in one tier sees its first pass's
@@ -119,7 +121,7 @@ public static partial class BlenderVehicleRig
                 if (weld) for (int f = 0; f < d2.FaceSharp.Length; f++) d2.FaceSharp[f] = false;   // p.use_smooth = True (the weld tiers)
                 // bm.to_mesh only TAGS the mesh: Object.bound_box keeps the last evaluation's bounds until the next update
                 if (o.EvalMin == null) { LocalBox(o.Mesh, out var emn, out var emx); o.EvalMin = emn; o.EvalMax = emx; }
-                o.Mesh = d2;
+                o.Mesh = normals == null ? d2 : TextureReduce.PutNormals(d2, normals);
                 if (Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_WELD") == rn)
                 {
                     DebugPart = rn;
@@ -132,6 +134,7 @@ public static partial class BlenderVehicleRig
                 if (vmid > target)
                 {
                     float ratio = (float)Math.Max(0.02, (double)target / (double)vmid);   // _dm2.ratio: a float property
+                    if (a.KeepTexture && weld) kept[rows.Count] = (d2, normals);
                     rows.Add((o, v0, vmid, target, -1, vraw, weld, rn, ratio));
                 }
                 else rows.Add((null, v0, vmid, target, vmid, vraw, weld, rn, 1f));
@@ -142,14 +145,15 @@ public static partial class BlenderVehicleRig
                 var r = rows[i];
                 if (r.o == null) continue;
                 var sw2 = System.Diagnostics.Stopwatch.StartNew();
-                var d3 = Decimated(r.o.Mesh, r.ratio, s);
+                bool keepTexture = kept.TryGetValue(i, out var k);   // never a rope tier: unwelded soup after a dissolve has no surface to follow
+                var d3 = keepTexture ? TextureTrue(k.mesh, k.normals, r.ratio, checkpoint) : Decimated(r.o.Mesh, r.ratio, s);
                 if (Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1") Console.Error.WriteLine($"TIME {r.name}: decimate {r.vmid} -> {d3.Vertices} in {sw2.ElapsedMilliseconds} ms");
                 string old = r.o.DataName;
                 r.o.DataName = names.MeshPool.Unique(old);   // bpy.data.meshes.new_from_object: the evaluated mesh's name, made unique
                 names.MeshPool.Remove(old);                   // bpy.data.meshes.remove(_old)
                 r.o.Mesh = d3;
                 rows[i] = (r.o, r.v0, r.vmid, r.target, d3.Vertices, r.vraw, r.weld, r.name, r.ratio);
-                Note(s, "a reduce tier: the decimate modifier applied");
+                Note(s, keepTexture ? "a reduce tier: the texture-true collapse" : "a reduce tier: the decimate modifier applied");
             }
             // evaluated_depsgraph_get(), when a decimate is pending: every tagged object evaluated, its bounds current
             if (rows.Any(r => r.o != null)) foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
@@ -814,6 +818,22 @@ public static partial class BlenderVehicleRig
         BlenderDecimate.Collapse(bm, ratio, dd);
         layers.CustomNormal = dd.CustomNormal;
         return ToMeshData(bm, layers, d);
+    }
+
+    /// <summary>The same cut with the texture and the shading held (reducetexture=keep): TextureReduce's collapse in the modifier's
+    /// place, on a mesh whose normals TakeNormals numbered (null: a mesh without its own).</summary>
+    static BlenderRigAnim.MeshData TextureTrue(BlenderRigAnim.MeshData d, float[] normals, float ratio, Action checkpoint)
+    {
+        if (BlenderDecimate.WouldRun(d.Faces.Length / 3, ratio))
+        {
+            var layers = new BlenderWeld.Layers();
+            var bm = FromMeshData(d, layers, faceNormals: true, vertexNormals: false, checkpoint: checkpoint);
+            var dd = new BlenderDecimate.MeshData { CustomNormal = layers.CustomNormal };
+            dd.Uv.AddRange(layers.Uv); dd.CornerColor.AddRange(layers.CornerColor); dd.PointColor.AddRange(layers.PointColor);
+            TextureReduce.Collapse(bm, ratio, dd, normals, checkpoint);
+            d = ToMeshData(bm, layers, d);
+        }
+        return normals == null ? d : TextureReduce.PutNormals(d, normals);
     }
 
     /// <summary>BM_mesh_bm_from_me on a stage mesh: the vertices in order, the edges in the mesh's order (SMOOTH unless sharp),

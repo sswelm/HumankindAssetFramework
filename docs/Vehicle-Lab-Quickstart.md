@@ -305,6 +305,40 @@ Counting triangles does not tell the two apart: on both sails about two thirds o
 behind them (yards, ropes and other thin solids in the sail part count too). Only the view from behind does. The
 Laurore's two exports were not ray-counted; its row's see-through figure is the source's.
 
+### Keep the texture in place
+
+A reduce dial normally looks at the **shape** only. On a large flat surface with a detailed picture (a hull with its
+plating lines, a planked deck) every vertex is free to go, and the picture is dragged along: lines bend, panels skew, and
+gun tubs look melted. Tick **Keep the texture in place (texture-true reduction)** at the top of **Vertices control** and
+press **Generate** again:
+
+- Every vertex that is left is one the source had, with the texture coordinate it had there. The cut also counts how
+  far the picture would slide, and the lines between two pieces of a picture, or two flat colours, stay where they are.
+- The shading of the source file is carried along, so hard edges stay hard and round parts stay round.
+- **The dials mean what they meant**: the same number of triangles. The GLB can hold somewhat more vertices, because
+  hard edges survive (the Iowa: 7 % more). The surface itself moves a little further than before (on the Iowa, 270 m
+  long, up to 2 cm on average per part, where it was up to 1.4).
+
+| model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with the box |
+|---|---|---|
+| USS Iowa (404,000 to 197,000 triangles) | 15.7 % (the hull 22.8 %, the deck 23.7 %) | 0.9 % (the hull 0.9 %, the deck 0.1 %) |
+| HMS Roberts | 23.7 % | 0.1 % |
+| Sd.Kfz. 251 | 11.6 % | 1.0 % |
+| T-28 | 18.1 % | 1.8 % |
+| Portuguese carrack | 5.6 % | 1.3 % |
+
+What it does not do:
+
+- **It is off by default**, and a recipe saved before it generates as it did. Bake the model again after Generate.
+- **Rigging, Shroud, Railing and Chain** are cut as before, and so are the links of a moving track under **Rigid links**.
+  A dial below zero adds vertices and already leaves the picture in place.
+- A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip, in a role other
+  than those four) cannot be cut without moving some of it. One such part, the Skarv's, came out no better: 51 % against 46 %.
+- **The Blender backend does not have it.** It cuts with Blender's own collapse; the package's `vehicle_rig.py`
+  says so in the log, an older project copy says nothing.
+- The Model Factory's **Reduce to ~tris** is another step and still drags the picture. Reduce in the Vehicle Lab and
+  leave that field at 0.
+
 ### A negative reduce dial adds vertices
 
 Some downloads were optimised too far before you got them: a gunhouse dome of eight flat panels, an eight-sided funnel,
@@ -853,7 +887,8 @@ reduction never has to choose what survives**:
    Every tier but Rigging welds the model's seams before it collapses (0.5.7), so a hull reduces as one surface
    instead of cracking along every plate; the dial counts the welded vertices, which the log reports per part.
    The weld stays within each material, so painted borders (a boot-topping stripe, plating rows, portholes) keep
-   their lines instead of smearing into the neighbouring plate.
+   their lines instead of smearing into the neighbouring plate. Lines drawn *inside* one picture need the box
+   **Keep the texture in place** (see above).
    A dial **below zero** does the opposite on every tier but the four rope ones: it adds vertices and rounds a part
    that arrived too coarse (see *A negative reduce dial adds vertices* above). Spend there what you saved elsewhere.
 3. **Read the projection before generating.** **Verify** now ends with per-role vertex statistics and the

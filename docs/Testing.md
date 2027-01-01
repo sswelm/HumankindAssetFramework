@@ -7497,6 +7497,48 @@ significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the
 frame, half a merged link, which a display can show as a shimmer. The Jagdpanzer's new file was compared by its bones
 and one render with its skirts on; its top run is not visible in that render.
 
+### Keep the texture in place
+
+`reducetexture=keep` (recipe key `reduceKeepTexture`, 2027-01-01): a weld tier of stage 2 cuts with
+`editor/TextureReduce.cs` in place of `BlenderDecimate`. Blender has no such collapse, so **no parity drill covers it**; the
+parity run, the Vehicle Lab golden and the Generate acceptance test switch it off and compare the rest of the recipe
+(`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the key sends the arguments it always sent.
+
+`Tests/TextureReduceTests.cs` runs plates of 768 triangles through stage 2 itself. The texture, shading and seam-line checks are also run on
+Blender's cut of the same plate and must fail there, so none of those can pass by being blind: the picture on both sides
+of a seam, a picture that bends without a seam, source vertices only, the line between two flat colours, a 30-degree hard edge,
+a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
+mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
+steep dial, the cancel, the rope tiers untouched.
+
+Fourteen plants (a rule removed, the tests run): each caught. The first round of tests caught only some of them: with the slide's
+cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
+removed in that round changed nothing that could be measured on five models, and were taken out of the code.
+
+Measured once (2027-01-01, this machine, a tool outside the repository; saved recipes at their own dials, the reduced surface
+sampled evenly, each sample held against the nearest source surface of the same material and direction). Slid = the share
+of the surface whose picture sits more than 0.1 % of the model's size off; moved = the mean distance to the source surface,
+in % of that size:
+
+| recipe | slid, Blender's | slid, kept | moved, Blender's | moved, kept |
+|---|---|---|---|---|
+| USS Iowa | 15.7 % | 0.9 % | 0.0020 | 0.0048 |
+| HMS Roberts | 23.7 % | 0.1 % | 0.0015 | 0.0021 |
+| HMS Sirius | 7.0 % | 0.5 % | 0.0016 | 0.0043 |
+| Sd.Kfz. 251 | 11.6 % | 1.0 % | 0.0077 | 0.0088 |
+| Sd.Kfz. 7/2 | 4.3 % | 3.3 % | 0.0282 | 0.0335 |
+| T-28 | 18.1 % | 1.8 % | 0.0275 | 0.0288 |
+| Renault FT | 8.6 % | 2.4 % | 0.0201 | 0.0179 |
+| Portuguese carrack | 5.6 % | 1.3 % | 0.0039 | 0.0095 |
+| Cog | 0.7 % | 0.0 % | 0.0001 | 0.0002 |
+| SNS Dragon | 0.2 % | 0.1 % | 0.0003 | 0.0008 |
+| España | 2.8 % | 0.2 % | 0.0009 | 0.0006 |
+| SS Romanic | 1.7 % | 0.2 % | 0.0061 | 0.0084 |
+| HNoMS Skarv (one part of 400 triangles) | 45.6 % | 50.7 % | 0.0004 | 0.0008 |
+
+Stage 2 of the Iowa, .NET: 1.5 s with Blender's collapse in C#, 2.7 s with this one; not timed inside Unity. Renders of the
+Iowa's GLB (source, before, after) were compared by eye from the side, the deck and the game's angle.
+
 ### The Caterpillar reduce dial
 
 A reduce dial for the tread parts (`caterpillarreduce=<percent>`, recipe key `caterpillarReducePct`; 2026-12-24, user:

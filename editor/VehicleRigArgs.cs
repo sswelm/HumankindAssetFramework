@@ -111,6 +111,13 @@ public sealed class VehicleRigArgs
     /// the script as the tagged argument <c>bannerhide=on</c>, only beside a marked Banner part and never on the
     /// source-skeleton fast path, which builds no Banner bone.</summary>
     public bool bannerHide;
+    /// <summary>THE "KEEP THE TEXTURE IN PLACE" BOX of Vertices control (2027-01-01, user, on the Iowa: a "detailed texture on a
+    /// surface that gets reduced tends to get distorted quite ugly"). True = the weld tiers cut with HAF's own collapse
+    /// (TextureReduce), which weighs how far the texture slides beside the shape and carries the file's shading. False - the
+    /// default, and every recipe before - = Blender's collapse. Reaches Generate as the tagged argument
+    /// <c>reducetexture=keep</c>, never on the source-skeleton fast path, which reduces nothing. The C# Generate only: the
+    /// Blender script says in a warning that it cuts with its own.</summary>
+    public bool reduceKeepTexture;
     /// <summary>The Gun section's "Roll back (fraction of tube)" and "Roll-back frames" (2026-12-28): when the gun fires, the
     /// whole carriage rolls back by that fraction of the tube's length and forward again to where it stood, over that many
     /// frames of the Recoil clip, the wheels on the ground turning by the distance. 0 (every recipe before) = no roll-back:
@@ -204,6 +211,7 @@ public static class VehicleRigArgLine
         if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing
         if (a.rudderSingleSided && !a.fast) Q("rudderdouble=off");   // the same for the Rudder role
         if (a.bannerHide && a.bannersMarked && !a.fast) Q("bannerhide=on");   // absent = the banners always shown (2026-12-26); only beside a marked Banner part, never on the fast path, which builds no Banner bone
+        if (a.reduceKeepTexture && !a.fast) Q("reducetexture=keep");   // absent = Blender's collapse, as every recipe before 2027-01-01
         int rollPermille = VehicleLabRules.RollBackPermille(a.rollBack);
         if (rollPermille > 0 && !a.fast) Q("rollback=" + rollPermille.ToString(Inv) + "|" + VehicleLabRules.RollFrames(a.rollFrames).ToString(Inv));   // absent = no roll-back, as every recipe before 2026-12-28; never on the fast path, which builds no bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
@@ -339,6 +347,7 @@ public static class VehicleRigArgLine
         a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
         a.sailSingleSided = Bool(o, "sailSingleSided", false); a.rudderSingleSided = Bool(o, "rudderSingleSided", false);
         a.bannerHide = Bool(o, "bannerHide", false);
+        a.reduceKeepTexture = Bool(o, "reduceKeepTexture", false);
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);
         a.oarSweepDeg = Flt(o, "oarSweepDeg", 24f); a.oarDipDeg = Flt(o, "oarDipDeg", 18f); a.oarFrames = Int(o, "oarFrames", 24);

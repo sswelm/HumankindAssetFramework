@@ -1,0 +1,402 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Xunit;
+
+/// <summary>The Vehicle Lab's "Keep the texture in place" (editor/TextureReduce.cs, 2027-01-01): a weld tier's cut through stage 2
+/// itself, on plates written as a file holds them (one vertex per texture side and per hard edge). Blender has no such collapse to
+/// compare with, so each promise is checked on the result - and the same check is shown to FAIL on Blender's cut of the same plate
+/// at the same dial, so that a check which cannot see the fault does not pass for the fix.</summary>
+public class TextureReduceTests
+{
+    // ---------------------------------------------------------------- the plates
+
+    const int Nx = 24, Ny = 16;            // cells; the middle column is the seam or the ridge
+    sealed class Plate { public BlenderRigAnim.MeshData Mesh; public Func<double, double, double> Height; }
+
+    /// <summary>A plate of jittered cells over [0, 24] x [0, 16]. The left and the right half have vertices of their own on the
+    /// line x = 12, each with its half's texture map, as an exporter writes a seam.</summary>
+    static Plate Make(Func<double, double, double> height, Func<int, double, double, (double u, double v)> map, Func<int, double, double, double[]> normal = null, bool lone = false)
+    {
+        var rnd = new Random(5); var P = new List<float>(); var vertexUv = new List<(double u, double v)>(); var N = new List<float>(); var F = new List<int>();
+        var x = new double[Nx + 1, Ny + 1]; var y = new double[Nx + 1, Ny + 1];
+        for (int i = 0; i <= Nx; i++) for (int j = 0; j <= Ny; j++)
+        {
+            x[i, j] = i + (i == 0 || i == Nx || i == Nx / 2 ? 0 : .6 * (rnd.NextDouble() - .5)); y[i, j] = j + (j == 0 || j == Ny ? 0 : .6 * (rnd.NextDouble() - .5));
+        }
+        for (int half = 0; half < 2; half++)
+        {
+            int i0 = half * Nx / 2, first = P.Count / 3, rows = Ny + 1;
+            for (int i = i0; i <= i0 + Nx / 2; i++) for (int j = 0; j <= Ny; j++)
+            {
+                P.Add((float)x[i, j]); P.Add((float)y[i, j]); P.Add((float)height(x[i, j], y[i, j])); vertexUv.Add(map(half, x[i, j], y[i, j]));
+                if (normal != null) foreach (double n in normal(half, x[i, j], y[i, j])) N.Add((float)n);
+            }
+            for (int i = 0; i < Nx / 2; i++) for (int j = 0; j < Ny; j++)
+            {
+                int a = first + i * rows + j, b = a + rows;
+                F.AddRange((i + j) % 2 == 0 ? new[] { a, b, b + 1, a, b + 1, a + 1 } : new[] { a, b, a + 1, b, b + 1, a + 1 });
+            }
+        }
+        if (lone)   // a small triangle with its own back on the same three vertices: an edge whose two faces share every vertex
+        {
+            int a = P.Count / 3; P.AddRange(new[] { 30f, 0, 0, 30.1f, 0, 0, 30f, .1f, 0 }); for (int k = 0; k < 3; k++) vertexUv.Add((0, 0));
+            F.AddRange(new[] { a, a + 1, a + 2, a, a + 2, a + 1 });
+        }
+        var faces = F.ToArray(); var edges = new List<int>(); var seen = new HashSet<(int, int)>();
+        for (int c = 0; c < faces.Length; c++) { int a = faces[c], b = faces[c - c % 3 + (c % 3 + 1) % 3]; if (seen.Add((Math.Min(a, b), Math.Max(a, b)))) { edges.Add(a); edges.Add(b); } }
+        var uv = new float[2 * faces.Length]; for (int c = 0; c < faces.Length; c++) { uv[2 * c] = (float)vertexUv[faces[c]].u; uv[2 * c + 1] = (float)vertexUv[faces[c]].v; }
+        var m = new BlenderRigAnim.MeshData { Vertices = P.Count / 3, Positions = P.ToArray(), Faces = faces, Edges = edges.ToArray(), FaceMaterial = new int[faces.Length / 3], FaceSharp = new bool[faces.Length / 3],
+                                              Uv = uv, UvAll = new List<float[]> { uv }, Materials = new List<string> { "Hull" } };
+        if (normal != null)
+        {
+            var (d0, d1) = VehicleProbe.EncodeCustomShorts(m.Positions, faces, N.ToArray(), m.FaceSharp);
+            m.CustomNormal = new short[2 * faces.Length]; for (int c = 0; c < faces.Length; c++) { m.CustomNormal[2 * c] = d0[c]; m.CustomNormal[2 * c + 1] = d1[c]; }
+        }
+        return new Plate { Mesh = m, Height = height };
+    }
+
+    /// <summary>The plate through stage 2 as one Body part.</summary>
+    static (BlenderRigAnim.MeshData mesh, BlenderRigAnim.Stage1 stage) Cut(Plate p, double dial, bool keep, string role = "bodies", Action checkpoint = null)
+    {
+        var s = new BlenderRigAnim.Stage1(); var o = new BlenderRigAnim.SceneObject { Name = "Hull", Type = "MESH", DataName = "Hull", Mesh = p.Mesh }; s.Objects.Add(o);
+        s.Names = new BlenderNames.Result { MeshPool = new BlenderNames.NamePool() }; s.Names.MeshPool.Unique("Hull");
+        var a = new BlenderVehicleRig.Args { KeepTexture = keep }; a.Names[role] = new List<string> { "Hull" }; a.Reduce[role] = dial;
+        BlenderVehicleRig.RunStage2(s, a, checkpoint);
+        Assert.Null(s.Dies); Assert.Null(s.Fallback);
+        return (o.Mesh, s);
+    }
+
+    static double Flat(double x, double y) => 0;
+    // two halves of a picture that lie apart and turned in the texture, 100 units of plate to one of texture
+    static (double u, double v) TwoCharts(int half, double x, double y) => half == 0 ? (.1 + .01 * x, .2 + .01 * y) : (.9 - .01 * y, .5 + .01 * (x - 12));
+    static (double u, double v) TwoColours(int half, double x, double y) => half == 0 ? (.25, .25) : (.75, .75);
+
+    static IEnumerable<(int half, int[] corners)> Faces(BlenderRigAnim.MeshData m)
+    {
+        for (int f = 0; f < m.Faces.Length / 3; f++)
+        {
+            var c = new[] { 3 * f, 3 * f + 1, 3 * f + 2 };
+            yield return (c.Average(k => (double)m.Positions[3 * m.Faces[k]]) < 12 ? 0 : 1, c);
+        }
+    }
+
+    /// <summary>How far the texture sits from where the source had it, in plate units: the worst corner.</summary>
+    static double WorstSlide(BlenderRigAnim.MeshData m) => Faces(m).Max(f => f.corners.Max(c =>
+    {
+        int v = m.Faces[c]; var (u, w) = TwoCharts(f.half, m.Positions[3 * v], m.Positions[3 * v + 1]);
+        return 100 * Math.Max(Math.Abs(m.Uv[2 * c] - u), Math.Abs(m.Uv[2 * c + 1] - w));
+    }));
+
+    // ---------------------------------------------------------------- the promises
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(85)]
+    public void A_flat_plates_texture_stays_where_it_was_on_both_sides_of_a_seam(double dial)
+    {
+        var (kept, s) = Cut(Make(Flat, TwoCharts), dial, keep: true); var (blender, _) = Cut(Make(Flat, TwoCharts), dial, keep: false);
+        Assert.True(WorstSlide(kept) < 1e-3, "the texture slid " + WorstSlide(kept));
+        Assert.True(WorstSlide(blender) > .3, "the check sees no slide in Blender's cut either: " + WorstSlide(blender));
+        // the dial means what it meant: the same number of faces, to the two a last collapse takes together
+        Assert.InRange(kept.Faces.Length / 3, blender.Faces.Length / 3 - 2, blender.Faces.Length / 3 + 2);
+        Assert.True(kept.Faces.Length < Nx * Ny * 2 * 3);
+        Assert.Contains(s.Logs2, l => l.StartsWith("VEHICLE BODY 'Hull':", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Every_vertex_left_is_one_of_the_sources_with_the_sources_coordinates()
+    {
+        double Wave(double x, double y) => .8 * Math.Sin(.5 * x) * Math.Cos(.4 * y);
+        var plate = Make(Wave, TwoCharts); var source = new HashSet<(float, float, float, float, float)>();
+        void Corners(BlenderRigAnim.MeshData m, Action<(float, float, float, float, float)> each)
+        { for (int c = 0; c < m.Faces.Length; c++) { int v = m.Faces[c]; each((m.Positions[3 * v], m.Positions[3 * v + 1], m.Positions[3 * v + 2], m.Uv[2 * c], m.Uv[2 * c + 1])); } }
+        Corners(plate.Mesh, c => source.Add(c));
+        var (kept, _) = Cut(plate, 60, keep: true); int strange = 0; Corners(kept, c => { if (!source.Contains(c)) strange++; });
+        Assert.Equal(0, strange);
+        var (blender, _) = Cut(Make(Wave, TwoCharts), 60, keep: false); Corners(blender, c => { if (!source.Contains(c)) strange++; });
+        Assert.True(strange > 100);
+    }
+
+    /// <summary>Two flat colours: a face's texture is one point, so nothing ever slides - the line between them is held by the
+    /// seam's own plane. Each colour keeps its half of the plate.</summary>
+    [Fact]
+    public void The_line_between_two_flat_colours_stays_on_its_line()
+    {
+        double Left(BlenderRigAnim.MeshData m)
+        {
+            double area = 0;
+            foreach (var (_, c) in Faces(m))
+            {
+                if (c.Count(k => m.Uv[2 * k] < .5f) < 2) continue;
+                int a = m.Faces[c[0]], b = m.Faces[c[1]], e = m.Faces[c[2]]; var P = m.Positions;
+                area += Math.Abs((P[3 * b] - P[3 * a]) * (double)(P[3 * e + 1] - P[3 * a + 1]) - (P[3 * b + 1] - P[3 * a + 1]) * (double)(P[3 * e] - P[3 * a])) / 2;
+            }
+            return area;
+        }
+        Assert.Equal(12 * 16, Left(Cut(Make(Flat, TwoColours), 70, keep: true).mesh), 2);
+        Assert.True(Math.Abs(Left(Cut(Make(Flat, TwoColours), 70, keep: false).mesh) - 12 * 16) > 1);
+    }
+
+    /// <summary>A ridge of 30 degrees the file shades hard: under the tier's own 40, so Blender's cut smooths over it, and the
+    /// stored normals then mean something else. Every corner keeps its slope's direction.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(.6)]    // the weld alone already loses them: a dial that cuts next to nothing
+    public void The_files_shading_survives_the_weld_and_the_cut(double dial)
+    {
+        double t = Math.Tan(15 * Math.PI / 180), c = Math.Cos(15 * Math.PI / 180), n = Math.Sin(15 * Math.PI / 180);
+        double Ridge(double x, double y) => -t * Math.Abs(x - 12);
+        double[] Slope(int half, double x = 0, double y = 0) => new[] { half == 0 ? -n : n, 0, c };
+        double Worst(BlenderRigAnim.MeshData m)
+        {
+            var N = Normals(m);
+            return Faces(m).Min(f => f.corners.Min(k => { var w = Slope(f.half); return N[3 * k] * w[0] + N[3 * k + 1] * w[1] + N[3 * k + 2] * w[2]; }));
+        }
+        Assert.True(Worst(Make(Ridge, TwoCharts, Slope).Mesh) > .99999);                      // the file itself
+        Assert.True(Worst(Cut(Make(Ridge, TwoCharts, Slope), dial, keep: true).mesh) > .9999);
+        Assert.True(Worst(Cut(Make(Ridge, TwoCharts, Slope), dial, keep: false).mesh) < .99);
+    }
+
+    /// <summary>A picture that is drawn twice as wide to the right of x = 7 and three times to the right of 17, without a seam: the
+    /// surface is flat and every vertex there is free, so only the slide's own cost knows that the two bends must stay.
+    /// Measured over the whole surface: the picture at every face's middle against where the source had it.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(85)]
+    public void A_picture_that_bends_without_a_seam_is_held_by_the_slide_alone(double dial)
+    {
+        double Bend(double x) => .005 * (x + Math.Max(0, x - 7) + Math.Max(0, x - 17));
+        (double, double) Map(int half, double x, double y) => (Bend(x), .01 * y);
+        double Mean(BlenderRigAnim.MeshData m)
+        {
+            double sum = 0, all = 0;
+            foreach (var (_, c) in Faces(m))
+            {
+                double X(int k) => m.Positions[3 * m.Faces[c[k]]]; double Y(int k) => m.Positions[3 * m.Faces[c[k]] + 1];
+                double area = Math.Abs((X(1) - X(0)) * (Y(2) - Y(0)) - (Y(1) - Y(0)) * (X(2) - X(0))) / 2, u = (m.Uv[2 * c[0]] + m.Uv[2 * c[1]] + m.Uv[2 * c[2]]) / 3.0;
+                sum += area * Math.Abs(u - Bend((X(0) + X(1) + X(2)) / 3)) / .01; all += area;
+            }
+            return sum / all;
+        }
+        double kept = Mean(Cut(Make(Flat, Map), dial, keep: true).mesh), blender = Mean(Cut(Make(Flat, Map), dial, keep: false).mesh);
+        Assert.True(kept < .006 && blender > .012, "kept " + kept + ", Blender's " + blender);
+    }
+
+    /// <summary>A cut in the texture that ends in the middle of the plate. The vertex it ends at has one coordinate, its neighbour
+    /// on the cut two: the end may not move down the cut, where one side would take the other side's coordinate.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(90)]
+    [InlineData(97)]
+    public void A_seam_that_ends_inside_the_plate_keeps_its_two_sides_apart(double dial)
+    {
+        (double, double) Map(int half, double x, double y) => (.01 * x + (half == 1 ? .02 * Math.Max(0, 8 - y) : 0), .01 * y);
+        var plate = Make(Flat, Map); var source = new HashSet<(int, float, float, float, float)>(); int strange = 0;
+        void Corners(BlenderRigAnim.MeshData m, Action<(int, float, float, float, float)> each)
+        { foreach (var (half, cs) in Faces(m)) foreach (int c in cs) { int v = m.Faces[c]; each((half, m.Positions[3 * v], m.Positions[3 * v + 1], m.Uv[2 * c], m.Uv[2 * c + 1])); } }
+        Corners(plate.Mesh, c => source.Add(c));
+        Corners(Cut(plate, dial, keep: true).mesh, c => { if (c.Item2 == 12 && !source.Contains(c)) strange++; });
+        Assert.Equal(0, strange);
+    }
+
+    /// <summary>A picture that runs fast, slow and fast again: a corner moved to its neighbour's coordinate can turn its face over in
+    /// the texture while the face on the plate stays upright - the picture would be mirrored there.</summary>
+    [Theory]
+    [InlineData(85)]
+    [InlineData(95)]
+    public void No_face_is_mirrored_in_the_texture(double dial)
+    {
+        (double, double) Map(int half, double x, double y) => (.01 * (x + Math.Sin(.9 * y)), .01 * (y + Math.Sin(.9 * x)));
+        int Mirrored(BlenderRigAnim.MeshData m, bool inSpace) => Faces(m).Count(f =>
+        {
+            double A(Func<int, double> a, Func<int, double> b) => (a(1) - a(0)) * (b(2) - b(0)) - (b(1) - b(0)) * (a(2) - a(0));
+            double tex = A(k => m.Uv[2 * f.corners[k]], k => m.Uv[2 * f.corners[k] + 1]), space = A(k => m.Positions[3 * m.Faces[f.corners[k]]], k => m.Positions[3 * m.Faces[f.corners[k]] + 1]);
+            return inSpace ? space <= 0 : tex * space <= 0;
+        });
+        var plate = Make(Flat, Map); int before = Mirrored(plate.Mesh, false); var (kept, _) = Cut(plate, dial, keep: true);
+        Assert.Equal(0, before); Assert.Equal(0, Mirrored(kept, true)); Assert.Equal(0, Mirrored(kept, false));
+    }
+
+    /// <summary>A dome shaded as the round surface it stands for. A corner moved to another place takes the direction the surface has
+    /// there, not the one it came with.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(85)]
+    public void A_moved_corner_is_shaded_as_its_new_place(double dial)
+    {
+        double Dome(double x, double y) => -.02 * ((x - 12) * (x - 12) + (y - 8) * (y - 8));
+        double[] Round(int half, double x, double y) { double a = .04 * (x - 12), b = .04 * (y - 8), l = Math.Sqrt(a * a + b * b + 1); return new[] { a / l, b / l, 1 / l }; }
+        double Worst(BlenderRigAnim.MeshData m)
+        {
+            var N = Normals(m); double worst = 1;
+            for (int c = 0; c < m.Faces.Length; c++) { var w = Round(0, m.Positions[3 * m.Faces[c]], m.Positions[3 * m.Faces[c] + 1]); worst = Math.Min(worst, N[3 * c] * w[0] + N[3 * c + 1] * w[1] + N[3 * c + 2] * w[2]); }
+            return worst;
+        }
+        double kept = Worst(Cut(Make(Dome, TwoCharts, Round), dial, keep: true).mesh), blender = Worst(Cut(Make(Dome, TwoCharts, Round), dial, keep: false).mesh);
+        Assert.True(kept > .99999 && blender < .9995, "kept " + kept + ", Blender's " + blender);
+    }
+
+    /// <summary>The corners' directions as the stored shorts mean them on this mesh.</summary>
+    static float[] Normals(BlenderRigAnim.MeshData m)
+    {
+        int nc = m.Faces.Length; var d0 = new short[nc]; var d1 = new short[nc]; for (int k = 0; k < nc; k++) { d0[k] = m.CustomNormal[2 * k]; d1[k] = m.CustomNormal[2 * k + 1]; }
+        return VehicleProbe.BlenderCornerNormals(m.Positions, m.Faces, m.FaceSharp, d0, d1, VehicleProbe.SharpEdgeSet(m.Edges, m.EdgeSharp));
+    }
+
+    /// <summary>Refusals do not pile up: a steep dial on a rough surface with a seam still gets the faces it asked for.</summary>
+    [Theory]
+    [InlineData(90)]
+    [InlineData(96)]
+    public void A_steep_dial_on_a_rough_surface_reaches_its_count(double dial)
+    {
+        double Rough(double x, double y) => 1.2 * Math.Sin(1.7 * x) * Math.Cos(1.3 * y);
+        int faces = Cut(Make(Rough, TwoCharts), dial, keep: true).mesh.Faces.Length / 3, asked = (int)Math.Round(Nx * Ny * 2 * (1 - dial / 100));
+        Assert.InRange(faces, asked - 2, asked);
+    }
+
+    /// <summary>The end of a cut in the corner colours, which the slide knows nothing of: one wedge at the end, two beside it. Moved
+    /// down the line, the end would give one side the other side's colour.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(90)]
+    public void A_colour_line_that_ends_inside_the_plate_keeps_its_colours_apart(double dial)
+    {
+        (double, double) Map(int half, double x, double y) => (.01 * x, .01 * y);
+        var plate = Make(Flat, Map); var m = plate.Mesh; var paint = new byte[4 * m.Faces.Length];
+        foreach (var (half, cs) in Faces(m)) foreach (int c in cs)
+        {
+            bool below = m.Positions[3 * m.Faces[c] + 1] < 8.5f;     // white above; below it the left is red and the right is blue
+            paint[4 * c] = (byte)(!below || half == 0 ? 255 : 0); paint[4 * c + 1] = (byte)(below ? 0 : 255); paint[4 * c + 2] = (byte)(!below || half == 1 ? 255 : 0); paint[4 * c + 3] = 255;
+        }
+        m.Colors.Add(("Col", false, paint));
+        var cut = Cut(plate, dial, keep: true).mesh; var now = cut.Colors.Single().bytes; int red = 0, blue = 0, wrong = 0;
+        foreach (var (half, cs) in Faces(cut)) foreach (int c in cs)
+        {
+            bool r = now[4 * c] > 0 && now[4 * c + 2] == 0, b = now[4 * c] == 0 && now[4 * c + 2] > 0;
+            if (r) red++; if (b) blue++; if (half == 0 ? b : r) wrong++;
+        }
+        Assert.True(red > 0 && blue > 0); Assert.Equal(0, wrong);
+    }
+
+    /// <summary>A flat star whose middle may move onto none of its points (some face would turn over) while one point, almost on the
+    /// middle, may move there: the same edge from its other end. Else the cut takes a point off the outline, at a hundred
+    /// times the cost. Without this the Carrack's surface moved a quarter further.</summary>
+    [Fact]
+    public void A_collapse_refused_one_way_is_tried_the_other_way()
+    {
+        var at = new[] { 0f, 0, 8.9f, 7.8f, 3.4f, 8.3f, -.3f, .6f, -9.5f, 6.3f, -7.6f, .4f, -.9f, -.1f, -9.7f, -2.3f, .9f, -2.2f };
+        var P = new List<float>(); var F = new List<int>(); var E = new List<int>();
+        for (int v = 0; v < 9; v++) { P.Add(at[2 * v]); P.Add(at[2 * v + 1]); P.Add(0); }
+        for (int k = 0; k < 8; k++) { F.AddRange(new[] { 0, 1 + k, 1 + (k + 1) % 8 }); E.AddRange(new[] { 0, 1 + k, 1 + k, 1 + (k + 1) % 8 }); }
+        var uv = F.SelectMany(v => new[] { .01f * at[2 * v], .01f * at[2 * v + 1] }).ToArray();
+        var star = new BlenderRigAnim.MeshData { Vertices = 9, Positions = P.ToArray(), Faces = F.ToArray(), Edges = E.ToArray(), FaceMaterial = new int[8], FaceSharp = new bool[8], Uv = uv, UvAll = new List<float[]> { uv }, Materials = new List<string> { "Hull" } };
+        var (m, _) = Cut(new Plate { Mesh = star }, 12.5, keep: true);
+        Assert.Equal(6, m.Faces.Length / 3);
+        Assert.Equal(Enumerable.Range(0, 9).Where(v => v != 6).Select(v => at[2 * v]).OrderBy(x => x), Enumerable.Range(0, m.Vertices).Select(v => m.Positions[3 * v]).OrderBy(x => x));
+    }
+
+    [Fact]
+    public void A_mesh_without_normals_of_its_own_gets_none()
+        => Assert.Null(Cut(Make(Flat, TwoCharts), 60, keep: true).mesh.CustomNormal);
+
+    /// <summary>An edge whose two faces are each other's back is one the edge collapse declines (met on the Iowa): the cut goes on
+    /// round it.</summary>
+    [Fact]
+    public void A_triangle_with_its_own_back_does_not_stop_the_cut()
+    {
+        var (m, _) = Cut(Make(Flat, TwoCharts, lone: true), 60, keep: true);
+        Assert.InRange(m.Faces.Length / 3, 1, Nx * Ny);
+        Assert.Contains(Enumerable.Range(0, m.Vertices), v => m.Positions[3 * v] > 29);
+    }
+
+    /// <summary>The rope tiers are unwelded soup after a dissolve: no surface to follow. The box leaves them as they were.</summary>
+    [Fact]
+    public void A_rope_tier_is_cut_as_before()
+    {
+        var (a, _) = Cut(Make(Flat, TwoCharts), 60, keep: true, role: "rigging"); var (b, _) = Cut(Make(Flat, TwoCharts), 60, keep: false, role: "rigging");
+        Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces); Assert.Equal(b.Uv, a.Uv);
+    }
+
+    [Fact]
+    public void A_cancel_stops_the_cut_between_two_collapses()
+    {
+        int polls = 0; Cut(Make(Flat, TwoCharts), 60, keep: true, checkpoint: () => polls++);
+        Assert.True(polls > 200, "the collapse itself is not polled: " + polls);
+        int left = polls - 50;
+        Assert.Throws<OperationCanceledException>(() => Cut(Make(Flat, TwoCharts), 60, keep: true, checkpoint: () => { if (--left == 0) throw new OperationCanceledException(); }));
+    }
+
+    // ---------------------------------------------------------------- the box, from the recipe to the argument
+
+    [Theory]
+    [InlineData("", false)]                                 // every recipe before the box
+    [InlineData(",\"reduceKeepTexture\":true", true)]
+    [InlineData(",\"reduceKeepTexture\":false", false)]
+    [InlineData(",\"reduceKeepTexture\":1", false)]         // not a JSON boolean: never a guess
+    public void A_recipe_asks_for_it_by_name_and_the_tag_is_the_only_difference(string field, bool keep)
+    {
+        VehicleRigArgs Read(string f) => VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15" + f + ",\"parts\":[]}").args;
+        List<string> Line(VehicleRigArgs x) { foreach (var r in VehicleRigArgLine.NamesRoles) x.namesFiles[r] = "C:/p/" + r + ".txt"; return VehicleRigArgLine.RigArgv(x).Select(v => v.value).ToList(); }
+        var a = Read(field); Assert.Equal(keep, a.reduceKeepTexture);
+        var line = Line(a);
+        Assert.Equal(keep ? 1 : 0, line.Count(v => v == "reducetexture=keep"));
+        Assert.Equal(Line(Read("")), line.Where(v => v != "reducetexture=keep"));
+        a.fast = true; Assert.DoesNotContain("reducetexture=keep", Line(a));     // the fast path reduces nothing
+    }
+
+    [Theory]
+    [InlineData("reducetexture=keep", true)]
+    [InlineData(" reducetexture=keep\t", true)]
+    [InlineData("reducetexture=off", false)]
+    [InlineData("reducetexture=", false)]
+    public void The_tag_is_read_as_written(string tag, bool keep)
+    {
+        var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "model.glb"; argv[7] = "15"; argv[8] = "0"; argv.Add(tag);
+        Assert.Equal(keep, BlenderVehicleRig.ParseArgs(argv).KeepTexture);
+    }
+
+    static string Repo(params string[] path)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "editor", "VehicleLabWindow.cs"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        return File.ReadAllText(Path.Combine(new[] { dir.FullName }.Concat(path).ToArray()));
+    }
+
+    [Fact]
+    public void The_window_carries_the_box_through_save_load_reset_and_the_argument_line()
+    {
+        string w = Repo("editor", "VehicleLabWindow.cs");
+        Assert.Contains("[SerializeField] bool reduceKeepTexture = false;", w);
+        Assert.Contains("public bool reduceKeepTexture = false;", w);                                   // the recipe: an absent key is Blender's collapse
+        Assert.Equal(2, w.Split(new[] { "reduceKeepTexture = reduceKeepTexture," }, StringSplitOptions.None).Length - 1);   // save, and the argument line
+        Assert.Contains("reduceKeepTexture = r.reduceKeepTexture;", w);                                 // load
+        Assert.Contains("bannerHide = false; reduceKeepTexture = false;", w);                           // New model
+        Assert.Contains("reduceKeepTexture = EditorGUILayout.ToggleLeft(new GUIContent(\"  Keep the texture in place (texture-true reduction)\",", w);
+    }
+
+    /// <summary>Blender has no such cut. Its script says so, and the three places that hold a recipe against Blender's output run
+    /// it without the box - a ticked recipe is compared on everything else, not failed for a difference that is meant.</summary>
+    [Fact]
+    public void The_Blender_route_says_it_does_not_have_it_and_comparisons_leave_it_out()
+    {
+        string script = Repo("editor", "Tools~", "vehicle_rig.py");
+        Assert.Contains("if any(a.strip() == \"reducetexture=keep\" for a in argv):\n    print(\"VEHICLE *** WARNING:", script.Replace("\r\n", "\n"));
+        Assert.Contains("if (blendersCut) w.reduceKeepTexture = false;", Repo("editor", "VehicleLabWindow.cs"));
+        Assert.Equal(2, Repo("editor", "VehicleGenerateAcceptanceTest.cs").Split(new[] { "blendersCut: true" }, StringSplitOptions.None).Length - 1);
+        Assert.Contains("blendersCut: true", Repo("editor", "VehicleLabGateTest.cs"));
+
+        string root = Path.Combine(Path.GetTempPath(), "haf-texreduce-" + Guid.NewGuid().ToString("N").Substring(0, 8)), recipes = Path.Combine(root, "r"); Directory.CreateDirectory(recipes);
+        try
+        {
+            string source = Path.Combine(root, "a.glb").Replace('\\', '/'); File.WriteAllBytes(source, new byte[16]);
+            File.WriteAllText(Path.Combine(recipes, "a.json"), "{\"srcFile\":\"" + source + "\",\"outGlb\":\"" + source + "_Spin.glb\",\"frames\":15,\"reduceKeepTexture\":true,\"parts\":[]}");
+            var output = new StringWriter(); Assert.Equal(0, VehicleRigJobs.Run(new[] { recipes, Path.Combine(root, "w") }, output));
+            Assert.StartsWith("JOB\ta\t", output.ToString()); Assert.DoesNotContain("reducetexture", output.ToString());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}

@@ -255,6 +255,7 @@ public class VehicleLabWindow : EditorWindow
     // hangs from the body bone, keyed in no clip - a banner is always shown where the model has it. On = the Banner bone
     // is a child of the Flag bone, as it always was before: struck (or folded) with the flags while moving.
     [SerializeField] bool bannerHide = false;
+    [SerializeField] bool reduceKeepTexture = false;   // Vertices control's "Keep the texture in place": the weld tiers cut with TextureReduce (2027-01-01)
     // GUN PIVOT: where the Gun bone sits along the assembly — the runtime elevation rotates about it, so this IS
     // the trunnion. 0.5 = bbox centre (unchanged default); an artillery piece wants ~0.4 (measured on the M114).
     [SerializeField] float gunPivot = 0.5f;
@@ -701,6 +702,7 @@ public class VehicleLabWindow : EditorWindow
         public float secondariesReducePct = 0f;   // Secondaries-role decimation percentage (absent-key 0 == the do-nothing default)
         public float caterpillarReducePct = 0f;   // Caterpillar-role reduce percentage (absent-key 0 == the do-nothing default, every recipe before 2026-12-24)
         public float chainReducePct = 0f;      // Chain-role decimation percentage (absent-key 0 == the do-nothing default)
+        public bool reduceKeepTexture = false; // the weld tiers' texture-true cut (absent-key false == Blender's collapse, every recipe before 2027-01-01)
         public float defaultReducePct = 0f;    // Default-role decimation percentage (absent-key 0 == the do-nothing default)
         public bool defaultTwoSided, shroudTwoSided, railingTwoSided, chainTwoSided, turretTwoSided, windowTwoSided, structureTwoSided, bodyTwoSided, deckTwoSided, detailTwoSided, gunTwoSided, secondariesTwoSided;   // a group's Two-sided box (absent-key false == every recipe before 2026-12-03); the keys are VehicleRigArgLine.TwoSidedGroups'
         public bool sailSingleSided, rudderSingleSided;   // the Sail / Rudder row's 2-sided box UNTICKED: the role's parts ship as authored (absent-key false == doubled, as every recipe before 2026-12-18)
@@ -1435,6 +1437,7 @@ public class VehicleLabWindow : EditorWindow
         int nCat = ActiveParts.Count(p => p.role == Role.Caterpillar);
         int nDef = ActiveParts.Count(p => p.role == Role.Default);
         string facingSummary = (doubleSided ? "double-sided" : null);   // "2-sided" is a group's box now (the tiers below)
+        if (reduceKeepTexture) facingSummary = facingSummary == null ? "texture kept in place" : facingSummary + " · texture kept in place";
         if (fixInsideOut) facingSummary = facingSummary == null ? "winding fix" : facingSummary + " · winding fix";
         // Only tiers with parts marked make the header — five always-on entries would drown it.
         string reduceSummary = null;
@@ -1455,6 +1458,13 @@ public class VehicleLabWindow : EditorWindow
                 "For a source whose winding ships partly INVERTED — you see through the near hull wall from outside while the far wall's interior renders. On: islands that provably face the hull's interior (inverted side planking) are REVERSED at export — no extra triangles; everything else keeps the artist's winding, as do marked Sail, Oar, Rudder and Preserve meshes. A Flip-marked part composes with this as an XOR (per island): where this fix flips, the Flip mark cancels it back. Sails are a ROLE (dropdown): mark the canvas instead of relying on any detection — marked sails are double-sided (the Sail row's 2-sided box, ticked unless you untick it) and hide at idle. " +
                 "The ⟲ row marks show each part the fix WOULD reverse, on or off — computed at Probe with the same island scoring, against the whole model's axis (Generate re-judges each merged role mesh against its own axis). The probe judges in the Orientation dialed AT PROBE TIME (it is passed along and applied to the classification math), so after changing Orientation, re-Probe and the verdicts follow."), fixInsideOut);
             EditorGUILayout.LabelField("  Reduction cuts marked parts at Generate (seams welded, then collapse; Rigging: dissolve + collapse) — the previews and the bake all see the slim mesh. The Generate log prints each part's real before/after.", EditorStyles.miniLabel);
+            reduceKeepTexture = EditorGUILayout.ToggleLeft(new GUIContent("  Keep the texture in place (texture-true reduction)",
+                "How the dials below cut. Off: Blender's collapse, which looks at the shape alone - on a flat side every cut is free, so plating lines, portholes and " +
+                "stripes slide and skew, and the shading smears. On: HAF's own collapse, which also weighs how far the picture would slide on the surface, keeps the " +
+                "texture's seams on their lines, and carries the model's own shading (its hard edges stay hard). The same dial leaves the same number of triangles; the " +
+                "file can hold a few percent more vertices, because hard edges are kept, and the outline follows the original slightly less closely. " +
+                "Rigging, Shroud, Railing and Chain, a dial below 0 and the links of a moving tread are cut as before. C# Generate only: on the Blender backend " +
+                "the box does nothing and the log says so. Regenerate + rebake to apply."), reduceKeepTexture);
             EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
             EditorGUILayout.LabelField("  2-sided (the box after a dial): the group's parts keep their role and dial, and every face whose BACK can be seen gets a copy facing the other way. A group without the box shows it greyed: hover it for the reason.", EditorStyles.miniLabel);
             EditorGUILayout.LabelField("  On the Sail and Rudder rows the box is the role's own doubling of EVERY face, ticked as it always was: untick it for a sail or rudder the source already models with both sides, and it ships without the extra layer.", EditorStyles.miniLabel);
@@ -2118,7 +2128,7 @@ public class VehicleLabWindow : EditorWindow
         // The rest of Vertices control (facing fixes + reduce dials) is INERT on the fast path — rigfast
         // exports the source mesh untouched. Not a reject (dials are passive), but say it (PR #28 review:
         // the section silently did nothing on this path since it existed).
-        if (FastPath && (doubleSided || fixInsideOut || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
+        if (FastPath && (doubleSided || fixInsideOut || reduceKeepTexture || riggingReducePct != 0f || structureReducePct != 0f || bodyReducePct != 0f
                          || oarReducePct != 0f || sailReducePct != 0f || rudderReducePct != 0f || wheelReducePct != 0f
                          || flipReducePct != 0f || preserveReducePct != 0f || detailReducePct != 0f || defaultReducePct != 0f || shroudReducePct != 0f || turretReducePct != 0f || gunReducePct != 0f || windowReducePct != 0f || railingReducePct != 0f || chainReducePct != 0f || deckReducePct != 0f || secondariesReducePct != 0f || caterpillarReducePct != 0f || TwoSidedGroupRoles().Count > 0))
             EditorGUILayout.HelpBox("Vertices control (Double-sided, Fix inside-out, every reduce dial and every group's 2-sided box) does not run " +
@@ -2776,7 +2786,7 @@ public class VehicleLabWindow : EditorWindow
             int nFlip = N(Role.Flip);
             if (nFlip > 0) report.Add(($"• {nFlip} part(s) marked Flip: their winding is reversed once at export.", null));
             if (fixInsideOut) report.Add(("• Fix inside-out faces is on: the parts the list marks get their winding corrected.", null));
-            if (gate.reduceWork) report.Add(("• Reduce dials are active: the statistics below project each role's vertices.", null));
+            if (gate.reduceWork) report.Add(("• Reduce dials are active: the statistics below project each role's vertices." + (reduceKeepTexture ? " The texture is kept in place." : ""), null));
             if (gate.wantBright) report.Add(($"• Brightness is changed: first model ×{model1Bright:0.##}{(gate.hasModel2 ? $", second model ×{model2Bright:0.##}" : "")}.", null));
         }
 
@@ -3049,7 +3059,7 @@ public class VehicleLabWindow : EditorWindow
         rockDegrees = 0f; rockFrames = 120; rockAxisChoice = 0; rockHeading = 0f; rockPitchDeg = 2.4f; rockRollCycles = 1; rockPitchCycles = 1; rockPitchPhase = 90f; waveEnabled = false; foldSpin = true; foldWave = false; foldOrient = false; foldParts = true; foldOars = false; foldReduce = false; foldTrails = false; modelRot = Vector3.zero;
         // 0.5.4/0.5.5 fields (review find 2026-09-06: "new model" silently carried a 95% reduce or a tuned
         // stroke into the next model) — reset to the live defaults, same values as a fresh window.
-        doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false; bannerHide = false;
+        doubleSided = false; fixInsideOut = false; sailSingleSided = false; rudderSingleSided = false; bannerHide = false; reduceKeepTexture = false;
         oarSweepDeg = 24f; oarDipDeg = 18f; oarFrames = 24; oarBladeRollDeg = 0f; oarLiftDeg = 0f; oarRakeDeg = 0f; oarPivotPct = 30f; oarLengthPct = 100f;
         riggingReducePct = 75f; structureReducePct = 50f; bodyReducePct = 0f; oarReducePct = 0f; sailReducePct = 0f; rudderReducePct = 0f; wheelReducePct = 0f; flipReducePct = 0f; preserveReducePct = 0f; defaultReducePct = 0f; detailReducePct = 0f; shroudReducePct = 0f; turretReducePct = 0f; gunReducePct = 0f; windowReducePct = 0f; railingReducePct = 0f; chainReducePct = 0f; deckReducePct = 0f; secondariesReducePct = 0f; caterpillarReducePct = 0f; defaultTwoSided = shroudTwoSided = railingTwoSided = chainTwoSided = turretTwoSided = windowTwoSided = structureTwoSided = bodyTwoSided = deckTwoSided = detailTwoSided = gunTwoSided = secondariesTwoSided = false; sailFoldIdle = false; sailFoldFrames = 12; sailFoldAngleDeg = 270f; sailFoldReverse = false; sailFoldSag = 0f; flagFoldOn = false; flagFoldDeg = 0f; flagFoldFrames = 12; srcFile2 = ""; model2Off = Vector3.zero; model2Rot = Vector3.zero; model2Scale = Vector3.one; model1Bright = 1f; model2Bright = 1f;
         // …and the pre-0.5.4 generation dials the reset had ALWAYS skipped (review round 2): a tuned trail
@@ -3180,6 +3190,7 @@ public class VehicleLabWindow : EditorWindow
         srcFile = srcFile, outGlb = outGlb, frames = frames, axisChoice = axisChoice, minVerts = minVerts, degrees = degrees,
         parts = parts, boneParts = boneParts, useSourceRig = useSourceRig, treadAdvCells = treadAdvCells, treadCellsPerLink = treadCellsPerLink,
         // orientation + tread isolation + wave rock — the rest of what the bake command consumes
+        reduceKeepTexture = reduceKeepTexture,
         tracksStatic = tracksStatic, treadMode = treadMode, treadFollowWheels = treadFollowWheels, treadLinkCount = VehicleLabRules.TreadLinkCount(treadLinkCount), wheelCentre = wheelCentre, wheelGroup = wheelGroup, spinEnabled = spinEnabled, doubleSided = doubleSided, fixInsideOut = fixInsideOut, sailSingleSided = sailSingleSided, rudderSingleSided = rudderSingleSided, oarSweepDeg = oarSweepDeg, oarDipDeg = oarDipDeg, oarFrames = oarFrames, oarBladeRollDeg = oarBladeRollDeg, oarLiftDeg = oarLiftDeg, oarRakeDeg = oarRakeDeg, oarPivotPct = oarPivotPct, oarLengthPct = oarLengthPct, riggingReducePct = riggingReducePct, structureReducePct = structureReducePct, bodyReducePct = bodyReducePct, oarReducePct = oarReducePct, sailReducePct = sailReducePct, rudderReducePct = rudderReducePct, wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, defaultReducePct = defaultReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct, windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultTwoSided = defaultTwoSided, shroudTwoSided = shroudTwoSided, railingTwoSided = railingTwoSided, chainTwoSided = chainTwoSided, turretTwoSided = turretTwoSided, windowTwoSided = windowTwoSided, structureTwoSided = structureTwoSided, bodyTwoSided = bodyTwoSided, deckTwoSided = deckTwoSided, detailTwoSided = detailTwoSided, gunTwoSided = gunTwoSided, secondariesTwoSided = secondariesTwoSided, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag, flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, bannerHide = bannerHide, srcFile2 = srcFile2, model2Off = model2Off, model2Rot = model2Rot, model2Scale = 1f, model2ScaleXYZ = model2Scale, model1Bright = model1Bright, model2Bright = model2Bright, tailAxisChoice = tailAxisChoice, tailYawAdj = tailYawAdj, tailPitchAdj = tailPitchAdj, modelRot = modelRot, waveEnabled = waveEnabled,
         trailSpreadDeg = trailSpreadDeg, trailFrames = trailFrames, gunPivot = gunPivot, gunDeployElev = gunDeployElev, recoilDist = recoilDist, recoilFrames = recoilFrames, recoilLead = recoilLead, rollBack = rollBack, rollFrames = VehicleLabRules.RollFrames(rollFrames),
         rockDegrees = rockDegrees, rockFrames = rockFrames, rockAxisChoice = rockAxisChoice, rockHeading = rockHeading,
@@ -3423,6 +3434,7 @@ public class VehicleLabWindow : EditorWindow
             flagFoldOn = r.flagFoldOn;   // absent-key false == the naval strike (ships unchanged)
             flagFoldDeg = Mathf.Clamp(r.flagFoldDeg, -175f, 175f); flagFoldFrames = r.flagFoldFrames <= 0 ? 12 : r.flagFoldFrames;   // in fold mode, angle 0 == stays deployed
             bannerHide = r.bannerHide;   // absent-key false == the banners always shown
+            reduceKeepTexture = r.reduceKeepTexture;   // absent-key false == Blender's collapse
             srcFile2 = (r.srcFile2 ?? "").Trim(); model2Off = r.model2Off; model2Rot = r.model2Rot;
             // legacy uniform x per-axis, component-wise: an old recipe (no per-axis key) keeps its number on all three axes,
             // a new one (legacy written as 1) is simply its per-axis value; non-positive on either side counts as 1.
@@ -4019,7 +4031,7 @@ public class VehicleLabWindow : EditorWindow
         wheelReducePct = wheelReducePct, flipReducePct = flipReducePct, preserveReducePct = preserveReducePct, detailReducePct = detailReducePct, shroudReducePct = shroudReducePct, turretReducePct = turretReducePct, gunReducePct = gunReducePct,
         twoSidedFile = twoSidedFile, chainMarked = ActiveParts.Any(p => p.role == Role.Chain), deckMarked = ActiveParts.Any(p => p.role == Role.Deck), secondariesMarked = ActiveParts.Any(p => p.role == Role.Secondaries),
         secWheelsMarked = ActiveParts.Any(p => p.role == Role.SecondaryWheel),
-        bannersMarked = ActiveParts.Any(p => p.role == Role.Banner), bannerHide = bannerHide,
+        bannersMarked = ActiveParts.Any(p => p.role == Role.Banner), bannerHide = bannerHide, reduceKeepTexture = reduceKeepTexture,
         windowReducePct = windowReducePct, railingReducePct = railingReducePct, chainReducePct = chainReducePct, deckReducePct = deckReducePct, secondariesReducePct = secondariesReducePct, caterpillarReducePct = caterpillarReducePct, defaultReducePct = defaultReducePct, sailFoldIdle = sailFoldIdle, sailFoldFrames = sailFoldFrames, sailFoldAngleDeg = sailFoldAngleDeg, sailFoldReverse = sailFoldReverse, sailFoldSag = sailFoldSag,
         flagFoldOn = flagFoldOn, flagFoldDeg = flagFoldDeg, flagFoldFrames = flagFoldFrames, srcFile2 = srcFile2, model2OffX = model2Off.x, model2OffY = model2Off.y, model2OffZ = model2Off.z,
         model2RotX = model2Rot.x, model2RotY = model2Rot.y, model2RotZ = model2Rot.z, model2ScaleX = model2Scale.x, model2ScaleY = model2Scale.y, model2ScaleZ = model2Scale.z,
@@ -4110,7 +4122,7 @@ public class VehicleLabWindow : EditorWindow
     internal static bool GenerateHeadless(string recipePath, string workDirRel, out string stdout, out string statusText, out string outGlbPath)
         => GenerateHeadless(recipePath, workDirRel, null, out stdout, out statusText, out outGlbPath, out _, out _);
 
-    internal static bool GenerateHeadless(string recipePath, string workDirRel, string routeOverride, out string stdout, out string statusText, out string outGlbPath, out string actualRoute, out string fallback)
+    internal static bool GenerateHeadless(string recipePath, string workDirRel, string routeOverride, out string stdout, out string statusText, out string outGlbPath, out string actualRoute, out string fallback, bool blendersCut = false)
     {
         stdout = ""; statusText = ""; outGlbPath = ""; actualRoute = ""; fallback = "";
         var w = CreateInstance<VehicleLabWindow>();
@@ -4127,7 +4139,11 @@ public class VehicleLabWindow : EditorWindow
             try { if (File.Exists(outGlbPath)) File.Delete(outGlbPath); } catch { }
             w.outGlb = outGlbPath;
             if (routeOverride != null) w.generateRoute = BlenderVehicleRigInProcess.NormalizeRoute(routeOverride);
+            // blendersCut: a run held against Blender's output. "Keep the texture in place" is the C# route's alone, so a recipe with
+            // the box ticked is compared without it - everything else of the recipe still is
+            bool keepTexture = w.reduceKeepTexture; if (blendersCut) w.reduceKeepTexture = false;
             w.Vehicleize();
+            w.reduceKeepTexture = keepTexture;
             actualRoute = w.lastGenerateRoute; fallback = w.lastGenerateFallback;
             stdout = w.lastStdout; statusText = w.status;
             bool ok = w.status.StartsWith("DONE", StringComparison.Ordinal) && File.Exists(outGlbPath);
