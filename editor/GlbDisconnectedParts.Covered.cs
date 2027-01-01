@@ -187,13 +187,15 @@ public static partial class GlbDisconnectedParts
         //   models): welding crumples small parts into faces lying every way, and those stopped the rays of faces in
         //   plain view - on the Wespe at 2 permille, 298 of the 3,172 faces left out could still be seen from above 15
         //   degrees, one of them over 168 pixels; with fronts only, all seven of that face's points get out.
-        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz, double maxDistance)
+        //   `eitherSide` stops on both (2026-12-31, ShowsOnlyItsBacks): there the winding is what is in question, so a
+        //   triangle may not be read as see-through for the way it is wound.
+        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz, double maxDistance, bool eitherSide)
         {
             double e1x = seg[o + 3] - seg[o], e1y = seg[o + 4] - seg[o + 1], e1z = seg[o + 5] - seg[o + 2];
             double e2x = seg[o + 6] - seg[o], e2y = seg[o + 7] - seg[o + 1], e2z = seg[o + 8] - seg[o + 2];
             double px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
             double det = e1x * px + e1y * py + e1z * pz;   // = -(normal . direction): negative when the triangle faces where the ray goes
-            if (det > -1e-18) return false;
+            if (eitherSide ? Math.Abs(det) < 1e-18 : det > -1e-18) return false;
             double inv = 1.0 / det;
             double tx = ox - seg[o], ty = oy - seg[o + 1], tz = oz - seg[o + 2];
             double u = (tx * px + ty * py + tz * pz) * inv; if (u < -1e-9 || u > 1 + 1e-9) return false;
@@ -207,7 +209,7 @@ public static partial class GlbDisconnectedParts
         /// `skipSeg` leaves whole segments out (per segment),
         /// `skipTri` triangles of the FIRST segment (per triangle); null = none. `maxDistance` limits the ray parameter
         /// (a world-space distance for a unit direction); infinity preserves the unbounded visibility query.</summary>
-        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri, double maxDistance = double.PositiveInfinity)
+        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri, double maxDistance = double.PositiveInfinity, bool eitherSide = false)
         {
             if (Empty) return false;
             int[] st = Stack(); int sp = 0; st[sp++] = 0;
@@ -230,7 +232,7 @@ public static partial class GlbDisconnectedParts
                 {
                     int s = RefSeg[i], t = RefTri[i];
                     if ((skipSeg != null && skipSeg[s]) || (skipTri != null && s == 0 && skipTri[t])) continue;
-                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz, maxDistance)) return true;
+                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz, maxDistance, eitherSide)) return true;
                 }
             }
             return false;

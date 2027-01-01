@@ -22,6 +22,17 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   A pawn definition without a number (`Era2_Common_Lembos`) is a name like any other. What an author chose is information now, not a
   warning: a formation replaced in the Formation Override window, a switched-off era grid, a technology in the Tech Requires
   All list with one prerequisite. A link for one unit that changes a formation of others is still a warning.
+- **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
+  secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
+  under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329
+  faces, 116 twins in front / 65 behind) under the rule of 2026-09-24 that an undecided double wall is left as authored.
+  That rule stays. With **Turn double walls stored inside out** ticked (off by default) the fuse first asks what the sheet
+  shows the game's cameras, and from below and level from the four sides. Backs and next to no fronts: turned. Unticked,
+  the fuse writes what it always wrote and the report counts such sheets. On the Rodina 2,420 sheets; from ten directions 1,069 see-through cells closed and
+  none opened. A first cut that asked straight views only was refused by a review before it was pushed: it turned right
+  floors under a roof and right inner skins of gun tubs. A second review found three faults with the box ticked, fixed before the merge: a turn the report promised and a
+  narrow brim took back, faces turned into the plane of another part's front, and a lower deck turned for what it shows from below. See docs/Testing.md,
+  *A double wall stored inside out*.
 - **A detector can fail, or detect double (2026-12-31; not yet seen in the game).** `"criticalDetection"` in
   `haf_naval_stealth.json` has four numbers: the chance of a critical failure and what the detection is multiplied by then
   (example: 0.1 and 0), and the same for a critical success (0.1 and 2). Every unit, aircraft on patrol and district rolls for
