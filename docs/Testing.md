@@ -844,6 +844,10 @@ without Blender. Replay leaves the push stamp alone, and the push accepts stamps
 `Tests/test_blender_oracle.py`
 (46 cases, the parity mode and CI) holds the record's key, relocation, integrity and the wrapper's modes.
 
+**The FBX reader drill and running Bake Tests (2027-01-01).** The Bake Tests make `Assets/FactorySource/__smoketest__<name>` for
+a throwaway bake and delete it again. A push that ran beside them listed such a file, found it gone when the reader came to
+it, and failed. `tools/fbx_drill.sh` leaves the files of `FactorySource/__*` out and says how many.
+
 **The gate times its own shell first (2027-01-01).** On the author's PC a start of `bash.exe` has gone from 30 ms to between 0.4 and
 4.8 seconds several times after days of uptime, while `sh.exe`, the same bytes, stayed near 20 to 110 ms. The gate starts bash
 hundreds of times: pushes took 80 to 107 minutes that day and about 23 after a restart of the PC. The gate now prints
