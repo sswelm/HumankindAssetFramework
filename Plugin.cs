@@ -243,7 +243,9 @@ namespace HumankindAssetFramework
                 typeof(Hk_TechCardArt),          // TECHNOLOGIES: the image of a tech screen card stands where the Tech Tree window put it (haf_tech_card_art.json); display only, main thread (2026-12-20)
                 typeof(Hk_YieldClusterRecode),   // YIELD ICONS: small amounts as that many icons - a recoded copy of the packed tile yields goes to the GPU; the game's own array is never written (2026-12-10)
                 typeof(Hk_NavalStealthRule),     // STEALTH: a hidden army loses stealth to the regular detection, the naval one, the air one or the highest of those that find its units (haf_naval_stealth.json); inert without the file (2026-12-29)
-                typeof(Hk_NavalStealthAirStrike), // STEALTH: hidden aircraft lose the hostile air detection of the territory they strike before they strike, and at 0 the strike is seen; inert without the file (2026-12-30)
+                typeof(Hk_NavalStealthAirStrike), // STEALTH: a strike by hidden aircraft is seen when hostile air detection at the target finds them, and it costs them that much stealth; inert without the file (2026-12-31)
+                typeof(Hk_NavalStealthStrikeReport), // STEALTH: the report of a strike that nobody found is anonymous also when anti-air or a patrol fired at it (the game then names the striker); inert without the file (2026-12-31)
+                typeof(Hk_NavalStealthLandShown), // STEALTH: the land value the game copies for its screens, and the empire it names, count the NUMBER of units ("unitQuantity" in the file; the game counts the best unit alone); inert while that is 0 (2026-12-30)
                 typeof(Hk_NavalStealthTable),    // STEALTH: every empire's naval and air detection per territory, computed on the simulation thread in front of the game's copy for the Intelligence screen; and the check of the file's names (2026-12-29)
                 typeof(Hk_NavalStealthPin),      // STEALTH: the Intelligence screen's pin shows the naval and air values under the regular one; display only, main thread (2026-12-29)
                 typeof(Hk_NavalStealthPopupAsk), // STEALTH: remembers which territory the pin's popup asked about (the game clears the request before it fills the popup); display only, main thread (2026-12-30)
@@ -552,20 +554,20 @@ namespace HumankindAssetFramework
             // --- A detection value for ships and one for aircraft (Patches/NavalStealthPatch.cs). File-driven and inert without
             //     haf_naval_stealth.json, so it defaults ON like TechRequireAll. ---
             NavalStealthOn = Config.Bind("Stealth", "NavalStealthDetection", true,
-                "File-driven naval and air detection: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
-                "down by the regular stealth detection (\"land\"), the naval one, the air one or the highest of several (per class: land, sea, air; and per " +
-                "unit), and who gives naval and air detection (a share of the regular detection per class, a fixed value per unit, district or " +
-                "infrastructure). Hidden aircraft are also looked at where they strike. The Intelligence screen shows both values behind the regular one. Changes the simulation: in multiplayer every player " +
+                "File-driven naval, air and security detection: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
+                "down by the regular stealth detection (\"land\"), the naval one, the air one, the security one (police, secret services) or the highest of several (per class: land, sea, air; and per " +
+                "unit), and who gives naval, air and security detection (a share of the regular detection per class, a fixed value per unit, district or " +
+                "infrastructure), and whether more units detect more. Hidden aircraft are also looked at where they strike. The Intelligence screen shows the values behind the regular one. Changes the simulation: in multiplayer every player " +
                 "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
                 "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
             NavalStealthPinText = Config.Bind("Stealth", "NavalStealthPinText", NavalStealthRules.DefaultPinText,
-                "How a territory's round pin on the Intelligence screen shows its naval and air detection: {0} is the game's own text (the " +
-                "regular value), {1} the naval value, {2} the air value, \\n a new line. Plain text or the game's own text markup: an inline symbol such as " +
+                "How a territory's round pin on the Intelligence screen shows its naval and air detection: {0} is the regular value (the " +
+                "game's own text, without its detection sign), {1} the naval value, {2} the air value, {3} the security value (while the file has one; the text below then becomes two rows of two), \\n a new line. Plain text or the game's own text markup: an inline symbol such as " +
                 "[StealthDetection] or [DetectionRange], a colour as <c=6EC6FF>..</c>. The pin is small: a line that does not fit is cut by " +
-                "the game and ends in a dot. Shown only where one of the two is above 0. Empty = not shown on the pin. Display only.");
+                "the game and ends in a dot. Shown only where one of them is above 0. Empty = not shown on the pin. Display only.");
             NavalStealthLabelText = Config.Bind("Stealth", "NavalStealthLabelText", NavalStealthRules.DefaultLabelText,
-                "The same for the pin's popup and for the selected territory's line. There a value of 0 is shown too. Empty = no naval " +
-                "and air value and no explanation in the popup, and none in the line. Display only.");
+                "The same for the pin's popup and for the selected territory's line (the popup's line gets smaller letters when it is too wide). {3} is the security value here too (while the file has one; a text without it gets it at the end). There a value of 0 is shown too. Empty = none of " +
+                "the added values and no explanation in the popup, and none in the line. Display only.");
 
             YieldIconsOn = Config.Bind("YieldIcons", "YieldIconStyle", true,
                 "Restyle the map's tile yield icons (food, industry, money, science, influence, faith, stability) from " + YieldIconRules.FileName + " in BepInEx/config: " +

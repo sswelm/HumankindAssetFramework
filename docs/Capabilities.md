@@ -306,13 +306,16 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   facing north, so from behind they are upside down. HAF keeps each one on its tile and upright on the screen at any
   heading. On by default with free rotation; `TurnYieldIconsWithMap = false` in the config leaves them as the game
   draws them ([Camera-Rotation → The yield icons](Camera-Rotation.md#the-yield-icons)).
-- **Ships and aircraft can have a detection value of their own (2026-12-30; run on the game's own stealth code, the
+- **Ships, aircraft and spies can have a detection value of their own (2026-12-30; run on the game's own stealth code, the
   rule not yet seen in the game).** The game wears every hidden army down with one detection value. With
-  `haf_naval_stealth.json` there are three (land, naval, air): the file says which finds which units (per class: land,
-  sea, air; and per unit: one of them, or the highest of several) and who gives the naval and the air one (per class a
-  share of the regular detection, per unit, district or infrastructure a fixed value). Hidden aircraft lose the air
-  detection of the territory they strike before the strike, and with none left the victim knows who did it (nuclear
-  strikes are left alone): the unmodded game never looks at the detection there. The Intelligence screen shows both values with the regular one. Not covered: the AI's
+  `haf_naval_stealth.json` there are up to four (land, naval, air, security: the police): the file says which finds which units (per class: land,
+  sea, air; and per unit: one of them, or the highest of several) and who gives the added ones (per class a
+  share of the regular detection, per unit, district or infrastructure a fixed value). A strike by
+  hidden aircraft is anonymous unless hostile air detection at the target finds them (nuclear
+  strikes are left alone): the unmodded game never looks at the detection there. In the unmodded game only the best
+  unit in a territory detects; a factor in the file (`unitQuantity.diminishingFactor`, one for all or one per value) makes every further unit count
+  for that part of the one before it, for all the values. A threshold per hidden unit (`stealthThreshold`) is taken off every
+  detector first, so that outdated ones no longer find a modern submarine. The Intelligence screen shows them with the regular one. Not covered: the AI's
   planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
   when a submarine and a spy share a territory, and a bonus to naval or air detection alone
   ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).
@@ -340,7 +343,7 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   dragging in the queue, the AI and multiplayer are not. See
   [Editor Tools → Tech Requires All](Editor-Tools.md#utilities-diagnostics--safety).
   *Naval stealth detection (2026-12-29).* Inert until `haf_naval_stealth.json` exists. With the file, which
-  detection value wears a hidden army down depends on its units, so in multiplayer every player needs the same file.
+  detection value wears a hidden army down depends on its units, and the number of detecting units can count, so in multiplayer every player needs the same file.
   Unlike the list it leaves nothing in a save: the naval and air values are computed when they are asked for, and a save made with
   the file loads as a vanilla game without it. See [Naval-Stealth-Detection](Naval-Stealth-Detection.md).
 - **Game updates fail loud, not silent.** HAF binds to the game's types by name via reflection (the cost of no source

@@ -212,12 +212,13 @@ history and shipped examples.
   The turning was seen in the game 2026-12-28 (then switched on by hand). The tile yield icons turn with the map,
   so they stay upright on the screen (built 2026-12-29, not yet seen in the game; `TurnYieldIconsWithMap = false`
   leaves them facing north). See [Camera-Rotation.md](docs/Camera-Rotation.md).
-- **Ships and aircraft get a detection value of their own** — the game finds every hidden army with one stealth detection value,
+- **Ships, aircraft and spies get a detection value of their own** — the game finds every hidden army with one stealth detection value,
   so a spy catcher finds a submarine as fast as a destroyer does. With `haf_naval_stealth.json` there are
-  three values, land, naval and air: the file says which units each value finds (per class: land, sea, air; and per
-  unit) and who gives the naval and the air one (a share of the regular detection per class, a fixed value per unit,
-  district or infrastructure),
-  and the Intelligence screen shows both with the regular value. Changes the simulation, so every player in a
+  up to four values, land, naval, air and security (police): the file says which units each value finds (per class: land, sea, air; and per
+  unit) and who gives the added ones (a share of the regular detection per class, a fixed value per unit,
+  district or infrastructure), whether more units in a territory detect more than the best one alone, how hard a hidden
+  unit is to find for outdated detectors, and whether the victim of an air strike learns who it was,
+  and the Intelligence screen shows them with the regular value. Changes the simulation, so every player in a
   multiplayer game needs the same file; inert without the file; nothing is saved. Run on the game's own stealth code
   by the push gate; in the game the numbers on the screen have been seen, the rule not yet. See [Naval-Stealth-Detection.md](docs/Naval-Stealth-Detection.md).
 
