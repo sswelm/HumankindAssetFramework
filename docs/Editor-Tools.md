@@ -921,8 +921,8 @@ The window and the game read, limit and write the file with the same source code
   opposite skin close to most of its faces, some in front and some behind, is left the way its author wound it. Ticked, it
   is first asked what it shows the game's cameras (straight above and 24 slanted directions), and from straight below and
   level from the four sides, against the whole model, each face at its centroid. Backs on at least a twentieth of its
-  surface, and ten times as much as fronts, turn it whole (`a double wall wound inside out`); a back lying on another
-  surface's front does not count as seen, and glass hides nothing. A sheet nothing outside can see, one that shows its
+  surface as the cameras see it, and ten times as much as fronts, turn it whole (`a double wall wound inside out`); a back lying on another
+  surface's front does not count as seen and keeps its winding when the rest is turned, and glass hides nothing. A sheet nothing outside can see, one that shows its
   fronts as well, and one whose own winding is mixed are kept. Unticked, all of them are kept and the report's
   `double walls wound inside out:` line counts the ones the box would turn. A part *double-sided by duplication* (every
   face twice, wound both ways) is kept as two copies through the weld, so each is judged and emitted whole — welded

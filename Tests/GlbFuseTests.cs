@@ -1981,6 +1981,93 @@ public partial class GlbFuseTests
         Assert.Equal(ticked ? 10 : 0, TurretFacesOut(fused, "Fused_C", 600));
     }
 
+    // ---- what the review of PR #436 found with the box ticked ----
+    [Fact]
+    public void A_narrow_brim_open_to_the_sky_does_not_take_the_turn_of_a_double_wall_back()
+    {
+        // the inside-out turret with its roof in another part and a brim 1.5 wide on top of one wall: two up-facing faces, a
+        // hundredth of the sheet, outvoted thirty views, and the unticked report had promised the turn
+        var parts = new List<Part> { Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false) };
+        parts.AddRange(Turret(true).Where((p, i) => i != 1));
+        parts.Add(Level("Turret", -1.5f, 0, 0, 40, 40, down: false));
+        parts.Add(Patch("Roof", D(0, 40.5, 0), D(40, 0, 0), D(0, 0, 40), D(0, 1, 0), 1, 1));
+        byte[] glb = BuildGlb(parts.ToArray()); int[] nodes = { 2, 3, 4, 5, 6 };
+        Assert.Contains(GlbDisconnectedParts.FuseNodes(glb, nodes, 0.0).Details, d => d.Contains(LeftLine));
+        var r = FuseTurning(glb, nodes);
+        Assert.Contains(r.Details, d => d.Contains(TurnedLine));
+        Assert.DoesNotContain(r.Details, d => d.Contains("a reversal would turn them down"));
+        var walls = FusedFaces(r, "Turret_Fused").Where(f => OnTheShell(f.c) && Math.Abs(f.n[1]) < 0.5).ToList();
+        Assert.Equal(8, walls.Count);
+        foreach (var (c, n) in walls) Assert.True(Outward(c, n) > 0, "the wall at " + string.Join(",", c) + " still faces in");
+    }
+
+    [Theory]
+    [InlineData(0, false, 0.0)]
+    [InlineData(1, false, 0.0)]
+    [InlineData(2, false, 0.0)]
+    [InlineData(0, true, 0.0)]
+    [InlineData(0, true, 0.00001)]
+    public void The_faces_of_a_turned_double_wall_that_lie_on_a_front_keep_their_winding(int missing, bool sameGroup, double weld)
+    {
+        // the room under a skin in its own plane, one wall of that skin missing: the open wall shows its backs and turns the
+        // sheet; the three walls under the skin must not come to look the same way as the skin in one plane. (Not the wall at z 40: its locker stands before it.)
+        var room = Ring("Tub", 0, 40, -1).Concat(new[] { Across(0.08, -1), Across(40.08, 1) }).ToList();
+        var skin = Ring("Skin", 0, 40, 1, 3).Concat(new[] { Patch("Skin", D(0, 40, 0), D(40, 0, 0), D(0, 0, 40), D(0, 1, 0), 3, 3) }).ToList();
+        skin.RemoveAt(missing);
+        var parts = new List<Part> { Box("Hull", 400, -200, -450, -400, inward: false), Box("Hull", 400, -200, -450, 0, inward: false) };
+        parts.AddRange(room); parts.AddRange(skin);
+        var r = GlbDisconnectedParts.FuseNodes(BuildGlb(parts.ToArray()), Enumerable.Range(2, room.Count + (sameGroup ? skin.Count : 0)).ToArray(), weld, null, false, false, false, true);
+        string line = r.Details.First(d => d.Contains("double walls wound inside out: "));
+        // the wall without a skin faces out; on the others the inner wall (32 faces of area 50; the skin's 18 are larger) still faces in
+        int WallOf(double[] c) => Math.Abs(c[0]) < 1e-3 ? 0 : Math.Abs(c[0] - 40) < 1e-3 ? 1 : Math.Abs(c[2]) < 1e-3 ? 2 : Math.Abs(c[2] - 40) < 1e-3 ? 3 : -1;
+        var k = new[] { -1.0, 1.0, -1.0, 1.0 };
+        var found = FusedFaces(r, "Tub_Fused").Select(f => (wall: WallOf(f.c), f.n)).Where(f => f.wall >= 0).Select(f => (f.wall, outward: k[f.wall] * (f.wall < 2 ? f.n[0] : f.n[2]) > 0)).ToList();
+        Assert.Equal(32, found.Count(f => f.wall == missing && f.outward));
+        Assert.Equal(0, found.Count(f => f.wall == missing && !f.outward));
+        for (int w = 0; w < 4; w++) if (w != missing) Assert.Equal(sameGroup ? 18 : 0, found.Count(f => f.wall == w && f.outward));
+        Assert.Contains("but for 96 face(s) lying on another surface's front, which keep their winding", line);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(4, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void A_deck_seen_through_a_hatch_is_not_turned_for_what_it_shows_from_below(int cut, bool bottom)
+    {
+        // a waterline hull: sides, an upper deck with a hatch, no bottom. The right lower deck shows its backs from below, and its
+        // fronts through the hatch at no face's centroid when it is cut coarsely
+        var parts = new List<Part> { Box("Far", 400, -600, -450, -400, inward: false), Box("Far", 400, -600, -450, 0, inward: false),
+            Patch("Floor", D(0, 20, 0), D(40, 0, 0), D(0, 0, 40), D(0, 1, 0), cut, cut),
+            Patch("Floor", D(0, 19.9, 0), D(20, 0, 0), D(0, 0, 40), D(0, -1, 0), cut, cut),
+            Patch("Floor", D(20, 20.1, 0), D(20, 0, 0), D(0, 0, 40), D(0, -1, 0), cut, cut) };
+        parts.AddRange(Ring("Sides", 0, 60, 1, 2));
+        parts.Add(Patch("Deck", D(0, 60, 0), D(2, 0, 0), D(0, 0, 40), D(0, 1, 0), 1, 1));
+        parts.Add(Patch("Deck", D(12, 60, 0), D(28, 0, 0), D(0, 0, 40), D(0, 1, 0), 1, 1));
+        parts.Add(Patch("Deck", D(2, 60, 0), D(10, 0, 0), D(0, 0, 2), D(0, 1, 0), 1, 1));
+        parts.Add(Patch("Deck", D(2, 60, 12), D(10, 0, 0), D(0, 0, 28), D(0, 1, 0), 1, 1));
+        if (bottom) parts.Add(Patch("Bottom", D(0, 0, 0), D(40, 0, 0), D(0, 0, 40), D(0, -1, 0), 1, 1));
+        var r = FuseTurning(BuildGlb(parts.ToArray()), new[] { 2, 3, 4 });
+        Assert.Contains(r.Details, d => d.Contains("double wall, kept as authored"));
+        Assert.DoesNotContain(r.Details, d => d.Contains("double walls wound inside out"));
+        var floor = FusedFaces(r, "Floor_Fused").Where(f => Math.Abs(f.c[1] - 20) < 1e-3).ToList();
+        Assert.Equal(2 * cut * cut, floor.Count);
+        foreach (var (c, n) in floor) Assert.True(n[1] > 0, "the lower deck at x " + c[0] + " was turned down");
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void The_double_wall_box_reaches_a_skinned_part(bool ticked, bool atBind)
+    {
+        byte[] glb = SkWithSkin(LinedTurret(true), true, atBind ? SkRig.AtBind : new SkRig(), TurretNodes);
+        var r = GlbDisconnectedParts.FuseNodes(glb, TurretNodes, 0.0, null, false, false, false, ticked);
+        Assert.Contains(r.Details, d => d.Contains(ticked ? TurnedLine : LeftLine));
+    }
+
     [Fact]
     public void A_deck_joined_to_the_walls_above_it_shows_its_front_to_the_sky_and_is_not_recoloured()
     {

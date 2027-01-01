@@ -68,7 +68,7 @@ public static partial class GlbDisconnectedParts
         Dictionary<PositionKey, List<int>> twinCells; Dictionary<PositionKey, float[]> twinPacked; Vec3[] twinCentres; Vec3?[] twinUnit;
         double[] twinRadius; double[] twinBest; double[] twinProj; int[] twinBestG; System.Collections.Concurrent.ConcurrentBag<int[]> twinSeenPool;
         // MeasureTwins
-        int[][] twinStats; bool[] deckDownSheet; double[] twinDist; double[] twinStraight; int[] enclosingIsland;
+        int[][] twinStats; bool[] deckDownSheet; bool[] doubleWallSheet; double[] twinDist; double[] twinStraight; int[] enclosingIsland;
         // LeaveOutHiddenTwins
         bool[] drop;
         // LiftLayersClear

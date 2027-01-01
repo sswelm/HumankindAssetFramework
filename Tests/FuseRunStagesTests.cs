@@ -109,7 +109,7 @@ public class FuseRunStagesTests
     }
 
     [Fact]
-    public void The_ten_arguments_reach_the_run_in_order_from_PlanFuse_through_PlanFuseCore_to_the_fields()
+    public void The_eleven_arguments_reach_the_run_in_order_from_PlanFuse_through_PlanFuseCore_to_the_fields()
     {
         var parts = FuserParts(EditorSources.Value).ToArray();
         var methods = parts.SelectMany(part => part.Members.OfType<MethodDeclarationSyntax>());

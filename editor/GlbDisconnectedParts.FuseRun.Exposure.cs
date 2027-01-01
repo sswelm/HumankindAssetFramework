@@ -205,12 +205,15 @@ public static partial class GlbDisconnectedParts
         bool LiesOnAFront(int f) => LiesOnAFront(f, new Vec3 { X = 0, Y = 1, Z = 0 });
 
         // ...and the same question toward any side: a ray along `toward` from a hair behind the face.
-        bool LiesOnAFront(int f, Vec3 toward)
+        bool LiesOnAFront(int f, Vec3 toward) => LiesOnAFront(f, toward, null);
+
+        // `own`: the group's own faces to ask, null for those as they stood when the direction pass began
+        bool LiesOnAFront(int f, Vec3 toward, TriBvh own)
         {
             Vec3 c = FScale(FAdd(FAdd(P(f, 0), P(f, 1)), P(f, 2)), 1.0 / 3.0);
             EnsureOccluders();
             double hair = 2e-6 * Math.Max(1.0, modelTop - modelBottom);
-            TriBvh own = EnsureOwnFronts();
+            if (own == null) own = EnsureOwnFronts();
             Vec3 o = FSub(c, FScale(toward, hair));
             if (own.Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, null, null, 2 * hair)) return true;
             return fileCache.RayTree().Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, ownNodeSkip, null, 2 * hair);
@@ -235,23 +238,29 @@ public static partial class GlbDisconnectedParts
             {
                 if (ownFronts == null)
                 {
-                    var corners = new double[9 * faceCount]; var nonOpaque = new bool[faceCount];
-                    var materialsAtJudge = root["materials"] as JArray;
-                    for (int g = 0; g < faceCount; g++)
-                    {
-                        nonOpaque[g] = MaterialUsesAlpha(materialsAtJudge, mat[tris[g * 3]]);
-                        for (int k = 0; k < 3; k++)
-                        {
-                            Vec3 v = P(g, flipAtJudge[g] && k > 0 ? 3 - k : k);
-                            corners[9 * g + 3 * k] = v.X; corners[9 * g + 3 * k + 1] = v.Y; corners[9 * g + 3 * k + 2] = v.Z;
-                        }
-                    }
                     var skipNodes = new bool[nodes.Count]; foreach (int ni in picked) if (ni >= 0 && ni < skipNodes.Length) skipNodes[ni] = true;
                     ownNodeSkip = skipNodes;
-                    System.Threading.Volatile.Write(ref ownFronts, new TriBvh(new[] { corners }, nonOpaque, rounding));   // published last
+                    System.Threading.Volatile.Write(ref ownFronts, BuildFronts(flipAtJudge, null));   // published last
                 }
                 return ownFronts;
             }
+        }
+
+        // The group's faces wound by `turned`, for the questions above; alpha-tested and blended faces and those of `leaveOut` are not in it.
+        TriBvh BuildFronts(bool[] turned, bool[] leaveOut)
+        {
+            var corners = new double[9 * faceCount]; var absent = new bool[faceCount];
+            var materialsJson = root["materials"] as JArray;
+            for (int g = 0; g < faceCount; g++)
+            {
+                absent[g] = MaterialUsesAlpha(materialsJson, mat[tris[g * 3]]) || (leaveOut != null && leaveOut[g]);
+                for (int k = 0; k < 3; k++)
+                {
+                    Vec3 v = P(g, turned[g] && k > 0 ? 3 - k : k);
+                    corners[9 * g + 3 * k] = v.X; corners[9 * g + 3 * k + 1] = v.Y; corners[9 * g + 3 * k + 2] = v.Z;
+                }
+            }
+            return new TriBvh(new[] { corners }, absent, rounding);
         }
 
         // The same whole-model exposure question for the broadside. Build its length/height grid only when

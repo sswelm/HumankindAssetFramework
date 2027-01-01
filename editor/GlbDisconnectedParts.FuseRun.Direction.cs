@@ -128,6 +128,7 @@ public static partial class GlbDisconnectedParts
         void MeasureTwins()
         {
             twinStats = new int[sheets.Count][];
+            doubleWallSheet = new bool[sheets.Count];   // sheets ShowsOnlyItsBacks turned, for KeepDoubleWallFacesOnAFront
             deckDownSheet = new bool[sheets.Count];   // sheets the deck-wound-down rule turned; each sheet writes its own entry
             twinDist = new double[sheets.Count]; twinStraight = new double[sheets.Count];   // for the sheet's report line: mean twin distance as a fraction of the reach, mean |along| / distance (1 = straight in front or behind) — a skin reads ≤ 0.35 and ~0.9, a neighbour 0.7+
             // ENCLOSURE evidence (review of 7307fe2: six inward cubes around a seventh across air gaps gave the centre a twin
@@ -537,7 +538,9 @@ public static partial class GlbDisconnectedParts
                 // NOT ASKED OF A DECK WOUND DOWN (2026-12-01, review of PR #330): that rule has just asked the view from
                 // above itself, by AREA, and this veto counts faces - a deck of two faces with a narrow ledge cut into six
                 // read six fronts against two backs, and the turn was taken back (64 of surface against 3.2).
-                if (reverse && !deckRule)
+                // NOR OF A DOUBLE WALL STORED INSIDE OUT (2027-01-01, review of PR #436): that rule has asked thirty views by area; two
+                // faces of a brim, a hundredth of the sheet, took its turn back here, and the unticked report had promised it.
+                if (reverse && !deckRule && !doubleRule)
                 {
                     int upExposed = 0, downExposed = 0;
                     foreach (int f in isl)
@@ -556,7 +559,7 @@ public static partial class GlbDisconnectedParts
                 // volume even when it already faces the exterior (Protected Cruiser's rectangular hull opening).
                 // Ask the side actually exposed to the outside, not the radial score alone. Hidden cavity walls
                 // do not vote; inward-facing hull sides show backs and remain eligible for reversal.
-                if (reverse && volumeConfident && volume < 0)
+                if (reverse && !doubleRule && volumeConfident && volume < 0)
                 {
                     double frontArea = 0, backArea = 0; int fronts = 0, backs = 0;
                     foreach (int f in isl)
@@ -578,7 +581,7 @@ public static partial class GlbDisconnectedParts
                     }
                 }
                 if (reverse) System.Threading.Interlocked.Increment(ref openReversed);
-                if (reverse && doubleRule) System.Threading.Interlocked.Increment(ref doubleWallsTurned);   // after the vetoes above
+                if (reverse && doubleRule) { doubleWallSheet[ii] = true; System.Threading.Interlocked.Increment(ref doubleWallsTurned); }
             }
             // A DOUBLE WALL WITH AN UNDECIDED VOTE IS LEFT AS AUTHORED (unless ShowsOnlyItsBacks and the box is ticked), parity flips included (2026-09-24, the Wespe's
             // companionway). The stairwell is doubled the way the gun was (every face has an opposite partner a
@@ -630,6 +633,10 @@ public static partial class GlbDisconnectedParts
         //   * a face open on both sides (a lone bulwark, the underside of a platform past the edge of its top skin) gives
         //     one front and one back: no evidence for a turn;
         //   * a back that lies on another surface's front is not seen (LiesOnAFront), whoever owns that surface;
+        //   * of the backs, as much again as the least share must be seen by a CAMERA: below and level are asked for fronts and add to
+        //     the backs, but do not turn a sheet alone. A right deck under a hatch of a hull without a bottom showed its
+        //     backs from below, and its fronts through the hatch at no face's centroid (review of PR #436);
+        //   * the faces of a turned sheet that lie on a front keep their winding (KeepDoubleWallFacesOnAFront);
         //   * a sheet in which the parity walk turned a face has no single authored side: not asked, kept as before.
         // WHAT THE REVIEW REFUSED (the first cut asked straight up, down and to both sides only, each a fixture now): a
         // right floor under a roof with nothing beneath it showed its backs from below and its fronts to no straight
@@ -642,12 +649,12 @@ public static partial class GlbDisconnectedParts
         bool ShowsOnlyItsBacks(List<int> isl, out double backShare)
         {
             backShare = 0;
-            double fronts = 0, backs = 0, area = 0;
+            double fronts = 0, backs = 0, cameraBacks = 0, area = 0;
             foreach (int f in isl) { if (flip[f]) return false; area += FLen(FaceNormal(f)); }
             foreach (int f in isl)
             {
                 Vec3 nf = FaceNormal(f); double nl = FLen(nf); if (nl < 1e-12) continue;
-                Vec3 unit = FScale(nf, 1.0 / nl); bool front = false, back = false, covered = false;
+                Vec3 unit = FScale(nf, 1.0 / nl); bool front = false, back = false, covered = false, camera = false;
                 for (int w = 0; w < DoubleWallViews.Length && !(front && (back || covered)); w += 3)
                 {
                     var d = new Vec3 { X = DoubleWallViews[w], Y = DoubleWallViews[w + 1], Z = DoubleWallViews[w + 2] };
@@ -655,14 +662,36 @@ public static partial class GlbDisconnectedParts
                     if (Math.Abs(facing) < CoveredFacing || (facing > 0 ? front : back || covered) || !SeenFrom(f, d)) continue;
                     if (facing > 0) front = true;
                     else if (LiesOnAFront(f, FScale(unit, -1.0))) covered = true;
-                    else back = true;
+                    else { back = true; camera = w < CoveredViews.Length; }   // the cameras are asked first
                 }
                 if (front) { fronts += nl; if (10.0 * fronts > area) return false; }   // more fronts than any backs could outweigh
-                if (back) backs += nl;
+                if (back) { backs += nl; if (camera) cameraBacks += nl; }
             }
             if (area <= 0) return false;
             backShare = backs / area;
-            return backs >= DoubleWallBackShare * area && backs >= 10.0 * fronts;
+            return cameraBacks >= DoubleWallBackShare * area && backs >= 10.0 * fronts;
+        }
+
+        // THE FACES OF A TURNED DOUBLE WALL THAT LIE ON A FRONT KEEP THEIR WINDING (2027-01-01, review of PR #436), as a deck's do:
+        // turned, they would look the same way as that front in one plane. The review's room has its outer skin in its
+        // own plane, with one wall of that skin missing: the open wall's backs turned the sheet, and the three walls under the
+        // skin with it. Asked once every sheet is judged, on the winding they all have then, and the faces this rule turned
+        // are no front for one another: two skins in one plane, both stored inside out, must not both be turned back.
+        int KeepDoubleWallFacesOnAFront()
+        {
+            if (doubleWallsTurned == 0) return 0;
+            var turned = new bool[faceCount]; var asked = new List<int>();
+            for (int ii = 0; ii < sheets.Count; ii++) if (doubleWallSheet[ii]) foreach (int f in sheets[ii]) if (flip[f]) { turned[f] = true; asked.Add(f); }
+            TriBvh fronts = BuildFronts(flip, turned);
+            var keep = new bool[asked.Count];
+            System.Threading.Tasks.Parallel.For(0, asked.Count, FuseParallel, k =>
+            {
+                Vec3 nf = FaceNormal(asked[k]); double nl = FLen(nf);   // as turned: does a front look the same way here?
+                keep[k] = nl >= 1e-12 && LiesOnAFront(asked[k], FScale(nf, 1.0 / nl), fronts);
+            });
+            int kept = 0;
+            for (int k = 0; k < keep.Length; k++) if (keep[k]) { flip[asked[k]] = false; kept++; }
+            return kept;
         }
 
         void JudgeDirections()
@@ -684,6 +713,7 @@ public static partial class GlbDisconnectedParts
             // is actually turned in the output.
             int twinsRestored = 0;
             for (int f = 0; f < faceCount; f++) if (twinFace[f] && flip[f]) { flip[f] = false; twinsRestored++; }
+            int doubleWallFacesKept = KeepDoubleWallFacesOnAFront();
             if (fromAboveKept + reversalsVetoed > 0) plan.FromAboveLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "from above: {0} sheet(s) whose parity minority shows its authored front to the sky keep their authored winding - a join is not a winding error; {1} reversal(s) of an open sheet vetoed because the sheet already shows more fronts than backs to the sky", fromAboveKept, reversalsVetoed);
             if (sideReversalsVetoed > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
@@ -693,7 +723,8 @@ public static partial class GlbDisconnectedParts
             if (undersidesKept > 0) plan.UndersideLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "undersides: {0} down-facing sheet(s) above the belly line keep their authored facing - a ceiling close above and air beneath is what an underside looks like, not an inside-out skin", undersidesKept);
             if (doubleWallsTurned > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
-                "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside their backs and next to no fronts are turned whole";
+                "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside their backs and next to no fronts are turned whole" +
+                (doubleWallFacesKept > 0 ? ", but for " + doubleWallFacesKept + " face(s) lying on another surface's front, which keep their winding" : "");
             if (doubleWallsLeft > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
                 "double walls wound inside out: " + doubleWallsLeft + " sheet(s) show the outside their backs and next to no fronts and keep their authored winding - tick 'Turn double walls stored inside out' and fuse again to turn them";
             if (asAuthoredSheets > 0) plan.AsAuthoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,

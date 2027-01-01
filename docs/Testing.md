@@ -7083,7 +7083,21 @@ of a gun tub that stands above its outer one, an inner wall whose outer skin lie
 stored inside out it turned only the outer one, which opened a view through both. The slanted views answer all but the
 plane; for that a back lying on another surface's front is not counted as seen.
 
-Guards, 15 cases in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
+**What the review of PR #436 found with the box ticked** (2027-01-01; unticked it found nothing wrong). Three faults, each
+shown on a fixture that is now a test:
+
+- *The report promised a turn the fuse then took back.* A turn still went through the older veto that counts up-facing
+  faces. Two faces of a brim, about a hundredth of the sheet, cancelled what thirty views had decided by area. Neither that
+  veto nor the broadside one is asked of this rule any more, so the count is the same with the box off and on.
+- *Faces turned into the plane of another part's front.* The room under a skin in its own plane, with one wall of that
+  skin missing: the open wall turned the sheet, and 96 faces under the rest of the skin came to look the same way as the
+  skin, in one plane. Such faces now keep their winding (`KeepDoubleWallFacesOnAFront`), asked once every sheet is judged;
+  the faces this rule turned are no front for one another.
+- *A right lower deck turned for what it shows from below.* Under a hatch, in a hull without a bottom, its fronts were
+  seen at no face's centroid and its backs from straight below. Backs on a twentieth of the surface must now be seen by
+  one of the 25 camera views; below and level alone do not turn a sheet.
+
+Guards, 15 cases of the first review in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
 lining and a fitting is turned, and so are both of two inside-out rings; kept are the same shell wound the right way,
 under a cover, with one wall wound the other way and open on one side, a platform's underside past its top skin, the
 floor under an opaque and under a glass roof, the gun tub at three heights, the room under a skin in its own plane, and
@@ -7091,22 +7105,25 @@ the two older fixtures of the SMS Wespe. Ten breaks were planted in the rule, ea
 least share ignored, fronts and backs swapped, the mixed-winding guard off, the slanted views left out, the view from
 below left out, the skin in the same plane ignored, the other parts hiding nothing, the group's own faces hiding nothing. Ten more cases hold the box: off beside every other
 box, each group's own in a fuse of several, kept as it was when a group is planned again, and the window's wiring. Nine
-breaks of that wiring were planted, each refused.
+breaks of that wiring were planted, each refused. Fifteen cases came with the second review, four of them a part with a skin.
+Six breaks of its fixes were planted and refused; a seventh, the broadside veto asked again, passes every test: that
+veto needs fronts seen from the side, which the rule does not allow, so no fixture reaches it.
 
 Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
 from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
 
-- *The Rodina*, the user's own groups: 2,456 sheets turned; of 64,960 cells 5,064 were see-through and 3,995 are; 1,069
+- *The Rodina*, the user's own groups: 2,420 sheets turned (2,456 before the camera had to see the backs, with the same cells closed); of 64,960 cells 5,064 were see-through and 3,995 are; 1,069
   closed, none opened. The fuse before the change reproduced the user's file byte for byte.
-  From 24 other directions, 30 to 78 degrees above the horizon, counting only cells through which one looks far behind
+  The next two figures were taken before the second review's fixes. From 24 other directions, 30 to 78 degrees above the horizon, counting only cells through which one looks far behind
   the first surface: 10,197 of 32,122 closed, 3 of 799,141 opened. The hidden-twin pass leaves out 52 more faces.
 - Most of the rest lies in the 74 parts that are in no fuse group, which the fuse does not touch. With those in one more
   group, 662.
 - *34 earlier fuse inputs*: 26 fuse to the same bytes; in the other 8, 131 cells closed and none opened.
-- *Time*: the Espana's 25 groups, alone on the machine, 12.3 and 11.9 s before, 12.1 and 12.2 s after.
+- *Time*: the Espana's 25 groups, alone on the machine, 12.3 and 11.9 s before, 12.1 and 12.2 s after. Not free everywhere: the
+  sheets are asked with the box off too, for the report, and the HNoMS Troll took 3.3 to 3.4 s for 2.9 (the review).
 
-Not covered: the box with a skinned part, which is planned on a path of its own; a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a turn that a later
-veto takes back is left out of the count by reading, no fixture reaches it; nothing was looked at in the game.
+Not covered: a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a front that lies in
+another fuse group is read as the file stores it, not as that group's fuse will leave it; nothing was looked at in the game.
 
 ### A shared buffer, held once
 
