@@ -185,10 +185,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
 - **The Model Workshop window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
-  `editor/ModelWorkshopWindow.cs`, one method of 660 lines that draws both the Model Cutter and the Model Fuser, is a
-  dozen lines that name the sections; each is a private method, 30 new ones. Tests came first: what the two windows draw
-  is kept as a list, as the Model Factory's is, and new tests hold that everything that writes a model by the rows first
-  asks whether they still describe the file. See [Testing.md](docs/Testing.md), "The Model Workshop window in named
+  `editor/ModelWorkshopWindow.cs`, one method of 668 lines that draws both the Model Cutter and the Model Fuser, is a
+  dozen lines that name the sections; each is a private method, 31 new ones. Tests came first: what the two windows draw
+  is kept as a list, as the Model Factory's is, and new tests hold that Split, Fuse, Cut and the marks buttons first ask
+  whether the rows still describe the file (all but Load marks, which never did). See [Testing.md](docs/Testing.md), "The Model Workshop window in named
   sections".
 - **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
   `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is
