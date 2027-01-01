@@ -7577,16 +7577,32 @@ Blender's cut of the same plate and must fail there, so none of those can pass b
 of a seam, a picture that bends without a seam, source vertices only, the line between two flat colours, a 30-degree hard edge,
 a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
 mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
-steep dial, the cancel, a flat colour written with rounding noise, coordinates that are no number, the
+steep dial, the cancel, a flat colour written with rounding noise, coordinates that are no number, a texture map folded on itself, a picture along one axis, a part of quads, the
 normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes, and for each group that only the group named is cut this way. The window's fields and the three
 comparisons that leave the box out are checked as source text only.
 
 The rope tiers have tests of their own: a welded ladder at a dial of 90 keeps its gaps open (the same ladder in a group without the rule
 grows to ten times its surface, and that is asserted too), a rope without a texture or a tick is cut as before, and so is one of
-double sheets, a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of four
+double sheets (on the same places, a hair apart, or with the back's quads cut along the other diagonal), a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of five
 different parts decides and reports for each by its own name.
 
-Thirty-one plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+**What a third review found after the merge** (2027-01-01: an independent reader, and every saved recipe generated with all
+twenty boxes ticked and without, 49 recipes with something to reduce, each part's surface before and after its cut):
+
+| fault, with the box ticked | cause | now |
+|---|---|---|
+| the KMS Schnellboot's deck lost 58 % of its surface (the usual cut: none) | a face turned over in the texture was refused outright; this deck's map folds back on itself, so nothing harmless was left to collapse and the cut ate the outline | it pays instead, as much as leaving an open border by the edge's length: 1 % lost, and the picture is off on 2.9 % of the ship, was 10.1 % |
+| a Rodina part in Default came out at 2.4 times its surface | wires filled in as sheets; the growth rule held for the rope groups only | a part that grew more than 5 % is cut again by that rule, and the cut nearer the source's surface is taken: 0.8 |
+| a ticked group of quads (an `.fbx`) sent the whole Generate to Blender, which has no box | the weld is ported for triangles alone | such a part is cut into triangles first |
+| a rope's double sheets a hair apart lost one side, in silence | the test asked for the same places to the bit, the weld does not | the weld is tried and the surface it takes is measured |
+| a picture along one texture axis slid as with the usual cut | no face has an area in such a texture, and the slide was scaled by it | that axis' own scale is used |
+| the log said "texture kept in place" of parts not cut, or without a texture | it asked the group, not the part | it asks the part |
+
+The picture measure of the table below was repeated on thirteen recipes: to the digit as before on twelve, and better on the
+Schnellboot. What is left: small round pieces shrink at dials of 75 % and more, by up to half where the usual cut takes a quarter
+to a half; the log warns past 40 %.
+
+46 plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
 cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
 removed in that round changed nothing that could be measured on five models, and were taken out of the code.
 

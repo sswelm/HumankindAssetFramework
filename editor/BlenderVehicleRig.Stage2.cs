@@ -31,16 +31,40 @@ public static partial class BlenderVehicleRig
 
     const double RopeLossWarned = 0.4;   // a rope tier that keeps its texture: the log warns past this share of its surface (the Midway's wires lose a tenth, the Khelandion's net of 334 large triangles nearly all)
 
-    const double BackedShare = 0.01;     // of a rope part's faces: past this it is built of double sheets, below it a few strays
+    const double WeldLoss = 0.01;        // of a rope part's surface: past this the weld takes a side of it away, below it a few strays
+    const double CrossedShare = 0.5;     // of a welded rope part's surface: past this it lies on edges of three faces and more, and hardly anything can collapse
 
     /// <summary>Why a part of a ticked rope tier is cut as before; null when it is not. No texture coordinates: nothing to hold, and the
-    /// dissolve keeps its lines better. Sheets back to back (a railing drawn with a front and a back on the same places): the weld
-    /// would join the two and drop one of them, which then shows from one side only.</summary>
-    static string CutAsBefore(BlenderRigAnim.MeshData d)
+    /// dissolve keeps its lines better. Double sheets (a railing drawn with a front and a back on the same places, or a hair apart): the
+    /// weld joins the two and drops one of them, which then shows from one side only; cut along other diagonals both stay, on edges
+    /// of four faces, and the dial is not reached. So the weld is tried and its result looked at, whatever the sheets look like.</summary>
+    static string CutAsBefore(BlenderRigAnim.MeshData d, float dist)
     {
         if (d.Uv == null) return "it has no texture coordinates";
-        var bm = FromMeshData(d, new BlenderWeld.Layers(), faceNormals: false, vertexNormals: false); int n = bm.TotFace, backed = n == 0 ? 0 : CoincidentFaces(bm).Count;
-        return backed > BackedShare * n ? "faces lie back to back on the same place (" + backed + " of " + n + ") and a weld would drop one of each pair" : null;
+        var layers = new BlenderWeld.Layers(); var bm = FromMeshData(d, layers, faceNormals: true, vertexNormals: false);
+        if (d.PolyStart != null) { BlenderPolyfill.TriangulateAll(bm, layers); BlenderDissolve.FaceNormalsUpdateAll(bm); }
+        double was = Surface(bm, null); if (!(was > 0)) return null;
+        foreach (var g in MaterialGroups(bm)) BlenderWeld.RemoveDoubles(bm, layers, g.verts, dist);
+        double now = Surface(bm, null), crossed = now > 0 ? Surface(bm, e => bm.EL[e] != BMesh.None && !bm.EdgeIsManifold(e) && !bm.EdgeIsBoundary(e)) / now : 0;
+        if (Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_ROPE") == "1") Console.Error.WriteLine($"ROPE lost {1 - now / was:0.0000} crossed {crossed:0.0000} faces {bm.TotFace}");
+        if (1.0 - now / was > WeldLoss) return "it is drawn as double sheets, and a weld would drop " + Py(100.0 * (1.0 - now / was), 0) + "% of its surface";
+        return crossed > CrossedShare ? "it is drawn as double sheets, which stay joined edge to edge after a weld and could not be cut" : null;
+    }
+
+    /// <summary>The surface of a BMesh of triangles; with `at`, of the faces that have such an edge.</summary>
+    static double Surface(BMesh bm, Func<int, bool> at)
+    {
+        double sum = 0; var l = new int[3];
+        for (int f = 0; f < bm.FaceCount; f++)
+        {
+            if (!bm.FAlive[f]) continue;
+            l[0] = bm.FLFirst[f]; l[1] = bm.LNext[l[0]]; l[2] = bm.LNext[l[1]];
+            if (at != null && !at(bm.LE[l[0]]) && !at(bm.LE[l[1]]) && !at(bm.LE[l[2]])) continue;
+            double Side(int k, int axis) => (double)bm.VCo[3 * bm.LV[l[k]] + axis] - bm.VCo[3 * bm.LV[l[0]] + axis];
+            double x1 = Side(1, 0), y1 = Side(1, 1), z1 = Side(1, 2), x2 = Side(2, 0), y2 = Side(2, 1), z2 = Side(2, 2), x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2;
+            double area = Math.Sqrt(x * x + y * y + z * z) / 2; if (area < double.PositiveInfinity) sum += area;
+        }
+        return sum;
     }
 
     /// <summary>Stage 2 on the scene stage 1 left: the reduction tiers. Lines go to s.Logs2; a branch not modelled sets s.Fallback.</summary>
@@ -78,7 +102,7 @@ public static partial class BlenderVehicleRig
             var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
             var rows = new List<(BlenderRigAnim.SceneObject o, int v0, int vmid, int target, int v1, int vraw, bool weld, string name, float ratio)>();
             var asBefores = new Dictionary<int, string>();   // a ticked rope tier: per row, why the part is cut as before
-            var thinned = new Dictionary<int, double>();   // a rope tier with its texture kept: per row, the share of its surface the cut took
+            var thinned = new Dictionary<int, double>();   // a tier with its texture kept: per row, the share of its surface the cut took
             var kept = new Dictionary<int, (BlenderRigAnim.MeshData mesh, float[] normals)>();   // a texture-true tier: per pending row, the mesh with numbered normals and their table
             foreach (string rn in rnames)
             {
@@ -95,15 +119,6 @@ public static partial class BlenderVehicleRig
                     else Note(s, aneed > 0 ? "the ADD pass: a dial too small for the smallest step" : "the ADD pass: nothing to round");
                     continue;
                 }
-                string asBefore = tierKeepsTexture && rope ? CutAsBefore(o.Mesh) : null;
-                bool keepsTexture = tierKeepsTexture && asBefore == null;
-                bool weld = !rope || keepsTexture;   // HAF's own, not the script's: a rope that keeps its texture is welded like the other tiers
-                var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
-                var layers = new BlenderWeld.Layers();
-                var input = o.Mesh; float[] normals = keepsTexture ? TextureReduce.TakeNormals(ref input) : null;
-                var bm = FromMeshData(input, layers, faceNormals: true, vertexNormals: false);
-                if (timing) Console.Error.WriteLine($"TIME   from_mesh {sw.ElapsedMilliseconds} ms");
-                // weld within each material: the vertices whose corners all share one material index, grouped as first met
                 // o.dimensions reads the bounds as last evaluated (bounds_eval): a part listed twice in one tier sees its first pass's
                 // input
                 float[] mn, mx;
@@ -112,6 +127,17 @@ public static partial class BlenderVehicleRig
                 for (int k = 0; k < 3; k++) { float ext = (float)(mx[k] - mn[k]); if (ext > dim) dim = ext; }   // o.dimensions at an identity transform, max()
                 double dimD = dim == 0f ? 1.0 : dim;
                 float dist = (float)(dimD * 1e-5);
+                string asBefore = tierKeepsTexture && rope ? CutAsBefore(o.Mesh, dist) : null;
+                bool keepsTexture = tierKeepsTexture && asBefore == null;
+                bool weld = !rope || keepsTexture;   // HAF's own, not the script's: a rope that keeps its texture is welded like the other tiers
+                var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
+                var layers = new BlenderWeld.Layers();
+                var input = o.Mesh; float[] normals = keepsTexture ? TextureReduce.TakeNormals(ref input) : null;
+                var bm = FromMeshData(input, layers, faceNormals: true, vertexNormals: false);
+                // an .fbx brings its quads, and the weld is ported for triangles alone: without this the box sent the whole Generate to Blender, which has no such cut
+                if (keepsTexture && input.PolyStart != null && BlenderPolyfill.TriangulateAll(bm, layers) > 0) BlenderDissolve.FaceNormalsUpdateAll(bm);
+                if (timing) Console.Error.WriteLine($"TIME   from_mesh {sw.ElapsedMilliseconds} ms");
+                // weld within each material: the vertices whose corners all share one material index, grouped as first met
                 var groups = MaterialGroups(bm);
                 if (timing) Console.Error.WriteLine($"TIME   grouping {sw.ElapsedMilliseconds} ms ({groups.Count} groups)");
                 int welded = 0, sharp = 0;
@@ -170,7 +196,9 @@ public static partial class BlenderVehicleRig
                 var sw2 = System.Diagnostics.Stopwatch.StartNew();
                 bool keepTexture = kept.TryGetValue(i, out var k);
                 var d3 = keepTexture ? TextureTrue(k.mesh, k.normals, r.ratio, rope, checkpoint) : Decimated(r.o.Mesh, r.ratio, s);
-                if (keepTexture && rope) { double was = TextureReduce.Surface(k.mesh); if (was > 0) thinned[i] = 1.0 - TextureReduce.Surface(d3) / was; }
+                // railings and wires in a group that is no rope tier: the gaps filled in, so the part is cut again as ropes are, and the cut nearer the source's surface is taken
+                if (keepTexture && !rope) d3 = TextureReduce.UnlessGrown(k.mesh, d3, () => TextureTrue(k.mesh, k.normals, r.ratio, true, checkpoint));
+                if (keepTexture) { double was = TextureReduce.Surface(k.mesh); if (was > 0) thinned[i] = 1.0 - TextureReduce.Surface(d3) / was; }
                 if (Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1") Console.Error.WriteLine($"TIME {r.name}: decimate {r.vmid} -> {d3.Vertices} in {sw2.ElapsedMilliseconds} ms");
                 string old = r.o.DataName;
                 r.o.DataName = names.MeshPool.Unique(old);   // bpy.data.meshes.new_from_object: the evaluated mesh's name, made unique
@@ -195,11 +223,16 @@ public static partial class BlenderVehicleRig
                     else how = "none added: nothing to round";
                     s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; " + how + ")");
                 }
-                else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + (tierKeepsTexture ? "; texture kept in place" : "") + ")");
+                else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + (!kept.TryGetValue(ri, out var cutTrue) ? "" : cutTrue.mesh.Uv != null ? "; texture kept in place" : "; the texture box's cut, on a part without texture coordinates") + ")");
                 else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + (asBefores.TryGetValue(ri, out string why) ? "; cut as without the texture box: " + why : "") + ")");
-                if (thinned.TryGetValue(ri, out double share) && share > RopeLossWarned)
+                if (rope && thinned.TryGetValue(ri, out double share) && share > RopeLossWarned)
                     s.Logs2.Add($"VEHICLE *** WARNING: {label} '{r.name}': the cut took {Py(100.0 * share, 0)}% of its surface - lines are missing. Lower the {char.ToUpperInvariant(role[0]) + role.Substring(1)} dial or untick its texture box.");
             }
+            // a vertex only moves onto a neighbour, so small round pieces shrink at a steep dial where Blender's collapse sets one outside the old surface
+            var thin = rope ? new List<int>() : thinned.Where(t => t.Value > RopeLossWarned).OrderByDescending(t => TextureReduce.Surface(kept[t.Key].mesh)).Select(t => t.Key).ToList();
+            if (thin.Count > 0)
+                s.Logs2.Add($"VEHICLE *** WARNING: {label}: {thin.Count} part(s) cut with the texture box lost over {Py(100.0 * RopeLossWarned, 0)}% of their surface, the largest first: " +
+                    string.Join(", ", thin.Take(5).Select(t => "'" + rows[t].name + "' " + Py(100.0 * thinned[t], 0) + "%")) + (thin.Count > 5 ? ", ..." : "") + ". Compare with the box unticked, or lower the dial.");
             if (rrN > 0 && add) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) smoothed, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * ((double)rrV1 / Math.Max(1L, rrV0) - 1.0), 0) + "% added)");
             else if (rrN > 0) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) reduced, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * (1.0 - (double)rrV1 / Math.Max(1L, rrV0)), 0) + "% cut)");
             if (weldWatch)
@@ -848,7 +881,7 @@ public static partial class BlenderVehicleRig
 
     /// <summary>The same cut with the texture and the shading held (reducetexture= names the tier): TextureReduce's collapse in the modifier's
     /// place, on a mesh whose normals TakeNormals numbered (null: a mesh without its own). lines: a rope tier's.</summary>
-    static BlenderRigAnim.MeshData TextureTrue(BlenderRigAnim.MeshData d, float[] normals, float ratio, bool lines, Action checkpoint)
+    internal static BlenderRigAnim.MeshData TextureTrue(BlenderRigAnim.MeshData d, float[] normals, float ratio, bool lines, Action checkpoint)
     {
         if (BlenderDecimate.WouldRun(d.Faces.Length / 3, ratio))
         {

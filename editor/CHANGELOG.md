@@ -17,6 +17,11 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the Khelandion's net worse, so
   compare after Generate (the log warns when lines went missing). The links of a moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
   Checked on the generated GLBs in renders, and seen on the USS Iowa in the Lab and in the game (Deck and Preserve ticked); the rope groups not yet in the game.
+  - **Corrected after a further review** (2027-01-01, every saved recipe with all boxes ticked): on a deck whose texture map folds back on itself the
+    cut ate the deck (the KMS Schnellboot's lost 58 % of its surface, now 1 %); wires in an ordinary group could fill in as sheets (the Rodina);
+    a ticked group on an `.fbx` with quads sent the whole Generate to Blender, which ignores the box; rope sheets a hair apart lost
+    one side; a picture along one texture axis was not held. The log now warns when a ticked part lost more than 40 % of its surface, and says
+    "texture kept in place" only of parts where it was. Generate again if you ticked a box before this.
 - **Model Fuser: "Turn double walls stored inside out", a box, off by default** (2026-12-31, the battleship Rodina: "some of the secondary
   turrets remain partially transparent after fusion"). A sheet with a second skin behind part of it and fittings before
   another part kept its authored winding, on the ground that its author saw the right side. Where every material is

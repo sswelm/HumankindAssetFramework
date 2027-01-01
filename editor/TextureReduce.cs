@@ -21,7 +21,9 @@
 //   * A seam edge adds the plane through it, upright on the face, to both its ends (Garland and Heckbert's constraint for a
 //     discontinuity, as Blender does for an open border): a seam - also one between two flat colours, whose maps are constant and
 //     charge nothing - keeps its line.
-//   * A collapse that turns a face over, on the surface OR in the texture, is refused.
+//   * A collapse that turns a face over on the surface is refused. One that turns it over in the TEXTURE pays as much as leaving an open border
+//     by the length of the edge. It was refused too, until the review after the merge: the KMS Schnellboot's deck has a texture map that
+//     folds back on itself, the refusals left nothing harmless to collapse, and the cut ate 58 % of the deck to reach its count.
 //   * Among ropes and railings (`lines`) so is one that makes the surface round the vertex larger by a fifth. Welded, a ladder is rails
 //     and rungs on shared vertices, and a junction sliding along its rail stays in every plane it was in: free, while the rung is pulled
 //     out into a sheet over the gap. The USS Midway's mast wires and ladder came out as two black walls (305 units of surface became
@@ -41,6 +43,7 @@ public static class TextureReduce
     const float SameUv = 1e-5f;             // corners within this on both axes carry the same coordinate
     const double BorderWeight = 100.0;      // an open border's plane: BOUNDARY_PRESERVE_WEIGHT
     const double SeamWeight = 10.0;         // a texture seam's plane
+    const double MirrorWeight = 100.0;      // of the squared edge length: a face turned over in the texture
     const double LengthWeight = 1e-6;       // of the squared edge length: orders the free collapses, short edges first
     const double MaxDensity = 4.0;          // a face's surface per texture unit counts up to this many times the mesh's median
     const double FlipCos = 0.2;             // a face may not turn further than this (about 78 degrees) in one collapse
@@ -86,6 +89,19 @@ public static class TextureReduce
             double x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2; sum += Math.Sqrt(x * x + y * y + z * z) / 2;
         }
         return sum;
+    }
+
+    const double SheetGrowth = 1.05;        // a part whose surface grew past this in the cut has gaps drawn shut
+
+    /// <summary>The plain cut, unless it drew gaps shut: then the part is cut again as ropes are, and the cut whose surface is nearer the
+    /// source's is taken, as a factor - half as large is as far off as twice as large. (A Rodina wire part: 2.4 of its surface by the
+    /// plain cut and 0.8 by the rope's; the Great Eastern's paddle wheel 1.11 and 0.35.)</summary>
+    internal static BlenderRigAnim.MeshData UnlessGrown(BlenderRigAnim.MeshData source, BlenderRigAnim.MeshData plain, Func<BlenderRigAnim.MeshData> asRopes)
+    {
+        double was = Surface(source), now = Surface(plain);
+        if (!(now > SheetGrowth * was)) return plain;
+        var ropes = asRopes(); double then = Surface(ropes);
+        return Math.Max(then / was, was / then) < now / was ? ropes : plain;
     }
 
     // ---------------------------------------------------------------- the normals
@@ -146,7 +162,7 @@ public static class TextureReduce
         readonly int[] wedge; readonly List<int> wedgeCorner = new List<int>();   // per corner its wedge; per wedge a corner that was in it at the start
         readonly float[] wedgeUv; readonly WedgeError[] slide;                    // per wedge
         readonly int[] counted; int turn;                  // per wedge: the last Cost that counted it
-        readonly BlenderDecimate.Heap heap; readonly int[] node; readonly byte[] way;   // per edge: its heap node, the direction it is queued for
+        readonly BlenderDecimate.Heap heap; readonly int[] node; readonly byte[] way;   // per edge: its heap node, and the direction it is queued for (bits 0-1), those still open to it (2-3), those that pay for a mirrored face (4-5)
         readonly List<int> lv = new List<int>(), lu = new List<int>();
         readonly int[] gone = new int[2];
         const byte KeepV1 = 1, KeepV2 = 2, Both = 3;
@@ -247,7 +263,8 @@ public static class TextureReduce
         static bool Flat(double s1, double s2) => Math.Abs(s1) <= SameUv && Math.Abs(s2) <= SameUv;
         bool Pointlike(int a, int b, int c) => Flat((double)uv[2 * b] - uv[2 * a], (double)uv[2 * c] - uv[2 * a]) || Flat((double)uv[2 * b + 1] - uv[2 * a + 1], (double)uv[2 * c + 1] - uv[2 * a + 1]);
 
-        /// <summary>The median over the faces of the surface one texture unit covers; 0 when no face has texture area.</summary>
+        /// <summary>The median over the faces of the length on the surface one texture unit covers. When no face has an area in the texture,
+        /// the picture may still run along one axis (a gradient strip, a column of a palette): then that axis' own; 0 without either.</summary>
         double MedianDensity()
         {
             if (uv == null) return 0;
@@ -261,8 +278,24 @@ public static class TextureReduce
                 if (Pointlike(c0, c1, c2)) continue;
                 if (area > 0 && tex > 0 && !double.IsInfinity(tex)) all.Add(Math.Sqrt(area / tex));
             }
+            if (all.Count == 0) AlongOneAxis(all);
             if (all.Count == 0) return 0;
             all.Sort(); return all[all.Count / 2];
+        }
+
+        void AlongOneAxis(List<double> all)
+        {
+            var c = new int[3];
+            for (int f = 0; f < bm.FaceCount; f++)
+            {
+                if (!bm.FAlive[f]) continue;
+                c[0] = bm.FLFirst[f]; c[1] = bm.LNext[c[0]]; c[2] = bm.LNext[c[1]];
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    if (Flat((double)uv[2 * c[1] + axis] - uv[2 * c[0] + axis], (double)uv[2 * c[2] + axis] - uv[2 * c[0] + axis]) || !Gradient(c, axis, out double gx, out double gy, out double gz)) continue;
+                    double slope = Math.Sqrt(gx * gx + gy * gy + gz * gz); if (slope > 0 && !double.IsInfinity(slope)) all.Add(1.0 / slope);
+                }
+            }
         }
 
         double UvArea(int a, int b, int c) => UvArea(uv[2 * a], uv[2 * a + 1], b, c);
@@ -325,29 +358,33 @@ public static class TextureReduce
             return cost;
         }
 
-        void Queue(int e, byte allowed)
+        void Queue(int e, int open, int paid = 0)
         {
             bool can = bm.EL[e] != BMesh.None && (bm.EdgeIsManifold(e) || bm.EdgeIsBoundary(e));
             double keep1 = double.PositiveInfinity, keep2 = double.PositiveInfinity;
             if (can)
             {
                 int v1 = bm.EV1[e], v2 = bm.EV2[e];
+                double x = Co(v2, 0) - Co(v1, 0), y = Co(v2, 1) - Co(v1, 1), z = Co(v2, 2) - Co(v1, 2), mirror = MirrorWeight * (x * x + y * y + z * z);
                 bm.LoopsOfVert(v1, lv); bm.LoopsOfVert(v2, lu);
-                if ((allowed & KeepV1) != 0) keep1 = Cost(e, v2, v1, lu);
-                if ((allowed & KeepV2) != 0) keep2 = Cost(e, v1, v2, lv);
+                if ((open & KeepV1) != 0) keep1 = Cost(e, v2, v1, lu) + ((paid & KeepV1) != 0 ? mirror : 0);
+                if ((open & KeepV2) != 0) keep2 = Cost(e, v1, v2, lv) + ((paid & KeepV2) != 0 ? mirror : 0);
             }
             double best = Math.Min(keep1, keep2);
             if (!(best < BlenderDecimate.CostInvalid)) { Drop(e); return; }
-            way[e] = (byte)((keep1 <= keep2 ? KeepV1 : KeepV2) | (allowed == Both ? 4 : 0));   // 4: the other direction is still to try
+            way[e] = (byte)((keep1 <= keep2 ? KeepV1 : KeepV2) | open << 2 | paid << 4);
             heap.InsertOrUpdate(ref node[e], (float)best, e);
         }
         void Drop(int e) { if (node[e] != -1) { heap.Remove(node[e]); node[e] = -1; } }
 
-        /// <summary>Would moving v onto u turn a face over, in space or in the texture - or, among lines, draw a sheet over a gap?</summary>
-        bool Flips(int e, int v, int u)
+        enum Verdict { Fits, Mirrors, Refused }
+
+        /// <summary>Would moving v onto u turn a face over on the surface - or, among lines, draw a sheet over a gap? Then it is refused. Or over
+        /// in the texture alone? Then it mirrors, and has to pay.</summary>
+        Verdict Judge(int e, int v, int u)
         {
-            int n = Carried(e, v, u, out int v0, out int u0, out int v1, out int u1);
-            if (n == 0) return true;
+            int n = Carried(e, v, u, out int v0, out int u0, out int v1, out int u1); bool mirrors = false;
+            if (n == 0) return Verdict.Refused;
             bm.LoopsOfVert(v, lv); double before3 = 0, after3 = 0;     // the surface round v
             foreach (int l in lv)
             {
@@ -355,14 +392,14 @@ public static class TextureReduce
                 Cross(v, b, c, out double ox, out double oy, out double oz); double old = Math.Sqrt(ox * ox + oy * oy + oz * oz); before3 += old;
                 if (bm.LE[l] == e || bm.LE[bm.LPrev[l]] == e) continue;
                 Cross(u, b, c, out double nx, out double ny, out double nz); double now = Math.Sqrt(nx * nx + ny * ny + nz * nz); after3 += now;
-                if (old > 0 && ox * nx + oy * ny + oz * nz <= FlipCos * old * now) return true;
+                if (old > 0 && ox * nx + oy * ny + oz * nz <= FlipCos * old * now) return Verdict.Refused;
                 if (uv == null) continue;
                 int w = wedge[l], to = w == v0 ? u0 : w == v1 ? u1 : w;
                 if (to == w || Pointlike(l, ln, lp)) continue;
                 double before = UvArea(l, ln, lp), after = UvArea(wedgeUv[2 * to], wedgeUv[2 * to + 1], ln, lp);
-                if (before != 0 && before * after <= 0) return true;
+                if (before != 0 && before * after <= 0) mirrors = true;
             }
-            return lines && after3 > LineGrowth * before3;
+            return lines && after3 > LineGrowth * before3 ? Verdict.Refused : mirrors ? Verdict.Mirrors : Verdict.Fits;
         }
         void Cross(int a, int b, int c, out double x, out double y, out double z)
         {
@@ -386,7 +423,10 @@ public static class TextureReduce
                 int e = heap.PopMin(); node[e] = -1;
                 bool keep1 = (way[e] & KeepV1) != 0; int u = keep1 ? bm.EV1[e] : bm.EV2[e], v = keep1 ? bm.EV2[e] : bm.EV1[e];
                 if (BlenderDecimate.IsDegenerateTopology(bm, e) || BackToBack(e)) continue;   // it may fit later: a collapse at either end queues it again
-                if (Flips(e, v, u)) { if ((way[e] & 4) != 0) Queue(e, keep1 ? KeepV2 : KeepV1); continue; }
+                int way1 = way[e] & Both, open = way[e] >> 2 & Both, paid = way[e] >> 4;
+                var verdict = Judge(e, v, u);
+                if (verdict == Verdict.Refused) { if (open != way1) Queue(e, open & ~way1, paid); continue; }     // the other direction is still to try
+                if (verdict == Verdict.Mirrors && (paid & way1) == 0) { Queue(e, open, paid | way1); continue; }   // at its price, when its turn comes
                 Merge(e, v, u);
             }
         }

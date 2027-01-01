@@ -321,6 +321,9 @@ again. Each group has its own box. **All** above the dials ticks every group but
   largest difference seen).
 - **The price is shape**: the surface ends up two to three times as far from the original as before. On the Iowa, 270 m
   long, that is 1.7 cm on average for the hull instead of 0.6, and 1.2 cm for the deck instead of 0.3.
+- **Small round parts come out thinner at a steep dial** (75 % and more): points are only taken away, never moved outward. On
+  the Sa Legs one part of small pieces kept 57 % of its surface at 75 %, where the usual cut kept 82 %. The log warns when a
+  part lost more than 40 %; compare with the box unticked, or lower the dial.
 
 | model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with every box ticked |
 |---|---|---|
@@ -357,7 +360,7 @@ The gain and the cost sit in different groups. On the Iowa:
 - **Tick** the groups that carry a detailed picture on large surfaces: usually Body and Deck, here Detail as well.
 - **Leave off** the groups of many small solid parts, such as Secondaries.
 - It differs per model: on the Romanic, Default gives the most (1.7 to 0.8 %, for 2,400 quads) and Body costs the most
-  (5,900 quads, 1.7 to 1.1 %). The Generate log names every part that was cut this way.
+  (5,900 quads, 1.7 to 1.1 %). The Generate log says "texture kept in place" after every part that was cut this way.
 - **Or raise the dials a little**: with every box ticked, the Iowa at 55 instead of 50, 64 instead of 60 and 37 instead of 30
   needs fewer vertices and quads than the old cut did, with 1.2 % of the picture off.
 
@@ -372,7 +375,7 @@ loose lines; a ticked one is welded first and then cut like the others. Tick it,
 | Khelandion, a net of 334 large triangles, 80 % | 33 % gone | 95 % gone |
 
 - **Two kinds of rope part are cut as before**, ticked or not, and the log says so: one without texture coordinates, which
-  has no picture to hold, and one drawn as two sheets back to back (the SMS Geier's railings), where the weld would drop the back.
+  has no picture to hold, and one drawn as two sheets back to back or a hair apart (the SMS Geier's railings), where the weld would drop the back.
 - **The dial counts from the welded part**, so a ticked rope group can come out with a fifth more triangles or fewer.
 - **Corners under 40 degrees are shaded round** on a ticked rope without stored normals; the usual cut leaves its faces flat.
 - **The log warns** when a cut took more than 40 % of a ticked rope part's surface. Lower the dial or untick the box.
@@ -383,6 +386,9 @@ What it does not do:
 - **The links of a moving track** under **Rigid links** are cut as before. A dial below zero adds vertices and already leaves
   the picture in place.
 - A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip) cannot be cut without moving some of it. One such part, the Skarv's, came out no better: 51 % against 46 %.
+- **On an `.fbx` with four-sided faces, tick the box of every group you reduce** (the four rope groups may stay off). A
+  reduced group without the box still sends the whole Generate to Blender, and Blender ignores the boxes; the log says so.
+- **Only the first texture layer counts** for the slide. A picture on a second layer keeps its seams, but may be dragged along.
 - **The Blender backend does not have it.** It cuts with Blender's own collapse; the package's `vehicle_rig.py`
   says so in the log, an older project copy says nothing.
 - The Model Factory's **Reduce to ~tris** is another step and still drags the picture. Reduce in the Vehicle Lab and
