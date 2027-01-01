@@ -71,7 +71,7 @@ can do; it is not an ordered tutorial. Start with [Getting started](Getting-Star
   degrees so the tube swings on a long arc that *reads* as a near-straight backward slide (the arm's rotation bakes; FK rebuilds
   the motion). It keeps a slight swing — a perfectly straight glide is NOT reachable this way (counter-rotating to straighten it
   needs translation → the default bake drops it → the model explodes; that is what Keep bone translations is for). A plain rotation muzzle-jolt is the simpler fallback. See [Firing-On-Attack.md](Firing-On-Attack.md).
-- **A reduced model keeps its texture in place (Vehicle Lab, 2027-01-01; not yet seen in the game).** With a reduce dial's **texture**
+- **A reduced model keeps its texture in place (Vehicle Lab, 2027-01-01).** With a reduce dial's **texture**
   box ticked, that group's cut counts how far the picture slides and carries the shading stored in the file, so plating and planking stay straight.
   Off by default, C# Generate only. See [Vehicle-Lab-Quickstart](Vehicle-Lab-Quickstart.md#keep-the-texture-in-place).
 - **The whole gun rolls back when it fires (Vehicle Lab, 2026-12-28).** The Lab's **Roll back (fraction of tube)** adds

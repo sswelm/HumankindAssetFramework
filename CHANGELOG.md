@@ -10,7 +10,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01; not yet seen in the game).** The reduce dials
+- **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01).** The reduce dials
   used Blender's collapse, which weighs the shape alone: on a flat hull every vertex is free, so the plating lines were
   dragged out of place. With a dial's **texture** box ticked, that group is cut with HAF's own collapse instead
   (`editor/TextureReduce.cs`): a vertex only moves onto a neighbour, the slide of the picture is part of the cost, and the

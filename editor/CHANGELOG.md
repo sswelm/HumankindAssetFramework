@@ -16,7 +16,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   **Off by default**: tick it, **Generate** and bake again. C# Generate only. **Rigging, Shroud, Railing and Chain** have the box as well, but
   **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the Khelandion's net worse, so
   compare after Generate (the log warns when lines went missing). The links of a moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
-  Checked on the generated GLBs in renders; not yet seen in Unity or in the game.
+  Checked on the generated GLBs in renders, and seen on the USS Iowa in the Lab and in the game (Deck and Preserve ticked); the rope groups not yet in the game.
 - **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
   conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
   editor should support opening this kind of fbx file", "when opening the first time and don't know where the

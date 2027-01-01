@@ -7519,7 +7519,7 @@ grows to ten times its surface, and that is asserted too), a rope without a text
 double sheets, a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of four
 different parts decides and reports for each by its own name.
 
-Thirty plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+Thirty-one plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
 cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
 removed in that round changed nothing that could be measured on five models, and were taken out of the code.
 
