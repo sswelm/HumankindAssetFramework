@@ -9423,7 +9423,7 @@ span the cell under the fallback mapping, since it is part of the rendered mesh.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 235 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 255 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9445,9 +9445,9 @@ screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Five runs, each a process of its own because the plugin reads its
+game or without a Unity editor the step is a SKIP. Seven runs, each a process of its own because the plugin reads its
 file once: 92 checks with the file below, 20 without a file, 49 with the number of units counted, 31 with spies found by
-security and 41 with hidden units that have a threshold:
+security, 41 with hidden units that have a threshold, and twice 46 with detectors that roll:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are; a hidden squadron strikes hidden whatever watches the
@@ -9551,6 +9551,18 @@ security and 41 with hidden units that have a threshold:
   - the strike: 3 and 1 are taken from the ghosts, and where the patrol plane's 1 does not get past their 2 the strike and its report are
     anonymous, while a phantom beside them would be seen;
   - the hint follows, the numbers on the screen do not, and only the player's own armies are in its table;
+- **critical rolls** (the last two runs, without and with the number of units counted; a quarter of the rolls fail and a quarter
+  detect three times as much). The game's turn pass runs for 600 turns, each from the same stealth:
+  - one scout (5) takes 5 in half of the turns, nothing in a quarter and 15 in a quarter; under a destroyer, a patrol plane and a buoy the
+    submarine loses every total that three separate rolls can make and no other. The same for the land, the air and the security value;
+    a scout and a plane in two territories fail together about one time in sixteen;
+  - the same map and turns give the same rolls again, another map gives others; the buoy under another id rolls differently;
+  - for thirty turns every number that is shown (the screens, the hint, the turns left, the infiltration) is one and the same, and so is the hint for an army with a threshold;
+  - the threshold comes first: where it leaves nothing there is nothing to triple, and the submarine regains;
+  - infrastructure does not roll, an inactive district neither; when the hostile empire that leads fails, the next one takes its place;
+  - a strike where one scout watches is anonymous when the scout fails, else seen, and costs 3 or 9; two squadrons at one place in
+    one turn do not share their luck, nor do two strikes of one squadron;
+  - a unit that is found already loses nothing and is not in the log;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
   rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
@@ -9630,6 +9642,19 @@ now: a strike without a report that failed quietly, the popup speaking of strike
 word the new text spells differently), and units found by land *and* security called out of reach. An earlier run of the thresholds' own
 had passed three more: a land threshold with the districts or the patrols left out, and the hint for a unit found by security alone. After the
 last changes only the faults near them were planted again.
+
+Planted faults for the critical rolls, 2027-01-01: all earlier ones on the new code with 68 new ones, 376 in all. 372 were caught. Three
+passed and have a check now: the log naming a loss that no roll changed, all districts sharing one roll (the drill's world has one district per
+territory, so it gives the buoy another id), and a hint that rolls (it has a row of its own only for an army with a threshold). The fourth was no fault: a
+guard against a product too large for a long, which the limits of the file rule out; the guard is gone. After that
+the three, and the thirty others nearest to what had changed, were planted again: all caught. In its first run the drill failed for a reason of
+its own: its entities had no id, so all detectors rolled alike. The roll string in the rule tests comes from a separate
+calculation in Python, not from the code under test.
+
+A review after that found what no check had asked: two strikes of one squadron in one turn shared their rolls, because a strike
+rolled by the squadron's id. It rolls by the strike's own id now. It also found log lines for units that were found already, and a popup
+that named the turn and not the air strikes. Each has a check or test, and thirty faults at the lines changed were planted, all caught; the whole set
+was not run again.
 
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
 and the one in which anti-air starts the report (with what the fire does left out), not the bombs or the diplomacy after them. That those go by
