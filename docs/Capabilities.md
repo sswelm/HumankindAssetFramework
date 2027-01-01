@@ -318,7 +318,8 @@ the mechanics are detailed in [Animated-Runtime §3b](Animated-Runtime.md#3b-run
   strikes are left alone): the unmodded game never looks at the detection there. In the unmodded game only the best
   unit in a territory detects; a factor in the file (`unitQuantity.diminishingFactor`, one for all or one per value) makes every further unit count
   for that part of the one before it, for all the values. A threshold per hidden unit (`stealthThreshold`) is taken off every
-  detector first, so that outdated ones no longer find a modern submarine. The Intelligence screen shows them with the regular one. Not covered: the AI's
+  detector first, so that outdated ones no longer find a modern submarine. And a detector can fail for a turn or detect double
+  (`criticalDetection`: two chances and two multipliers). The Intelligence screen shows them with the regular one. Not covered: the AI's
   planning, the breakdown lines of the stealth tooltip, the stealth-activity warning
   when a submarine and a spy share a territory, and a bonus to naval or air detection alone
   ([Naval-Stealth-Detection](Naval-Stealth-Detection.md)).

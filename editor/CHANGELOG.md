@@ -17,6 +17,16 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the Khelandion's net worse, so
   compare after Generate (the log warns when lines went missing). The links of a moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
   Checked on the generated GLBs in renders, and seen on the USS Iowa in the Lab and in the game (Deck and Preserve ticked); the rope groups not yet in the game.
+- **Model Fuser: "Turn double walls stored inside out", a box, off by default** (2026-12-31, the battleship Rodina: "some of the secondary
+  turrets remain partially transparent after fusion"). A sheet with a second skin behind part of it and fittings before
+  another part kept its authored winding, on the ground that its author saw the right side. Where every material is
+  double-sided the author never saw a side at all: on this ship the fuse turned the hull and the decks and left the
+  shells of the six secondary turrets facing inward. Ticked, such a sheet is asked what it shows the game's cameras, and from
+  below and level from the four sides, against the whole model; one that shows its backs and next to no fronts is
+  turned. The report's sheet line reads
+  `reversed whole (a double wall wound inside out: ...)` and a `double walls wound inside out:` line counts them.
+  Unticked, the fuse writes what it always wrote and the same line says how many the box would turn. Tick it and fuse
+  the model again to get it; the window remembers the tick, the saved groups do not. A part in no fuse group is not touched by the fuse, as before.
 - **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
   conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
   editor should support opening this kind of fbx file", "when opening the first time and don't know where the
