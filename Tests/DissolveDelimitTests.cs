@@ -9,7 +9,6 @@ using Xunit;
 /// edge angle. The port ran with delimit 0 until 2026-11-25 (the Roberts monitor's railing: 123,842 vertices where Blender left
 /// 124,369). Every expected count below is Blender 5.1.2's on the same fixture with the slot unset; the comment beside it is what
 /// delimit=set() gives there - the result the port had.</summary>
-[Collection("native kernels switch")]
 public class DissolveDelimitTests
 {
     static readonly float Angle = (float)(5.0 * (Math.PI / 180.0));

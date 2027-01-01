@@ -1015,8 +1015,9 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
   re-fuse from a fresh window writes the corners lit from behind again, and the double walls inside out; no golden runs
   a ticked path.
 - **Failures cleared by running again** (P2). Master's CI was red once (`42d31550`, #413's merge:
-  `FbxConvertTests.Picks_are_kept_beside_the_copy_and_a_second_pick_of_the_fbx_changes_nothing`, 1 of 5,169; candidate
-  cause not probed: `MaxModel.cs` reads a failed read of the existing copy as "changed"). Three crashes in parity runs
+  `FbxConvertTests.Picks_are_kept_beside_the_copy_and_a_second_pick_of_the_fbx_changes_nothing`, 1 of 5,169).
+  ~~Cause not probed.~~ **FIXED 2027-01-01**: tests beside it flipped the native kernels' switch for the whole process, and
+  the two PNG compressors write different bytes (Testing.md, "The native kernels' switch"). Three crashes in parity runs
   of 12-27 (`FbxModel.ExportMesh` out of range on the Thronycroft `.fbx`, a GLB writer null reference, the deploy drill
   exit 139) passed on the next run with no cause found. The writer's came back on 2026-12-31 (`salegs_revenge_split_fused_Spin.glb`, 1 of
   205): eight runs on that file alone and the next parity run passed.

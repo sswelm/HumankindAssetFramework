@@ -9439,6 +9439,24 @@ Tests 1 to 3 share their rules with the Model Factory's (`Tests/WindowRules.cs`)
 **Limits.** Those of the Model Factory's list, and: nothing was run in the author's own editor, and the converters (`.fbx`
 and `.max`) and file pickers were stand-ins.
 
+### The native kernels' switch runs alone
+
+`HafNativeKernels.Available` is one switch for the whole process. The tests that compare a native kernel with its managed
+twin flip it for a moment, and whatever another test computes in that moment comes from the other twin. For a PNG that
+means the same pixels in other bytes. `FbxConvertTests` compares such bytes, and failed now and then in a push and once in
+CI on master. The flipping tests shared an xUnit collection, which kept them from each other but not from the rest.
+
+Since 2027-01-01 that collection (`NativeKernelsSwitch`) runs with every other test stopped. Only the classes that flip the
+switch are in it: the three such tests of `GlbFuseTests` are a class of their own now (`GlbFuseTests.KernelSwitch`), and the
+other fuse tests, `GlbFuseHiddenTwinTests` and `DissolveDelimitTests` run beside the rest. `NativeKernelsSwitchTests` reads the
+compiled tests and names any class that flips the switch outside the collection.
+
+Checked with a scratch test in the collection that flipped the switch every 0.3 ms for eight seconds beside
+`FbxConvertTests`: two or three of its 90 tests failed in each of three runs before the change, four different ones in
+all, and none in three runs after it. The test that had failed in CI was not among the four: that it fell to the same
+cause follows from what it compares, and was not seen again. The guard was shown a flipping class outside the collection and
+a collection allowed beside others, and failed on both.
+
 ### A tiled cell holds the picture's own range
 
 A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly
