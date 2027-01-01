@@ -983,7 +983,7 @@ namespace HumankindAssetFramework
                 // at the index ceiling no override adds an index: the advice names what does (BufferRules.FillRemedy).
                 // 85% is the band's own first threshold (BudgetBand): a size below it did not raise this warning.
                 int mp = b.MeshesMax > 0 ? (int)(100.0 * b.Meshes / b.MeshesMax) : 0;
-                string remedy = BufferRules.FillRemedy(b.Name, b.IdxMax, idxFilling: xp >= 85, othersFilling: vp >= 85 || mp >= 85);
+                string remedy = BufferRules.FillRemedy(b.Name, b.IdxMax, idxFilling: xp >= 85, othersFilling: vp >= 85 || mp >= 85, loadOnFirstUse: Plugin.LoadOnFirstUse?.Value ?? false);
                 if (band == 3)
                     Plugin.Log.LogError($"[Uni][BUDGET] pawn layer '{b.Name}' is FULL ({state}; checked at load of '{modelName}') — " +
                                         (b.CapacityDrops > 0 ? $"{b.CapacityDrops} mesh(es) were REFUSED for lack of capacity and do not draw: {string.Join(", ", b.CapacityNames)}." : "anything that did not fit has been dropped SILENTLY, and nothing further will fit.") + remedy);

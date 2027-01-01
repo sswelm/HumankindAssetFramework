@@ -6,7 +6,7 @@ namespace HumankindAssetFramework
     // [Buffers] LoadOnFirstUse (2027-01-01): a model's meshes enter the pawn layer when its unit first appears, not at start.
     //
     // WHY. The pawn layer's index buffer ends at 2^24 (BufferRules.IndexCeiling) and the layer only ever appends: a mesh can
-    // be left out, it cannot be taken out again. Registration stored every model of the pack, units that are in no game
+    // be left out, it cannot be taken out again while the game lasts. Registration stored every model of the pack, units that are in no game
     // included. Docs: docs/Vertex-Budget.md, "Load a model when its unit first appears".
     //
     // HOW. The game's Skeleton.Load does two things: it stores the meshes (MeshCollection.Load) and it takes the skeleton's
@@ -14,6 +14,10 @@ namespace HumankindAssetFramework
     // hook (Hk_LazyMeshes) does the second half only. It sits on Load, not on our registration, because the game loads
     // every registered skeleton again whenever its pawn manager comes back (FxUnload, then FxLoad: a second game in one run).
     // UniversalInject.EnsureUploaded releases the skeleton when a pawn definition that uses it is loaded.
+    //
+    // THE NEXT GAME IN THE SAME RUN. The layer belongs to the presentation, which goes when its game is left: its Unload gives
+    // the buffers back and the next game fills new ones. So that is where a model waits again (Hk_LazyMeshLayerGone). Not at our
+    // registration: it runs more than once in one game, on a layer that still holds the meshes.
     //
     // Separate from the Harmony-attributed adapter so ordinary tests can drive it with engine-shaped records.
     internal static class LazyMeshes
@@ -26,9 +30,12 @@ namespace HumankindAssetFramework
 
         [ProcessLived("skeleton assets are loaded once per process; every registration decides again about each of them")]
         static readonly HashSet<object> held = new HashSet<object>(new ByReference());
-        // Never forgotten: the layer cannot give the room back, so holding such a model again would free nothing.
-        [ProcessLived("the layer keeps a stored mesh for as long as it exists")]
+        // Kept until the layer goes: it cannot give the room back before that, so holding such a model again would free nothing.
+        [ProcessLived("a layer keeps a stored mesh for as long as it exists: emptied by LayerGone, not by the session re-arm, which runs mid-game too")]
         static readonly HashSet<object> used = new HashSet<object>(new ByReference());
+
+        [ProcessLived("the setting as the last registration read it")]
+        static bool holding;
 
         /// <summary>Models whose meshes the layer does not hold yet (one that could not be held back leaves this set, see Skip).</summary>
         internal static int HeldCount => held.Count;
@@ -38,6 +45,7 @@ namespace HumankindAssetFramework
         internal static void Registering(object skeleton, bool on)
         {
             if (skeleton == null) return;
+            holding = on;
             if (on && !used.Contains(skeleton)) held.Add(skeleton); else held.Remove(skeleton);
         }
 
@@ -47,6 +55,16 @@ namespace HumankindAssetFramework
             if (skeleton == null) return false;
             used.Add(skeleton);
             return held.Remove(skeleton);
+        }
+
+        /// <summary>The pawn layer is unloaded with everything in it: what was stored waits for its unit again. Returns how many.</summary>
+        internal static int LayerGone()
+        {
+            int n = 0;
+            if (holding) foreach (var s in used) if (held.Add(s)) n++;
+            used.Clear();
+            awaitedLayer = null; awaitedModels = 0;
+            return n;
         }
 
         /// <summary>In place of the game's Skeleton.Load. True = handled: numbered, no mesh stored. False = let the game load it.</summary>

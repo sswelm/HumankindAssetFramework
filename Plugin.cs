@@ -210,6 +210,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_MeshDropWatch),          // a mesh a GPU layer REFUSES to store is named, with the fill and the remedy; the budget readout and the capacity check carry the count (2026-10-31)
                 typeof(Hk_LazyMeshes),             // [Buffers] LoadOnFirstUse: number a held skeleton without storing its meshes; inert while the setting is off (2027-01-01)
                 typeof(Hk_LazyMeshUpload),         // ...and say in the log what the upload after a first use cost (2027-01-01)
+                typeof(Hk_LazyMeshLayerGone),      // ...and let the models seen in a game wait again when that game is left (2027-01-01)
                 typeof(Hk_TerrainHexagonHeadroom), // EXPERIMENTAL: probe + multiply the terrain visible-hexagon/draw-command buffer sizes (the ~21k-tile ceiling lead)
                 typeof(Hk_DistrictGroundMaterial), // EXPERIMENTAL: force a ground material (grass field) under a custom district
                 typeof(Hk_GroundApplyProbe),       // DIAGNOSTIC: log the ground index each district resolves (find the Industry "deadzone")
@@ -470,7 +471,7 @@ namespace HumankindAssetFramework
 
             LoadOnFirstUse      = Config.Bind("Buffers", "LoadOnFirstUse", false,
                                   "EXPERIMENTAL: store a custom model's meshes in the shared pawn buffer when its unit first appears, instead of " +
-                                  "all models at start. The buffer cannot give room back, so this helps a game that shows only part of the models. " +
+                                  "all models at start. The buffer gives no room back during a game, so this helps a game that shows only part of the models. " +
                                   "A unit type that appears for the first time may cause a short hitch; the log's [Buffers] lines give the " +
                                   "milliseconds. Read when the models are registered: restart the game after changing it. false = all at start.");
 

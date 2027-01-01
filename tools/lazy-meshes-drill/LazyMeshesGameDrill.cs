@@ -10,7 +10,7 @@ using HumankindAssetFramework;
 
 // [Buffers] LoadOnFirstUse (Patches/LazyMeshes.cs) inside the installed game's own code, without launching the game:
 // AnimationManager.RegisterMeshCollection, FxLoad and FxUnload, Skeleton.Load/LoadIFN, FxComponentMeshContentManager.
-// GetMeshIndex and ContentLayer.Apply, on objects built without their constructors.
+// GetMeshIndex and ContentLayer.Apply and Unload, on objects built without their constructors.
 //
 // NOT the game's code here: the layer already knows every mesh by its Guid (its lookup table is filled by hand), so a
 // load answers with that number and nothing is encoded; the layer's three buffers are empty, so Apply sends nothing. What a
@@ -101,6 +101,14 @@ static class LazyMeshesGameDrill
     }
     static void Is(string what, object s, string expected) { string got = State(s); Check(what, got == expected, got); }
 
+    static object NewLayer(string name, FieldInfo tableField)
+    {
+        var l = FormatterServices.GetUninitializedObject(GameBinding.ContentLayer);
+        tableField.SetValue(l, Activator.CreateInstance(tableField.FieldType));
+        Set(l, "name", name);
+        return l;
+    }
+
     static int Main(string[] args)
     {
         if (args.Length < 2 || !Directory.Exists(args[0])) { Console.WriteLine("usage: <Humankind_Data/Managed> <scratch folder>"); return 2; }
@@ -131,7 +139,7 @@ static class LazyMeshesGameDrill
         layer = FormatterServices.GetUninitializedObject(GameBinding.ContentLayer);
         var tableField = Field(GameBinding.ContentLayer, "hxFxMeshToMeshStructIndex");
         known = (IDictionary)Activator.CreateInstance(tableField.FieldType); tableField.SetValue(layer, known);
-        Set(layer, "name", "pawns"); Set(layer, "hxFxOneMeshComputeBuffer", FormatterServices.GetUninitializedObject(Field(GameBinding.ContentLayer, "hxFxOneMeshComputeBuffer").FieldType));
+        Set(layer, "name", BufferRules.PawnLayer); Set(layer, "hxFxOneMeshComputeBuffer", FormatterServices.GetUninitializedObject(Field(GameBinding.ContentLayer, "hxFxOneMeshComputeBuffer").FieldType));
         mcm = Alive(Field(tManager, "fxComponentMeshContentManager").FieldType);
         var layers = Array.CreateInstance(GameBinding.ContentLayer, 3); layers.SetValue(layer, 2); Set(mcm, "layers", layers);
 
@@ -147,7 +155,7 @@ static class LazyMeshesGameDrill
 
         Console.WriteLine("--- the hooks, applied as the plugin applies them ---");
         var h = new Harmony("drill");
-        foreach (var hook in new[] { typeof(Hk_LazyMeshes), typeof(Hk_LazyMeshUpload) })
+        foreach (var hook in new[] { typeof(Hk_LazyMeshes), typeof(Hk_LazyMeshUpload), typeof(Hk_LazyMeshLayerGone) })
         {
             var applied = h.CreateClassProcessor(hook).Patch();
             Check(hook.Name + " patched exactly one method", applied != null && applied.Count == 1);
@@ -183,7 +191,7 @@ static class LazyMeshesGameDrill
         UniversalInject.EnsureUploaded(entry, m);
         Check("    the unit's next load does nothing", log.Count == 0 && State(ours) == "id 1 meshes 31,32", State(ours));
 
-        Console.WriteLine("--- a second game in the same run: FxUnload, FxLoad, then our registration again ---");
+        Console.WriteLine("--- the pawn manager goes and comes back on the SAME layer: FxUnload, FxLoad, then our registration again ---");
         Call(m, "FxUnload");
         Set(m, "fxComponentMeshContentManager", mcm);
         Call(m, "FxLoad");
@@ -209,6 +217,43 @@ static class LazyMeshesGameDrill
         var broken = Collection(tSkeleton, 71); Set(broken, "skinnedMeshInfos", null);
         RegisterOurs(m, broken, true);
         Check("the game loads it: numbered by the game's own code", (int)Get(broken, "SkeletonId") == 7, Get(broken, "SkeletonId").ToString());
+
+        Console.WriteLine("--- the game is left and another one starts: FxUnload, the layer's own Unload, a new layer, FxLoad ---");
+        var next = Manager(true); var seen = Collection(tSkeleton, 81, 82); var unseen = Collection(tSkeleton, 91); var own = Collection(tSkeleton, 95);
+        Register(next, own); RegisterOurs(next, seen, true); RegisterOurs(next, unseen, true);
+        var seenEntry = new ModelEntry { resourceName = "Seen", skeleton = seen };
+        UniversalInject.EnsureUploaded(seenEntry, next);
+        Is("the first game: the model whose unit appeared is stored", seen, "id 1 meshes 81,82");
+        var other = NewLayer("Visual", tableField); Call(other, "Unload");
+        Check("another layer's end changes nothing", !LazyMeshes.IsHeld(seen));
+        Call(next, "FxUnload");
+        var copy = new Hashtable(known); log.Clear();
+        Call(layer, "Unload");
+        Check("the pawn layer's end: the game's own table is gone, and the log says that the stored models wait again",
+              tableField.GetValue(layer) == null && log.Count == 1 && log[0].Contains("stored model(s) wait for their unit again"), string.Join(" || ", log));
+        layer = NewLayer(BufferRules.PawnLayer, tableField); known = (IDictionary)tableField.GetValue(layer);
+        foreach (DictionaryEntry k in copy) known[k.Key] = k.Value;
+        layers.SetValue(layer, 2);
+        Set(next, "fxComponentMeshContentManager", mcm);
+        Call(next, "FxLoad");
+        Is("the next game: the model seen in the first one waits, its old mesh numbers cleared", seen, "id 1 meshes 0,0");
+        Is("    the other one still does", unseen, "id 2 meshes 0");
+        Is("    the game's own skeleton is stored", own, "id 0 meshes 95");
+        log.Clear();
+        UniversalInject.EnsureUploaded(seenEntry, next);
+        Is("its unit appears in this game too: stored, a first use again", seen, "id 1 meshes 81,82");
+        Check("    and said so", log.Count == 1 && log[0].Contains("'Seen' loaded on first use: 2 mesh(es)"), string.Join(" || ", log));
+
+        RegisterOurs(next, seen, false);   // the setting off
+        UniversalInject.EnsureUploaded(seenEntry, next);
+        Call(next, "FxUnload"); copy = new Hashtable(known); log.Clear();
+        Call(layer, "Unload");
+        layer = NewLayer(BufferRules.PawnLayer, tableField); known = (IDictionary)tableField.GetValue(layer);
+        foreach (DictionaryEntry k in copy) known[k.Key] = k.Value;
+        layers.SetValue(layer, 2); Set(next, "fxComponentMeshContentManager", mcm);
+        Call(next, "FxLoad");
+        Is("with the setting off the next game stores it at start, as always", seen, "id 1 meshes 81,82");   // in the list twice by now; the game numbers it at the first place
+        Check("    and nothing is said", log.Count == 0, string.Join(" || ", log));
 
         Console.WriteLine($"{checks} checks, {fails} failed");
         Console.WriteLine(fails == 0 ? "DRILL PASS" : "DRILL FAIL");
