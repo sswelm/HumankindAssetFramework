@@ -30,6 +30,7 @@ namespace HumankindAssetFramework
         [ProcessLived("the layer keeps a stored mesh for as long as it exists")]
         static readonly HashSet<object> used = new HashSet<object>(new ByReference());
 
+        /// <summary>Models whose meshes the layer does not hold yet (one that could not be held back leaves this set, see Skip).</summary>
         internal static int HeldCount => held.Count;
         internal static bool IsHeld(object skeleton) => skeleton != null && held.Contains(skeleton);
 
@@ -52,6 +53,13 @@ namespace HumankindAssetFramework
         internal static bool Skip(object skeleton, int skeletonIndex)
         {
             if (!IsHeld(skeleton)) return false;
+            bool done = false;
+            try { return done = NumberOnly(skeleton, skeletonIndex); }
+            finally { if (!done) held.Remove(skeleton); }   // the game loads it after all: the log and F8 must not call it waiting
+        }
+
+        static bool NumberOnly(object skeleton, int skeletonIndex)
+        {
             // Skeleton.Unload does not clear the mesh numbers (MeshCollection.Unload does, and is not called): a number left from
             // an earlier layer would draw whatever mesh has that number now. 0 is the game's own "no mesh".
             if (!(UniversalInject.GetMember(skeleton, "skinnedMeshInfos") is Array infos)) return false;

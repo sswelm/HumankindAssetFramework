@@ -241,8 +241,12 @@ What to know before switching it on:
   are on the map when a save is loaded cost their time behind the loading screen: in the two runs of 2027-01-01 at most 172 ms
   a model, 1.6 and 1.3 s for all 33, and one upload of 77 and 94 ms.
 - **A full buffer shows later.** A model that no longer fits is reported (`[Buffers][DROPPED]`) when its unit appears, not at
-  start.
-- It covers the unit models of the registry. Props, projectiles, districts and the game's own units load as before.
+  start. Each mesh is stored or refused on its own, and the original unit does not come back: such a unit draws in part or
+  not at all (read from the code, not seen in the game).
+- **The fill and the smoke test cover the models seen so far.** A PASS does not say that the whole pack fits. Both say how many
+  models are not stored yet; for the whole pack, read F8 once with the setting off.
+- It covers the unit models of the registry. Props, projectiles, districts and the game's own units load as before. A model's
+  skeleton that is also listed in `PropCollectionGuids` waits for its unit like the others: until then the prop draws nothing.
 
 F8 and Shift+F8 say how many models are still waiting. The game's own meshes are left alone: of the 5.9 %, many bodies
 are still drawn by the original unit beside the one that borrows its skeleton.

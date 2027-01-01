@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using HumankindAssetFramework;
 using Xunit;
@@ -87,7 +88,39 @@ public class LazyMeshTests
         LazyMeshes.Registering(s, on: true);
         Assert.False(LazyMeshes.Skip(s, 7));
         Assert.Equal(-1, s.SkeletonId);
-        LazyMeshes.Release(s);
+        Assert.False(LazyMeshes.IsHeld(s));   // the game stored it: the log and F8 must not count it as waiting
+        Assert.False(LazyMeshes.Release(s));
+    }
+
+    // The two places the feature hangs on are inside methods that need the running game. Neither shows when it is wrong: a
+    // model registered before it is held is stored at start, and one released after its fragments were read draws nothing.
+    [Fact]
+    public void A_model_is_held_before_it_is_registered_and_released_before_anything_reads_its_mesh_numbers()
+    {
+        InOrder("internal static void EnsureRegistered(", "SetMember(e.skeleton, \"SkeletonId\", -1);", "LazyMeshes.Registering(e.skeleton, onFirstUse);", "reg.Invoke(animMgr, new[] { e.skeleton });");
+        InOrder("internal static void RepointMatch(", "EnsureRegistered(animMgr);", "EnsureUploaded(e, animMgr);", "SetMember(addon, \"Skeleton\", e.skeleton);",
+                "ReloadFragments(addon, animMgr, e.skeleton, e);", "InjectHandProp(addon, animMgr, e.skeleton, e);", "InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);");
+        InOrder("internal static void EnsureUploaded(", "LazyMeshes.Release(e.skeleton);", "return;", "\"LoadIFN\"");
+    }
+
+    static void InOrder(string method, params string[] calls)
+    {
+        var dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "Patches", "UniversalInject.Inject.cs"))) dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        string code = string.Join("\n", File.ReadAllLines(Path.Combine(dir, "Patches", "UniversalInject.Inject.cs"))
+            .Select(l => { int c = l.IndexOf("//", StringComparison.Ordinal); return c < 0 ? l : l.Substring(0, c); }));
+        int start = code.IndexOf(method, StringComparison.Ordinal);
+        Assert.True(start >= 0, "method not found: " + method);
+        int end = code.IndexOf("\n        }", start, StringComparison.Ordinal);   // the method's own closing brace
+        string body = code.Substring(start, end - start);
+        int from = 0;
+        foreach (var call in calls)
+        {
+            int at = body.IndexOf(call, from, StringComparison.Ordinal);
+            Assert.True(at >= 0, method + " no longer has, in this order: " + string.Join("  ->  ", calls) + "   (missing or too early: " + call + ")");
+            from = at + call.Length;
+        }
     }
 
     [Fact]
