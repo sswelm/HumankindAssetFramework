@@ -133,6 +133,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
     // FIX CORNERS LIT FROM BEHIND (2026-12-25, the Heavy Xebec's sails; GlbDisconnectedParts.FuseRun.Output.cs, "a corner's normal follows its
     // own face"). A box and off by default on the user's word: always on, it moved the fused vertex count of 52 Workshop goldens.
     [SerializeField] bool cornerNormals = false;
+    // TURN DOUBLE WALLS STORED INSIDE OUT (2026-12-31, the battleship Rodina's secondary turrets; GlbDisconnectedParts.FuseRun.Direction.cs,
+    // ShowsOnlyItsBacks). A box and off by default for the reason cornerNormals is one: always on, it moved 13 Workshop goldens.
+    [SerializeField] bool turnDoubleWalls = false;
     // FIX Z-FIGHTING PER GROUP (2026-12-05, the Sultanhisar's railing: the window-wide box lifted 2,455 faces of the
     // rail group by up to 0.15 - more than a rail is thick - and tore flags at every rail/post junction; user: "apply
     // the Z fighting more targeted on a selection group rather than globally"). Opted in by letter like the unseen faces.
@@ -995,6 +998,13 @@ public abstract class ModelWorkshopWindow : EditorWindow
             "No face moves and no winding changes; the fused part gains a few vertices. Short of 120 degrees a corner is left alone " +
             "(a smooth normal on a sharp crease). Off by default: unticked, the fuse writes what it always wrote. Either way the " +
             "report's 'normals:' line of a group counts the corners, so it tells you when the box would do something."), cornerNormals);
+        turnDoubleWalls = EditorGUILayout.ToggleLeft(new GUIContent("Turn double walls stored inside out",
+            "A surface with a second skin close to most of it, in front of some faces and behind others, is fused the way its author wound " +
+            "it. In a download whose materials are all double-sided the author never saw a wrong side, and such a part can stay see-through " +
+            "after a fuse that turned everything round it (the battleship Rodina's secondary turrets). Ticked, the fuse looks at each such " +
+            "surface from the game's cameras, from below and from the four sides, and turns the ones that show their backs and next to no " +
+            "fronts. Parts in no fuse group are not touched. Off by default: unticked, the fuse writes what it always wrote. Either way the " +
+            "report's 'double walls wound inside out:' line of a group counts them, so it tells you when the box would do something."), turnDoubleWalls);
     }
 
     // Which groups have the two per-group ticks of DrawGroupSettings, and the lowest camera.
@@ -2197,7 +2207,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 // fused parts are appended in the same order chaining would, so node indices and names come out the same
                 // the group letter leads the fused part's name — "Fused_B_Object_54" — so the Lab's list shows at a glance which
                 // group a shell came from and the fused parts sort together (user 2026-09-17)
-                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = zfightGroups.Contains(g.Key), CornerNormals = cornerNormals }).ToList();   // the group's name when it has one, else the first row's
+                var jobs = groups.Select(g => new GlbDisconnectedParts.FuseJob { NodeIndices = g.Select(r => r.nodeIndex).ToList(), Name = WorkshopRules.ShellName(g.Key, GroupName(g.Key), g.First().node), CheckMirrored = checkMirrored, LiftLayers = zfightGroups.Contains(g.Key), CornerNormals = cornerNormals, TurnDoubleWalls = turnDoubleWalls }).ToList();   // the group's name when it has one, else the first row's
                 int total = jobs.Count; string letters = string.Join(" ", groups.Select(g => "⊕" + g.Key));
                 EditorUtility.DisplayProgressBar("Model Workshop", $"Fusing {total} group(s) in parallel: {letters}…", 0.2f);
                 GlbDisconnectedParts.FuseGroupWorkers = groupsAtOnce;   // the window's setting (0 = the default); the bytes do not depend on it

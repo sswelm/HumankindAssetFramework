@@ -459,6 +459,7 @@ if rows.Count > 0
       EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce)
     checkMirrored = ToggleLeft(«Check mirrored parts», checkMirrored)
     cornerNormals = ToggleLeft(«Fix corners lit from behind», cornerNormals)
+    turnDoubleWalls = ToggleLeft(«Turn double walls stored inside out», turnDoubleWalls)
     let zfightOn = ZfightGroupsInUse()
     LabelField(«Fix z-fighting:» + (zfightOn.Count == 0 ? «no group (tick it on a group: View mode → the gr…» : string.Join(«», zfightOn.Select(l => «⊕» + l))), EditorStyles.miniLabel)
     let unseenOn = UnseenGroupsInUse()

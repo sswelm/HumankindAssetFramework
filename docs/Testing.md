@@ -7058,6 +7058,73 @@ golden.
 `plants3.py`, `row_fuse.ps1`, `drill_holes.py`, `drill_holes_src.py`, `render_obl.py`), not in `tools/`; the
 reviewer's fixtures are in the worktree `C:/Repo/haf-wt/deckdown-review`, uncommitted.
 
+### A double wall stored inside out
+
+The battleship Rodina (2026-12-31, "some of the secondary turrets remain partially transparent after fusion"). The
+download is wound inside out nearly everywhere under double-sided materials. The six secondary turret shells, 329 faces
+each, have an opposite skin close to 55 % of their faces, 116 in front and 65 behind: undecided, so the fuse kept them as
+authored, facing inward. The rule (`ShowsOnlyItsBacks` in `editor/GlbDisconnectedParts.FuseRun.Direction.cs`) asks such
+a sheet what it shows from 30 directions before it believes the author: the fuse's 25 camera views, straight below, and
+level from the four sides.
+
+**Why it is a box.** The rule was always on at first. The push gate's Workshop golden drill then read 56 rows equal to
+their golden and 13 different, in the count of turned faces and in places the vertices or triangles left. Fused with the
+code before and after, all 13 gave their golden before the change; after it 376 see-through cells closed over the 13 and
+none opened. The two with the most turned faces were read by sheet: on the Thronycroft torpedo boat four fittings of
+its torpedo tubes, 1,900 faces each and wholly inside out, and on the SMS Geier repeated fittings of 121 faces. A golden is
+blessed by the Unity row only, and the owner had chosen a box over new goldens once before (*Fix corners lit from
+behind*), so the turn is `FuseJob.TurnDoubleWalls`, **Turn double walls stored inside out** in the Model Fuser, off by
+default. Unticked the sheets are counted and reported and written as they always were. The box is the window's, not a
+group's, and is not saved with the groups. Every measurement below is with the box ticked.
+
+**What a review refused before the push.** The first cut asked straight up, down and to both sides only. It passed its
+own tests and 34 ships, and turned sheets that were right: a floor under a roof with nothing beneath it, the inner skin
+of a gun tub that stands above its outer one, an inner wall whose outer skin lies in the same plane. Of two rings both
+stored inside out it turned only the outer one, which opened a view through both. The slanted views answer all but the
+plane; for that a back lying on another surface's front is not counted as seen.
+
+**What the review of PR #436 found with the box ticked** (2027-01-01; unticked it found nothing wrong). Three faults, each
+shown on a fixture that is now a test:
+
+- *The report promised a turn the fuse then took back.* A turn still went through the older veto that counts up-facing
+  faces. Two faces of a brim, about a hundredth of the sheet, cancelled what thirty views had decided by area. Neither that
+  veto nor the broadside one is asked of this rule any more, so the count is the same with the box off and on.
+- *Faces turned into the plane of another part's front.* The room under a skin in its own plane, with one wall of that
+  skin missing: the open wall turned the sheet, and 96 faces under the rest of the skin came to look the same way as the
+  skin, in one plane. Such faces now keep their winding (`KeepDoubleWallFacesOnAFront`), asked once every sheet is judged;
+  the faces this rule turned are no front for one another.
+- *A right lower deck turned for what it shows from below.* Under a hatch, in a hull without a bottom, its fronts were
+  seen at no face's centroid and its backs from straight below. Backs on a twentieth of the surface must now be seen by
+  one of the 25 camera views; below and level alone do not turn a sheet.
+
+Guards, 15 cases of the first review in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_platform..`): an inside-out shell with a
+lining and a fitting is turned, and so are both of two inside-out rings; kept are the same shell wound the right way,
+under a cover, with one wall wound the other way and open on one side, a platform's underside past its top skin, the
+floor under an opaque and under a glass roof, the gun tub at three heights, the room under a skin in its own plane, and
+the two older fixtures of the SMS Wespe. Ten breaks were planted in the rule, each refused: the rule off, the fronts ignored, the
+least share ignored, fronts and backs swapped, the mixed-winding guard off, the slanted views left out, the view from
+below left out, the skin in the same plane ignored, the other parts hiding nothing, the group's own faces hiding nothing. Ten more cases hold the box: off beside every other
+box, each group's own in a fuse of several, kept as it was when a group is planned again, and the window's wiring. Nine
+breaks of that wiring were planted, each refused. Fifteen cases came with the second review, four of them a part with a skin.
+Six breaks of its fixes were planted and refused; a seventh, the broadside veto asked again, passes every test: that
+veto needs fronts seen from the side, which the rule does not allow, so no fixture reaches it.
+
+Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
+from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
+
+- *The Rodina*, the user's own groups: 2,420 sheets turned (2,456 before the camera had to see the backs, with the same cells closed); of 64,960 cells 5,064 were see-through and 3,995 are; 1,069
+  closed, none opened. The fuse before the change reproduced the user's file byte for byte.
+  The next two figures were taken before the second review's fixes. From 24 other directions, 30 to 78 degrees above the horizon, counting only cells through which one looks far behind
+  the first surface: 10,197 of 32,122 closed, 3 of 799,141 opened. The hidden-twin pass leaves out 52 more faces.
+- Most of the rest lies in the 74 parts that are in no fuse group, which the fuse does not touch. With those in one more
+  group, 662.
+- *34 earlier fuse inputs*: 26 fuse to the same bytes; in the other 8, 131 cells closed and none opened.
+- *Time*: the Espana's 25 groups, alone on the machine, 12.3 and 11.9 s before, 12.1 and 12.2 s after. Not free everywhere: the
+  sheets are asked with the box off too, for the report, and the HNoMS Troll took 3.3 to 3.4 s for 2.9 (the review).
+
+Not covered: a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a front that lies in
+another fuse group is read as the file stores it, not as that group's fuse will leave it; nothing was looked at in the game.
+
 ### A shared buffer, held once
 
 The Model Fuser gathers a part by the vertices its triangles name and keeps every other vertex of the buffers the
@@ -9423,7 +9490,7 @@ span the cell under the fallback mapping, since it is part of the rendered mesh.
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 235 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 255 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9445,9 +9512,9 @@ screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Five runs, each a process of its own because the plugin reads its
+game or without a Unity editor the step is a SKIP. Seven runs, each a process of its own because the plugin reads its
 file once: 92 checks with the file below, 20 without a file, 49 with the number of units counted, 31 with spies found by
-security and 41 with hidden units that have a threshold:
+security, 41 with hidden units that have a threshold, and twice 46 with detectors that roll:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are; a hidden squadron strikes hidden whatever watches the
@@ -9551,6 +9618,18 @@ security and 41 with hidden units that have a threshold:
   - the strike: 3 and 1 are taken from the ghosts, and where the patrol plane's 1 does not get past their 2 the strike and its report are
     anonymous, while a phantom beside them would be seen;
   - the hint follows, the numbers on the screen do not, and only the player's own armies are in its table;
+- **critical rolls** (the last two runs, without and with the number of units counted; a quarter of the rolls fail and a quarter
+  detect three times as much). The game's turn pass runs for 600 turns, each from the same stealth:
+  - one scout (5) takes 5 in half of the turns, nothing in a quarter and 15 in a quarter; under a destroyer, a patrol plane and a buoy the
+    submarine loses every total that three separate rolls can make and no other. The same for the land, the air and the security value;
+    a scout and a plane in two territories fail together about one time in sixteen;
+  - the same map and turns give the same rolls again, another map gives others; the buoy under another id rolls differently;
+  - for thirty turns every number that is shown (the screens, the hint, the turns left, the infiltration) is one and the same, and so is the hint for an army with a threshold;
+  - the threshold comes first: where it leaves nothing there is nothing to triple, and the submarine regains;
+  - infrastructure does not roll, an inactive district neither; when the hostile empire that leads fails, the next one takes its place;
+  - a strike where one scout watches is anonymous when the scout fails, else seen, and costs 3 or 9; two squadrons at one place in
+    one turn do not share their luck, nor do two strikes of one squadron;
+  - a unit that is found already loses nothing and is not in the log;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
   rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
@@ -9630,6 +9709,19 @@ now: a strike without a report that failed quietly, the popup speaking of strike
 word the new text spells differently), and units found by land *and* security called out of reach. An earlier run of the thresholds' own
 had passed three more: a land threshold with the districts or the patrols left out, and the hint for a unit found by security alone. After the
 last changes only the faults near them were planted again.
+
+Planted faults for the critical rolls, 2027-01-01: all earlier ones on the new code with 68 new ones, 376 in all. 372 were caught. Three
+passed and have a check now: the log naming a loss that no roll changed, all districts sharing one roll (the drill's world has one district per
+territory, so it gives the buoy another id), and a hint that rolls (it has a row of its own only for an army with a threshold). The fourth was no fault: a
+guard against a product too large for a long, which the limits of the file rule out; the guard is gone. After that
+the three, and the thirty others nearest to what had changed, were planted again: all caught. In its first run the drill failed for a reason of
+its own: its entities had no id, so all detectors rolled alike. The roll string in the rule tests comes from a separate
+calculation in Python, not from the code under test.
+
+A review after that found what no check had asked: two strikes of one squadron in one turn shared their rolls, because a strike
+rolled by the squadron's id. It rolls by the strike's own id now. It also found log lines for units that were found already, and a popup
+that named the turn and not the air strikes. Each has a check or test, and thirty faults at the lines changed were planted, all caught; the whole set
+was not run again.
 
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
 and the one in which anti-air starts the report (with what the fire does left out), not the bombs or the diplomacy after them. That those go by
