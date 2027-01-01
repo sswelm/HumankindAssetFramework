@@ -26,7 +26,7 @@ public class FuseRunStagesTests
         "EmitVertices", "FillPlan"
     };
 
-    static readonly string[] Arguments = { "source", "nodeIndices", "weldFraction", "fusedName", "checkMirrored", "runVerdict", "native", "shared", "liftLayers", "cornerNormals" };
+    static readonly string[] Arguments = { "source", "nodeIndices", "weldFraction", "fusedName", "checkMirrored", "runVerdict", "native", "shared", "liftLayers", "cornerNormals", "turnDoubleWalls" };
 
     static string EditorDir()
     {

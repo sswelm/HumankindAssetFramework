@@ -27,7 +27,7 @@ public static partial class GlbDisconnectedParts
     {
         // ---- what PlanFuse was asked
         readonly byte[] source; readonly IList<int> nodeIndices; readonly double weldFraction; readonly string fusedName;
-        readonly bool checkMirrored; readonly bool? runVerdict; readonly bool liftLayers, cornerNormals;
+        readonly bool checkMirrored; readonly bool? runVerdict; readonly bool liftLayers, cornerNormals, turnDoubleWalls;
         readonly List<IDisposable> native;   // what the plan must release when it ends (PlanFuse disposes it on every exit)
         readonly OccluderCache shared;       // the file's occluders read once for every group of a FuseGroups run; null for a single plan
 
@@ -59,7 +59,7 @@ public static partial class GlbDisconnectedParts
         bool[] ownNodeSkip;
         // FindSheets
         int lengthAxis; int widthAxis; double centreW; double bellyY; double floorY; bool[] flip; int sideJoinsKept; int islandsMadeConsistent;
-        int islandsNotOrientable; int asAuthoredSheets; int doubleWallsTurned; int fromAboveKept; int reversalsVetoed; int sideReversalsVetoed; int undersidesKept;
+        int islandsNotOrientable; int asAuthoredSheets; int doubleWallsTurned, doubleWallsLeft; int fromAboveKept; int reversalsVetoed; int sideReversalsVetoed; int undersidesKept;
         int[] partner; List<List<int>> sheets; int[] sheetOf; int[] parityOf; Dictionary<long, bool> edgeSame;
         // MakeSheetsConsistent
         string[] islandConflict; int[] joinMinor; bool[] notOrientable;
@@ -82,11 +82,11 @@ public static partial class GlbDisconnectedParts
         // EmitVertices
         Dictionary<int, FusePrimitive> primitiveOf; int[] vertexMap; int[] vertexMapOther; Dictionary<long, List<int>> reps;
 
-        public FuseRun(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers, bool cornerNormals)
+        public FuseRun(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers, bool cornerNormals, bool turnDoubleWalls)
         {
             this.source = source; this.nodeIndices = nodeIndices; this.weldFraction = weldFraction; this.fusedName = fusedName;
             this.checkMirrored = checkMirrored; this.runVerdict = runVerdict; this.native = native; this.shared = shared;
-            this.liftLayers = liftLayers; this.cornerNormals = cornerNormals;
+            this.liftLayers = liftLayers; this.cornerNormals = cornerNormals; this.turnDoubleWalls = turnDoubleWalls;
         }
 
         /// <summary>The plan, stage by stage. Each line is one stage; the words after it are the report's timing marks
@@ -138,7 +138,7 @@ public static partial class GlbDisconnectedParts
             meshes = root["meshes"] as JArray ?? throw new InvalidDataException("GLB has no meshes array.");
             byte[] originalData = fileCache.Bin;
             reader = new Accessors(root, originalData);
-            plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored, LiftLayers = liftLayers, CornerNormals = cornerNormals }; result = plan.Result;
+            plan = new FusePlan { NodeIndices = nodeIndices, FusedName = fusedName, CheckMirrored = checkMirrored, LiftLayers = liftLayers, CornerNormals = cornerNormals, TurnDoubleWalls = turnDoubleWalls }; result = plan.Result;
             Mark("parse");
         }
 

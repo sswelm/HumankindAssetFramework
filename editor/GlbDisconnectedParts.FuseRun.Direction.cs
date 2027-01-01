@@ -362,7 +362,11 @@ public static partial class GlbDisconnectedParts
                 // secondary turrets remain partially transparent after fusion"). See ShowsOnlyItsBacks.
                 if (doubleWall && !doubleSkin)
                 {
-                    if (joinMinor[ii] < 0 && ShowsOnlyItsBacks(isl, out double backShare))
+                    // TURNED ONLY WITH THE BOX ("Turn double walls stored inside out", off by default). Always on, it moved 13 goldens of
+                    // the Bake Tests' Workshop row. Without it the sheet is kept, written as it always was, and counted for the report.
+                    double backShare = 0; bool showsBacks = joinMinor[ii] < 0 && ShowsOnlyItsBacks(isl, out backShare);
+                    if (showsBacks && !turnDoubleWalls) System.Threading.Interlocked.Increment(ref doubleWallsLeft);
+                    if (showsBacks && turnDoubleWalls)
                     {
                         reverse = doubleRule = true;
                         vetoNote = string.Format(System.Globalization.CultureInfo.InvariantCulture, " (a double wall wound inside out: seen from outside it shows its backs, {0:0}% of its surface, and next to no fronts)", 100.0 * backShare);
@@ -576,7 +580,7 @@ public static partial class GlbDisconnectedParts
                 if (reverse) System.Threading.Interlocked.Increment(ref openReversed);
                 if (reverse && doubleRule) System.Threading.Interlocked.Increment(ref doubleWallsTurned);   // after the vetoes above
             }
-            // A DOUBLE WALL WITH AN UNDECIDED VOTE IS LEFT AS AUTHORED (unless ShowsOnlyItsBacks), parity flips included (2026-09-24, the Wespe's
+            // A DOUBLE WALL WITH AN UNDECIDED VOTE IS LEFT AS AUTHORED (unless ShowsOnlyItsBacks and the box is ticked), parity flips included (2026-09-24, the Wespe's
             // companionway). The stairwell is doubled the way the gun was (every face has an opposite partner a
             // quarter of the reach away) but the copies are not coincident, so the coincidence rule does not see
             // them; and as on the gun's ring, the copies swap roles at the fold: the landing's up-facing faces belong
@@ -620,7 +624,8 @@ public static partial class GlbDisconnectedParts
         // and fittings before another part (116 twins in front / 65 behind), "as authored": see-through in the Lab.
         // Neither the volume nor the score may answer for such a sheet (see the note at asAuthored). What may is the view
         // from outside, against the whole model (SeenFrom): from the game's cameras (CoveredViews), from straight below and
-        // level from the four sides. A sheet that shows its backs there and next to no fronts is turned.
+        // level from the four sides. A sheet that shows its backs there and next to no fronts is turned,
+        // when the Fuser's box asks for it (turnDoubleWalls).
         //   * by area, at each face's centroid, in the AUTHORED winding, a face once as a front and once as a back;
         //   * a face open on both sides (a lone bulwark, the underside of a platform past the edge of its top skin) gives
         //     one front and one back: no evidence for a turn;
@@ -689,6 +694,8 @@ public static partial class GlbDisconnectedParts
                 "undersides: {0} down-facing sheet(s) above the belly line keep their authored facing - a ceiling close above and air beneath is what an underside looks like, not an inside-out skin", undersidesKept);
             if (doubleWallsTurned > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
                 "double walls wound inside out: " + doubleWallsTurned + " sheet(s) that show the outside their backs and next to no fronts are turned whole";
+            if (doubleWallsLeft > 0) plan.FromAboveLine = (plan.FromAboveLine == null ? "" : plan.FromAboveLine + "\n") +
+                "double walls wound inside out: " + doubleWallsLeft + " sheet(s) show the outside their backs and next to no fronts and keep their authored winding - tick 'Turn double walls stored inside out' and fuse again to turn them";
             if (asAuthoredSheets > 0) plan.AsAuthoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "double walls: {0} sheet(s) twinned on most faces with an undecided vote keep their authored winding - the radial score and the parity walk judge single skins", asAuthoredSheets);
             if (twinsRestored > 0) plan.TwinsRestoredLine = string.Format(System.Globalization.CultureInfo.InvariantCulture,

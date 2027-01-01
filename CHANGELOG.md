@@ -10,12 +10,13 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **The fuse turns a double wall that was stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
+- **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
   secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
   under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329
   faces, 116 twins in front / 65 behind) under the rule of 2026-09-24 that an undecided double wall is left as authored.
-  That rule stays; it now first asks what the sheet shows the game's cameras, and from below and level from the four sides.
-  Backs and next to no fronts: turned. On the Rodina 2,456 sheets; from ten directions 1,069 see-through cells closed and
+  That rule stays. With **Turn double walls stored inside out** ticked (off by default) the fuse first asks what the sheet
+  shows the game's cameras, and from below and level from the four sides. Backs and next to no fronts: turned. Unticked,
+  the fuse writes what it always wrote and the report counts such sheets. On the Rodina 2,456 sheets; from ten directions 1,069 see-through cells closed and
   none opened. A first cut that asked straight views only was refused by a review before it was pushed: it turned right
   floors under a roof and right inner skins of gun tubs. See docs/Testing.md,
   *A double wall stored inside out*.

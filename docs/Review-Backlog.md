@@ -1011,13 +1011,15 @@ it. Master moved to #416, #417 and #418 during and after the review: none of the
 - **The push's Workshop golden drill passes whatever it could not judge** (P2): `tools/workshop_golden_drill.sh` needs
   one match and has no ceiling on models without a golden or cut again since. No recipe source holds a skinned mesh, so
   no drill enters the skinned fuse at all; it rests on its fixture tests and one hand run.
-- **"Fix corners lit from behind" is not saved** (P2; #407): window state, off by default, not in the fuse record. A
-  re-fuse from a fresh window writes the corners lit from behind again, and no golden runs the ticked path.
+- **"Fix corners lit from behind" and "Turn double walls stored inside out" are not saved** (P2; #407): window state, off by default, not in the fuse record. A
+  re-fuse from a fresh window writes the corners lit from behind again, and the double walls inside out; no golden runs
+  a ticked path.
 - **Failures cleared by running again** (P2). Master's CI was red once (`42d31550`, #413's merge:
   `FbxConvertTests.Picks_are_kept_beside_the_copy_and_a_second_pick_of_the_fbx_changes_nothing`, 1 of 5,169; candidate
   cause not probed: `MaxModel.cs` reads a failed read of the existing copy as "changed"). Three crashes in parity runs
   of 12-27 (`FbxModel.ExportMesh` out of range on the Thronycroft `.fbx`, a GLB writer null reference, the deploy drill
-  exit 139) passed on the next run with no cause found.
+  exit 139) passed on the next run with no cause found. The writer's came back on 2026-12-31 (`salegs_revenge_split_fused_Spin.glb`, 1 of
+  205): eight runs on that file alone and the next parity run passed.
 - **The reviewer's last commit is the unread one** (P2, process): in six of the nine pull requests the last code before
   the merge was the reviewer's, with no later read on record; #415 had 173 added and 109 removed lines inside a merge
   commit and merged 51 minutes later. No GitHub review on any of the nine; master is unprotected; thirteen push steps

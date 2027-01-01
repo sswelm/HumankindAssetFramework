@@ -7067,6 +7067,16 @@ authored, facing inward. The rule (`ShowsOnlyItsBacks` in `editor/GlbDisconnecte
 a sheet what it shows from 30 directions before it believes the author: the fuse's 25 camera views, straight below, and
 level from the four sides.
 
+**Why it is a box.** The rule was always on at first. The push gate's Workshop golden drill then read 56 rows equal to
+their golden and 13 different, in the count of turned faces and in places the vertices or triangles left. Fused with the
+code before and after, all 13 gave their golden before the change; after it 376 see-through cells closed over the 13 and
+none opened. The two with the most turned faces were read by sheet: on the Thronycroft torpedo boat four fittings of
+its torpedo tubes, 1,900 faces each and wholly inside out, and on the SMS Geier repeated fittings of 121 faces. A golden is
+blessed by the Unity row only, and the owner had chosen a box over new goldens once before (*Fix corners lit from
+behind*), so the turn is `FuseJob.TurnDoubleWalls`, **Turn double walls stored inside out** in the Model Fuser, off by
+default. Unticked the sheets are counted and reported and written as they always were. The box is the window's, not a
+group's, and is not saved with the groups. Every measurement below is with the box ticked.
+
 **What a review refused before the push.** The first cut asked straight up, down and to both sides only. It passed its
 own tests and 34 ships, and turned sheets that were right: a floor under a roof with nothing beneath it, the inner skin
 of a gun tub that stands above its outer one, an inner wall whose outer skin lies in the same plane. Of two rings both
@@ -7077,9 +7087,11 @@ Guards, 15 cases in `GlbFuseTests` (`..double_wall..` and `The_underside_of_a_pl
 lining and a fitting is turned, and so are both of two inside-out rings; kept are the same shell wound the right way,
 under a cover, with one wall wound the other way and open on one side, a platform's underside past its top skin, the
 floor under an opaque and under a glass roof, the gun tub at three heights, the room under a skin in its own plane, and
-the two older fixtures of the SMS Wespe. Ten breaks were planted, each refused: the rule off, the fronts ignored, the
+the two older fixtures of the SMS Wespe. Ten breaks were planted in the rule, each refused: the rule off, the fronts ignored, the
 least share ignored, fronts and backs swapped, the mixed-winding guard off, the slanted views left out, the view from
-below left out, the skin in the same plane ignored, the other parts hiding nothing, the group's own faces hiding nothing.
+below left out, the skin in the same plane ignored, the other parts hiding nothing, the group's own faces hiding nothing. Ten more cases hold the box: off beside every other
+box, each group's own in a fuse of several, kept as it was when a group is planned again, and the window's wiring. Nine
+breaks of that wiring were planted, each refused.
 
 Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
 from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
@@ -7093,7 +7105,7 @@ from above; a cell is see-through when no face at its first hit faces the ray; t
 - *34 earlier fuse inputs*: 26 fuse to the same bytes; in the other 8, 131 cells closed and none opened.
 - *Time*: the Espana's 25 groups, alone on the machine, 12.3 and 11.9 s before, 12.1 and 12.2 s after.
 
-Not covered: a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a turn that a later
+Not covered: the box with a skinned part, which is planned on a path of its own; a face is asked at its centroid only, so a coarse face half hidden can answer wrongly; a turn that a later
 veto takes back is left out of the count by reading, no fixture reaches it; nothing was looked at in the game.
 
 ### A shared buffer, held once
