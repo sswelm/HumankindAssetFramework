@@ -10,8 +10,8 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
-- **A model can wait for its unit before it takes room on the GPU (2027-01-01; not yet tried in the game).** The pawn layer's index
-  buffer ends at 16,777,216 and never gives room back, and every model of the pack was stored at start. In one late game 45 of
+- **A model can wait for its unit before it takes room on the GPU (2027-01-01; one run in the game, all units looked right; a
+  unit type that first appears during play not seen yet).** The pawn layer's index buffer ends at 16,777,216 and never gives room back, and every model of the pack was stored at start. In one late game 45 of
   78 models had no unit on the map and took 49 % of it. `[Buffers] LoadOnFirstUse` (off by default) registers a model with its
   skeleton alone and stores its meshes when its unit first appears; the log gives the milliseconds that costs. Leaving out the
   game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. See
