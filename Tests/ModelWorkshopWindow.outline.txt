@@ -160,8 +160,6 @@ if rows.Count > 0
     let ex = boxed.Max(r => r.max[0]) - boxed.Min(r => r.min[0])
     let ez = boxed.Max(r => r.max[2]) - boxed.Min(r => r.min[2])
     sideAxis = ex >= ez ? 2 : 0
-  function Centre(Row r, int axis)
-    0.5f * (r.min[axis] + r.max[axis])
   minVerts = IntSlider(«Hide parts under (verts)», minVerts, 1, 2000)
   let biggestPart = boxed.Count > 0 ? boxed.Max(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 1f
   minPartSize = Slider(«Hide parts under (size)», minPartSize, 0f, biggestPart)
@@ -219,64 +217,8 @@ if rows.Count > 0
         zfightGroups.Add(showOnlyLetter)
       else
         zfightGroups.RemoveAll(l => l == showOnlyLetter)
-  function Passes(Row r)
-    if PartHiddenByView(r)
-      return false (from Passes)
-    if !Fusing && hideWhole && r.islands <= 1 && r.blocked == null
-      return false (from Passes)
-    if Fusing && !string.IsNullOrEmpty(showOnlyLetter) && r.fuse != showOnlyLetter
-      return false (from Passes)
-    switch showOnly
-      case 1
-        if !r.split && !r.tear
-          return false (from Passes)
-        break
-      case 2
-        if string.IsNullOrEmpty(r.fuse)
-          return false (from Passes)
-        break
-      case 3
-        if !string.IsNullOrEmpty(r.fuse) || r.delete
-          return false (from Passes)
-        break
-      case 4
-        if r.islands <= 1 || r.blocked != null
-          return false (from Passes)
-        break
-      case 5
-        if r.islands != 1 || r.blocked != null
-          return false (from Passes)
-        break
-      case 6
-        if r.blocked == null
-          return false (from Passes)
-        break
-      case 7
-        if !r.delete
-          return false (from Passes)
-        break
-    if r.verts > 0 && r.verts < minVerts
-      return false (from Passes)
-    if !FlatOk(r)
-      return false (from Passes)
-    if r.min == null
-      return true (from Passes)
-    let span = Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])
-    if span < minPartSize || span > maxPartSize
-      return false (from Passes)
-    let h = Centre(r, 1)
-    let w = Centre(r, sideAxis)
-    return h >= minHeight && h <= maxHeight && w >= minWidth && w <= maxWidth (from Passes)
-  let shown = rows.Where(Passes).ToList()
+  let shown = rows.Where(r => PassesFilters(r, sideAxis)).ToList()
   let hiddenRows = rows.Count - shown.Count
-  function AdvanceIfHidden(int at)
-    if at < 0 || at >= shown.Count || Passes(shown[at])
-      return (from AdvanceIfHidden)
-    let next = WorkshopRules.NextHighlight(at, shown.Count)
-    ExitCutMode()
-    selectedIdx = next >= 0 ? shown[next].nodeIndex : -1
-    SelectRow(next >= 0 ? shown[next] : null)
-  let advanceFrom = -1
   if hiddenRows > 0
     LabelField($«{shown.Count} shown, {hiddenRows} hidden by the…», EditorStyles.miniLabel)
   LabelField(Fusing ? «Keys: ↑/↓ = previous/next part · A–Z = fuse grou…» : «Keys: ↑/↓ = previous/next part · Insert = mark f…», EditorStyles.wordWrappedMiniLabel)
@@ -296,7 +238,7 @@ if rows.Count > 0
       if Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z
         AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString())
         shown[idx].delete = false
-        AdvanceIfHidden(idx)
+        AdvanceIfHidden(shown, idx, sideAxis)
         GUIUtility.keyboardControl = 0
         ev.Use()
         Repaint()
@@ -308,7 +250,7 @@ if rows.Count > 0
             d.split = false
             d.tear = false
             AssignFuseGroup(d, «»)
-          AdvanceIfHidden(idx)
+          AdvanceIfHidden(shown, idx, sideAxis)
           GUIUtility.keyboardControl = 0
           ev.Use()
           Repaint()
@@ -317,7 +259,7 @@ if rows.Count > 0
             shown[idx].split = true
             shown[idx].tear = false
             shown[idx].delete = false
-            AdvanceIfHidden(idx)
+            AdvanceIfHidden(shown, idx, sideAxis)
             GUIUtility.keyboardControl = 0
             ev.Use()
             Repaint()
@@ -326,7 +268,7 @@ if rows.Count > 0
               shown[idx].tear = true
               shown[idx].split = false
               shown[idx].delete = false
-              AdvanceIfHidden(idx)
+              AdvanceIfHidden(shown, idx, sideAxis)
               GUIUtility.keyboardControl = 0
               ev.Use()
               Repaint()
@@ -338,7 +280,7 @@ if rows.Count > 0
                   shown[idx].split = false
                 shown[idx].tear = false
                 shown[idx].delete = false
-                AdvanceIfHidden(idx)
+                AdvanceIfHidden(shown, idx, sideAxis)
                 GUIUtility.keyboardControl = 0
                 ev.Use()
                 Repaint()
@@ -348,16 +290,18 @@ if rows.Count > 0
                   if shown[idx].split
                     shown[idx].delete = false
                     shown[idx].tear = false
-                  AdvanceIfHidden(idx)
+                  AdvanceIfHidden(shown, idx, sideAxis)
                   GUIUtility.keyboardControl = 0
                   ev.Use()
                   Repaint()
+  let advanceFrom = -1
   listViewHeight = Mathf.Min(330, 22 * shown.Count + 8)
   if Event.current.type == EventType.Repaint
     rowRects.Clear()
   scroll = BeginScrollView(scroll)
   for (int ri = 0; ri < shown.Count; ri++) 
     row
+      with advanceFrom = ref advanceFrom
       let r = shown[ri]
       let splitBefore = r.split
       let tearBefore = r.tear
@@ -402,7 +346,7 @@ if rows.Count > 0
         RevealRow(selShown)
         Repaint()
   if advanceFrom >= 0
-    AdvanceIfHidden(advanceFrom)
+    AdvanceIfHidden(shown, advanceFrom, sideAxis)
   let selRowObj = rows.FirstOrDefault(r => r.nodeIndex == selectedIdx)
   if selRowObj != null && selRowObj.min != null && !CutModeActive
     GUILayout.Button($«Find the mirror of '{selRowObj.node}' (the part…»)
@@ -540,6 +484,63 @@ if rows.Count > 0
 if !string.IsNullOrEmpty(status)
   HelpBox(status, MessageType.None)
 EndScrollView()
+function Centre(Row r, int axis)
+  0.5f * (r.min[axis] + r.max[axis])
+function PassesFilters(Row r, int sideAxis)
+  if PartHiddenByView(r)
+    return false (from PassesFilters)
+  if !Fusing && hideWhole && r.islands <= 1 && r.blocked == null
+    return false (from PassesFilters)
+  if Fusing && !string.IsNullOrEmpty(showOnlyLetter) && r.fuse != showOnlyLetter
+    return false (from PassesFilters)
+  switch showOnly
+    case 1
+      if !r.split && !r.tear
+        return false (from PassesFilters)
+      break
+    case 2
+      if string.IsNullOrEmpty(r.fuse)
+        return false (from PassesFilters)
+      break
+    case 3
+      if !string.IsNullOrEmpty(r.fuse) || r.delete
+        return false (from PassesFilters)
+      break
+    case 4
+      if r.islands <= 1 || r.blocked != null
+        return false (from PassesFilters)
+      break
+    case 5
+      if r.islands != 1 || r.blocked != null
+        return false (from PassesFilters)
+      break
+    case 6
+      if r.blocked == null
+        return false (from PassesFilters)
+      break
+    case 7
+      if !r.delete
+        return false (from PassesFilters)
+      break
+  if r.verts > 0 && r.verts < minVerts
+    return false (from PassesFilters)
+  if !FlatOk(r)
+    return false (from PassesFilters)
+  if r.min == null
+    return true (from PassesFilters)
+  let span = Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])
+  if span < minPartSize || span > maxPartSize
+    return false (from PassesFilters)
+  let h = Centre(r, 1)
+  let w = Centre(r, sideAxis)
+  return h >= minHeight && h <= maxHeight && w >= minWidth && w <= maxWidth (from PassesFilters)
+function AdvanceIfHidden(List<Row> shown, int at, int sideAxis)
+  if at < 0 || at >= shown.Count || PassesFilters(shown[at], sideAxis)
+    return (from AdvanceIfHidden)
+  let next = WorkshopRules.NextHighlight(at, shown.Count)
+  ExitCutMode()
+  selectedIdx = next >= 0 ? shown[next].nodeIndex : -1
+  SelectRow(next >= 0 ? shown[next] : null)
 constant FuseLabels = new[] { «–» }.Concat(Enumerable.Range(0, 26).Select(i => «⊕» + (char)('A' + i))).Concat(new[] { «✕ Delete» }).ToArray()
 constant DeleteEntry = 27
 constant SplitLabels = { «–», «Split», «Tear», «Delete» }

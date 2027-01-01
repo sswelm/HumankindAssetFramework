@@ -11,11 +11,14 @@ using Xunit;
 public class ModelWorkshopGuiTests
 {
     const string FileName = "ModelWorkshopWindow.cs";
-    static readonly string[] Clicks = { "MergePctField" };   // draws a row and answers whether its value was changed
+    // listed where they are called: the merge row, which also answers whether its value was changed; what a changed file or
+    // setting does to the rows; and the keys
+    static readonly string[] Clicks = { "MergePctField", "RecountOrDropTheRows", "HandleMarkKeys" };
+    static readonly string[] Helpers = { "Centre", "PassesFilters", "AdvanceIfHidden" };   // listed after the drawing: which rows are shown, and where the highlight goes when its row is not
 
     static readonly Lazy<ClassDeclarationSyntax> Window = new Lazy<ClassDeclarationSyntax>(() => WindowOutline.Read(FileName, "ModelWorkshopWindow"));
     static readonly Lazy<WindowOutline> outline = new Lazy<WindowOutline>(() => new WindowOutline(Window.Value, Clicks,
-        new Dictionary<string, string> { { "RenderPreview", "if (pru == null " } }));   // after it: the 3D picture
+        new Dictionary<string, string> { { "RenderPreview", "if (pru == null " } }, Helpers));   // after it: the 3D picture
     static string Text(SyntaxNode node) => WindowOutline.Text(node);
 
     [Fact]

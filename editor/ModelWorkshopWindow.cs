@@ -274,10 +274,27 @@ public abstract class ModelWorkshopWindow : EditorWindow
         return false;
     }
 
+    // THE WINDOW, TOP TO BOTTOM (split into named sections 2027-01-01). Each method below draws one of them, in the order they
+    // are drawn. Tests/ModelWorkshopGuiTests.cs holds what the window draws as a list, and says how to change it.
     void OnGUI()
     {
         DropRowsIfTheFileChanged();
         windowScroll = EditorGUILayout.BeginScrollView(windowScroll, GUIStyle.none, GUI.skin.verticalScrollbar);   // vertical only: a bar appears when the window is shorter than its content, and no long line can push the window wide; the preview keeps its scroll-wheel zoom (it Use()s the event first)
+        DrawTitle();
+        DrawSourceRow();
+        DrawConversionRows();
+        DrawOutputRow();
+        DrawMergeDistanceRow();
+        RecountOrDropTheRows();
+        DrawProbeButton();
+        if (rows.Count > 0) DrawParts();
+        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
+        EditorGUILayout.EndScrollView();
+    }
+
+    // What the window is for, in the words of the one that is open.
+    void DrawTitle()
+    {
         if (Fusing)
         {
             EditorGUILayout.LabelField("Model Fuser — weld the parts of each ⊕ group into ONE shell with consistent winding", EditorStyles.boldLabel);
@@ -292,7 +309,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
             EditorGUILayout.LabelField("For a part whose junk islands share a mesh with real geometry: split ONLY that part, then mark the junk Ignore in the Vehicle Lab.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.LabelField("Lossless — vertex data, materials, skins and animations are preserved; only the checked parts gain _Part_NNN children. A CONNECTED part (1 island) can instead be plane-cut in two. To fuse as well, open the output in the Model Fuser.", EditorStyles.wordWrappedMiniLabel);
         }
+    }
 
+    // The model to work on. A .max or .fbx picked here is converted to a .glb beside it first.
+    void DrawSourceRow()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             srcFile = EditorGUILayout.TextField(new GUIContent("Source GLB", "The model to operate on. Never overwritten. A 3ds Max file (.max) is converted to name_max.glb beside it first, an .fbx to name_fbx.glb (with its textures: pick them in the rows that appear)."), srcFile);
@@ -306,6 +327,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
                 MaxImport.ExitGuiAfterDialogs();
             }
         }
+    }
+
+    // Under a typed .max or .fbx path its Convert button; under a converted .fbx where it came from and its texture rows.
+    void DrawConversionRows()
+    {
         // a typed .max path: a Convert button under the field
         if (MaxModel.IsMax(srcFile)) MaxImport.TypedPathGui(srcFile, glb => { srcFile = glb; outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); Repaint(); });
         // a typed .fbx path: a Convert button under the field; a converted .fbx: its texture rows
@@ -342,6 +368,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
             if (FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? "")) fbxRowsOutOfDate = true;
             if (reconvert) { string fbx = fbxSource; FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same)); }
         }
+    }
+
+    void DrawOutputRow()
+    {
         // AUTO-DERIVED OUTPUT that TRACKS the source (external review of PR #22, 2026-09-07): the old
         // fill-when-empty derived exactly once — typing a source path derived from the FIRST keystroke's
         // fragment and then stuck (the reset below fires only while rows exist), so Split could write the
@@ -363,7 +393,10 @@ public abstract class ModelWorkshopWindow : EditorWindow
                     if (!string.IsNullOrEmpty(p)) { outGlb = p.Replace('\\', '/'); outGlbAuto = SamePath(outGlb, autoOut); }
                 }
         }
+    }
 
+    void DrawMergeDistanceRow()
+    {
         // DECIMALS (user 2026-11-26: 1 % merged too much, 0 % shredded too much, and the step between was out of
         // reach): the slider runs on a SQUARE-ROOT scale, so 0–1 % fills about a third of the track instead of a
         // tenth, and snaps to 0.01 %; the box beside it takes any value typed, with a dot or a comma (a Dutch
@@ -376,6 +409,11 @@ public abstract class ModelWorkshopWindow : EditorWindow
             "accurate to about one grid cell. 0 = pure topology. Decimals work (0.3, or 0,3): type in the box and press " +
             "Enter, or drag the slider (finer at the low end). The counts recount when you let go (no Blender re-run).")))
             analyzePending = rows.Count > 0;
+    }
+
+    // What a changed setting or source does to the rows, on the Layout pass: nothing is drawn here.
+    void RecountOrDropTheRows()
+    {
         // DEFERRED recount (review find 2026-09-06): running Analyze mid-OnGUI replaced `rows` between IMGUI's
         // Layout and event passes (control-count mismatch exceptions), and doing it per drag-tick re-parsed the
         // whole GLB on every mouse move (seconds per tick on a real ship). Recount once, on the first Layout
@@ -396,544 +434,632 @@ public abstract class ModelWorkshopWindow : EditorWindow
             rows.Clear(); groupLabels.Clear(); outGlbAuto = true; selectedIdx = -1; selectedRow = ""; DestroyPreview();
             status = "Source file changed — press Probe parts to analyze the new file.";
         }
+    }
 
+    void DrawProbeButton()
+    {
         using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(srcFile) || !File.Exists(srcFile)))
             if (GUILayout.Button(new GUIContent("Probe parts", "List every mesh-carrying node with triangle and island counts (instant, pure C#), and build the turntable preview (headless Blender export) so a clicked row lights up in yellow."), GUILayout.Height(24)))
                 Probe();
+    }
 
-        if (rows.Count > 0)
+    // The probed parts: marks, filters, the list with its keys, the preview, and the button that writes the output.
+    void DrawParts()
+    {
+        DrawMarkTinyPartsButton();
+        int splittable = rows.Count(r => r.islands > 1 && r.blocked == null);
+        int chosen = rows.Count(r => r.split || r.tear);   // a Tear mark is a mark: it is saved, and it keeps the Save button live
+        int deleted = rows.Count(r => r.delete);
+        EditorGUILayout.LabelField(Fusing
+            ? $"Parts ({rows.Count} node(s)) — click a row to highlight it below; give the parts of one shell the same ⊕ letter:"
+            : $"Parts ({rows.Count} node(s), {splittable} with more than one island) — click a row to highlight it below; check the parts to split:", EditorStyles.boldLabel);
+        if (!Fusing) DrawSplitMarksRow(chosen, deleted);
+        // the sliders auto-fit the model's span, padded a hair past the outermost part (the Lab's finding 2026-08-01: an exact
+        // clamp rounds slightly inside and hides the edge part at rest)
+        var boxed = rows.Where(r => r.min != null).ToList();
+        int sideAxis = 2;
+        if (boxed.Count > 0)
         {
-            if (GUILayout.Button(new GUIContent("Mark 0–2 triangle parts for deletion",
-                "Fresh probes mark these automatically. Apply to the current list too; existing groups and Split/Tear marks are kept. Clear a row's Delete mark to keep it. The source GLB is unchanged.")))
-            {
-                if (RowsDescribeTheFile("Mark tiny parts"))
-                    status = $"Marked {MarkTinyPartsForDeletion()} additional part(s) with 0–2 triangles for deletion. Clear any Delete mark to keep that part.";
-            }
-            int splittable = rows.Count(r => r.islands > 1 && r.blocked == null);
-            int chosen = rows.Count(r => r.split || r.tear);   // a Tear mark is a mark: it is saved, and it keeps the Save button live
-            int deleted = rows.Count(r => r.delete);
-            EditorGUILayout.LabelField(Fusing
-                ? $"Parts ({rows.Count} node(s)) — click a row to highlight it below; give the parts of one shell the same ⊕ letter:"
-                : $"Parts ({rows.Count} node(s), {splittable} with more than one island) — click a row to highlight it below; check the parts to split:", EditorStyles.boldLabel);
-            if (!Fusing)
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    if (GUILayout.Button("Check all splittable", GUILayout.Width(140))) foreach (var r in rows) { r.split = r.islands > 1 && r.blocked == null; if (r.split) r.tear = false; }   // a Split check replaces a Tear mark (review of PR #85, P2)
-                    if (GUILayout.Button("Uncheck all", GUILayout.Width(100))) foreach (var r in rows) { r.split = false; r.tear = false; }
-                    hideWhole = EditorGUILayout.ToggleLeft(new GUIContent("Hide already-whole parts",
-                        "Hide the rows with a single island — there is nothing to split in them, they only pad the list."), hideWhole, GUILayout.Width(180));
-                    if (GUILayout.Button(new GUIContent("Show all", "Reset the size, position, group and island filters and return to Normal (all parts). Deletion marks are kept and visible."), GUILayout.Width(70)))
-                        ResetFilters();
-                    bool marksOnDisk = File.Exists(MarksSidecarPath(srcFile) ?? "");
-                    using (new EditorGUI.DisabledScope(chosen == 0 && deleted == 0 && !marksOnDisk))   // with no marks AND a file on disk, saving means "clear it"
-                        if (GUILayout.Button(new GUIContent("Save marks", $"Writes the Split checks and deletion marks to {Path.GetFileName(srcFile)}.marks.txt next to the source (a Split writes it too); the first Probe of the file reads it back."), GUILayout.Width(90)))
-                        {
-                            if (RowsDescribeTheFile("Save marks"))
-                            {
-                                WriteMarksSidecar(srcFile);
-                                status = chosen == 0 && deleted == 0 ? $"Marks cleared: {MarksSidecarPath(srcFile)} removed" : $"Marks saved: {MarksSidecarPath(srcFile)}";
-                            }
-                        }
-                    using (new EditorGUI.DisabledScope(!marksOnDisk))
-                        if (GUILayout.Button(new GUIContent("Load marks", "Reads the Split checks and deletion marks back from the sidecar next to the source, by part name and node index."), GUILayout.Width(90)))
-                        {
-                            int n = ApplyMarksSidecar(rows, out int refused);
-                            status = $"Marks loaded: {n} part(s) marked from {MarksSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "");
-                        }
-                    // A 300-island rope part is a legitimate but LOUD choice — say what a check costs before Split.
-                    EditorGUILayout.LabelField(chosen > 0 ? $"{chosen} checked → +{rows.Where(r => r.split).Sum(r => r.islands) - chosen} new part(s) in the output" : " ", EditorStyles.miniLabel);
-                }
-            // the sliders auto-fit the model's span, padded a hair past the outermost part (the Lab's finding 2026-08-01: an exact
-            // clamp rounds slightly inside and hides the edge part at rest)
-            var boxed = rows.Where(r => r.min != null).ToList();
-            int sideAxis = 2;
-            if (boxed.Count > 0)
-            {
-                float ex = boxed.Max(r => r.max[0]) - boxed.Min(r => r.min[0]), ez = boxed.Max(r => r.max[2]) - boxed.Min(r => r.min[2]);
-                sideAxis = ex >= ez ? 2 : 0;   // the LONGER horizontal extent is the length; the side axis is the other one
-            }
-            float Centre(Row r, int axis) => 0.5f * (r.min[axis] + r.max[axis]);
-            minVerts = EditorGUILayout.IntSlider(new GUIContent("Hide parts under (verts)", "Rows with fewer vertices than this are hidden from the list (they are still in the file and still fuse/split if marked)."), minVerts, 1, 2000);
-            float biggestPart = boxed.Count > 0 ? boxed.Max(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 1f;
-            minPartSize = EditorGUILayout.Slider(new GUIContent("Hide parts under (size)", "Rows whose largest bbox dimension is below this are hidden. Drop the verts slider and raise this to find LARGE parts with few vertices."), minPartSize, 0f, biggestPart);
-            // LOGARITHMIC, unlike its neighbour (measured 2026-09-19): part sizes span four decades on a split model
-            // (the Romanic's 1,796 parts run 0.017 to 173), so a linear slider spends 99 % of its travel doing nothing
-            // and crosses "keeps 219 parts" to "keeps 1,361" inside one pixel. Even travel per decade instead, with the
-            // number box for an exact threshold. The lower slider is left linear: it is dragged UP to find big parts,
-            // where the range is not compressed.
-            float smallestPart = boxed.Count > 0 ? boxed.Min(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 0f;
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                EditorGUILayout.PrefixLabel(new GUIContent("Hide parts over (size)",
-                    "Rows whose largest bbox dimension is above this are hidden — drag it down and only the small clutter is left, ready for the Delete key. " +
-                    "The travel is logarithmic because part sizes span decades; the box takes an exact figure. Pair it with the slider above to keep one size band."));
-                // a hair ABOVE the biggest part, so at rest the threshold cannot round just inside it and hide the
-                // largest row (the Lab's 2026-08-01 finding, which is why the height sliders carry a pad too)
-                float lo = Mathf.Max(1e-4f, smallestPart), hi = Mathf.Max(lo * 1.0001f, biggestPart * 1.001f);
-                float cur = Mathf.Clamp(maxPartSize, lo, hi);
-                float t = (Mathf.Log(cur) - Mathf.Log(lo)) / (Mathf.Log(hi) - Mathf.Log(lo));
-                t = GUILayout.HorizontalSlider(t, 0f, 1f);
-                maxPartSize = Mathf.Exp(Mathf.Lerp(Mathf.Log(lo), Mathf.Log(hi), t));
-                maxPartSize = Mathf.Clamp(EditorGUILayout.FloatField(maxPartSize, GUILayout.Width(64)), 0f, hi);
-            }
-            if (boxed.Count > 0)
-            {
-                float yLo = boxed.Min(r => Centre(r, 1)), yHi = boxed.Max(r => Centre(r, 1)), yPad = Mathf.Max(0.02f, (yHi - yLo) * 0.02f);
-                minHeight = EditorGUILayout.Slider(new GUIContent("Hide parts below (height)", "Parts whose bbox centre is below this height are hidden. Slide up past the hull to isolate deck-level parts."), Mathf.Clamp(minHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
-                maxHeight = EditorGUILayout.Slider(new GUIContent("Hide parts above (height)", "Parts whose bbox centre is above this height are hidden. Slide down to strip the superstructure."), Mathf.Clamp(maxHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
-                float wLo = boxed.Min(r => Centre(r, sideAxis)), wHi = boxed.Max(r => Centre(r, sideAxis)), wPad = Mathf.Max(0.02f, (wHi - wLo) * 0.02f);
-                minWidth = EditorGUILayout.Slider(new GUIContent("Hide parts left of (side)", "Parts whose bbox centre is on the far side of this across the beam are hidden — bracket with the next slider to keep one side (the starboard hull plates, say)."), Mathf.Clamp(minWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad);
-                maxWidth = EditorGUILayout.Slider(new GUIContent("Hide parts right of (side)", "Parts whose bbox centre is beyond this across the beam are hidden."), Mathf.Clamp(maxWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad);
-            }
-            // THE DECK FINDER (2026-09-18, user: "group D in the Vehicle Lab still seems to be missing part of the deck"): the
-            // Lab's flat-surface filter, measured on the preview meshes the Workshop builds from the GLB. Without a preview every
-            // part passes — a filter never hides what it cannot measure.
-            minFlatPct = EditorGUILayout.Slider(new GUIContent("Only flat parts (≥ % level)",
-                "The deck finder: hide parts whose surface area is less than this % LEVEL (within 30° of horizontal, measured on the " +
-                "preview meshes). Slide up to ~60 and the walking decks, platforms and hatch tops remain while masts, hull plating " +
-                "and rigging vanish; combine with the height sliders to pick one deck level. 0 = off. Needs the preview (Probe parts " +
-                "builds it); parts the preview can't measure stay visible."), minFlatPct, 0f, 100f);
-            var lettersInUse = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(l => l).ToList();
-            // each window lists its own kinds (the Splitter: checked / islands; the Fuser: groups / islands, then every letter in use)
-            int[] kinds = Fusing ? new[] { 0, WorkshopRules.HideDeletedView, 2, 7, 3, 4, 5, 6 } : new[] { 0, WorkshopRules.HideDeletedView, 1, 7, 4, 5, 6 };
-            if (Array.IndexOf(kinds, showOnly) < 0) showOnly = 0;
-            var showOptions = kinds.Select(k => Fusing && k == 7 ? "Deleted Parts" : ShowOnlyOptions[k]).Concat(Fusing ? lettersInUse.Select(l => $"Group ⊕{l}{(GroupName(l).Length > 0 ? " — " + GroupName(l) : "")}  ({rows.Count(r => r.fuse == l)} part(s))") : Enumerable.Empty<string>()).ToArray();
-            int showIdx = Fusing && !string.IsNullOrEmpty(showOnlyLetter) && lettersInUse.Contains(showOnlyLetter) ? kinds.Length + lettersInUse.IndexOf(showOnlyLetter) : Array.IndexOf(kinds, showOnly);
-            int picked = EditorGUILayout.Popup(new GUIContent("View mode", Fusing ? "Normal shows deletion marks; 'Hide deleted parts' hides them from the list and preview. Other modes filter the list to one kind of row or ONE fuse group. Marks on hidden rows are kept."
-                                                                                  : "Normal shows deletion marks; 'Hide deleted parts' hides them from the list and preview. Other modes filter the list to one kind of row. Checks on hidden rows are kept."), showIdx, showOptions);
-            if (picked >= kinds.Length) { showOnly = 0; showOnlyLetter = lettersInUse[picked - kinds.Length]; }
-            else { showOnly = kinds[picked]; showOnlyLetter = ""; }
-            // THE GROUP'S NAME (2026-09-25, user: "when you have selected a group, it should be possible to name the group in
-            // an additional field, which also gets visible in the combo list"): shown while "Show only" is one group; saved
-            // with the groupings (Save groups, and every Fuse), shown in the combo, and it names the fused shell
-            if (Fusing && !string.IsNullOrEmpty(showOnlyLetter))
-            {
-                string was = GroupName(showOnlyLetter);
-                string now = EditorGUILayout.TextField(new GUIContent($"Group ⊕{showOnlyLetter} name", "A name for this group: shown in the view-mode list, saved with the groupings, and the fused shell is named after it (Fused_" + showOnlyLetter + "_<name>). Leave empty for the first part's name."), was);
-                if (now != was) SetGroupName(showOnlyLetter, now);
-                // the group's opt-in to the unseen-faces pass (2026-11-27, user: "when filtered on group, there should be a check box for opt in")
-                bool optedIn = unseenGroups.Contains(showOnlyLetter);
-                bool optIn = EditorGUILayout.ToggleLeft(new GUIContent($"Leave out faces no camera can see (⊕{showOnlyLetter})", UnseenTooltip), optedIn);
-                if (optIn != optedIn) { if (optIn) unseenGroups.Add(showOnlyLetter); else unseenGroups.RemoveAll(l => l == showOnlyLetter); }
-                // ...and to the z-fighting pass (2026-12-05: per group, so a railing group is left alone while the hull's is lifted)
-                bool liftWas = zfightGroups.Contains(showOnlyLetter);
-                bool liftNow = EditorGUILayout.ToggleLeft(new GUIContent($"Fix z-fighting (⊕{showOnlyLetter}): lift surfaces lying on each other", ZfightTooltip), liftWas);
-                if (liftNow != liftWas) { if (liftNow) zfightGroups.Add(showOnlyLetter); else zfightGroups.RemoveAll(l => l == showOnlyLetter); }
-            }
-            bool Passes(Row r)
-            {
-                if (PartHiddenByView(r)) return false;
-                if (!Fusing && hideWhole && r.islands <= 1 && r.blocked == null) return false;   // the Splitter's toggle; the Fuser has no use for island counts
-                if (Fusing && !string.IsNullOrEmpty(showOnlyLetter) && r.fuse != showOnlyLetter) return false;
-                switch (showOnly)
-                {
-                    case 1: if (!r.split && !r.tear) return false; break;
-                    case 2: if (string.IsNullOrEmpty(r.fuse)) return false; break;
-                    case 3: if (!string.IsNullOrEmpty(r.fuse) || r.delete) return false; break;
-                    case 4: if (r.islands <= 1 || r.blocked != null) return false; break;
-                    case 5: if (r.islands != 1 || r.blocked != null) return false; break;
-                    case 6: if (r.blocked == null) return false; break;
-                    case 7: if (!r.delete) return false; break;
-                }
-                if (r.verts > 0 && r.verts < minVerts) return false;
-                if (!FlatOk(r)) return false;
-                if (r.min == null) return true;   // unmeasured: a filter never hides what it cannot measure
-                float span = Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2]);
-                if (span < minPartSize || span > maxPartSize) return false;
-                float h = Centre(r, 1), w = Centre(r, sideAxis);
-                return h >= minHeight && h <= maxHeight && w >= minWidth && w <= maxWidth;
-            }
-            var shown = rows.Where(Passes).ToList();
-            int hiddenRows = rows.Count - shown.Count;
-            // AUTO-ADVANCE (user 2026-09-18): a mark that takes the highlighted row OUT of the filtered list ("Show only:
-            // Group Z", then the letter changes) left the highlight on a row no longer drawn, and the next ↓ started over at
-            // the FIRST row. The Lab's sweep idiom instead: the highlight moves to the row after it (before it at the end).
-            // The list keeps its place — the next row slides up into the vacated slot, so no scroll is needed.
-            void AdvanceIfHidden(int at)
-            {
-                if (at < 0 || at >= shown.Count || Passes(shown[at])) return;
-                int next = WorkshopRules.NextHighlight(at, shown.Count);
-                ExitCutMode(); selectedIdx = next >= 0 ? shown[next].nodeIndex : -1; SelectRow(next >= 0 ? shown[next] : null);
-            }
-            int advanceFrom = -1;   // a popup/checkbox change on the highlighted row inside the list loop: advanced after the loop
-            if (hiddenRows > 0) EditorGUILayout.LabelField($"  {shown.Count} shown, {hiddenRows} hidden by the filters (marks on hidden rows are kept; {(Fusing ? "Fuse" : "Split")} acts on ALL marked rows)", EditorStyles.miniLabel);
-            // KEYBOARD MARKING (2026-09-15, the Vehicle Lab's idiom): ↑/↓ move the highlight, A–Z put the highlighted row in
-            // a fuse group, 0/Backspace clear it, Space toggles its Split checkbox — marking dozens of hull plates by mouse
-            // was the complaint. The Workshop has no role hotkeys, so the letters are free here.
-            EditorGUILayout.LabelField(Fusing
-                ? "  Keys:  ↑/↓ = previous/next part   ·   A–Z = fuse group of the highlighted part (⊕ column)   ·   Delete = mark for deletion   ·   – / 0 / Backspace = no mark"
-                : "  Keys:  ↑/↓ = previous/next part   ·   Insert = mark for split   ·   T = mark for tear   ·   Delete = mark for deletion   ·   Space = toggle split   ·   – / 0 / Backspace = no mark", EditorStyles.wordWrappedMiniLabel);
-            var ev = Event.current;
-            if (ev.type == EventType.KeyDown && shown.Count > 0 && !EditorGUIUtility.editingTextField)
-            {
-                int idx = shown.FindIndex(x => x.nodeIndex == selectedIdx);
-                if (ev.keyCode == KeyCode.UpArrow || ev.keyCode == KeyCode.DownArrow)
-                {
-                    idx = ev.keyCode == KeyCode.DownArrow ? Mathf.Min(idx + 1, shown.Count - 1) : Mathf.Max(idx - 1, 0);
-                    ExitCutMode(); selectedIdx = shown[idx].nodeIndex; SelectRow(shown[idx]);
-                    RevealRow(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                else if (Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z)
-                {
-                    AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString()); shown[idx].delete = false;
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                // MARKS BY KEY (2026-09-18, user: "an easy way to mark a unit for removal with the Del key … Insert should mark it for
-                // split-up … Delete should also be active in the Fuser"): Delete toggles the deletion mark in both windows and
-                // clears the other marks (a deleted part is neither split nor fused); Insert marks for split in the Splitter
-                else if (idx >= 0 && ev.keyCode == KeyCode.Delete)
-                {
-                    Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; AssignFuseGroup(d, ""); }
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.Insert && shown[idx].blocked == null && shown[idx].islands > 1)
-                {
-                    shown[idx].split = true; shown[idx].tear = false; shown[idx].delete = false;
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.T && shown[idx].blocked == null)   // TEAR (2026-09-25): the T key, any part
-                {
-                    shown[idx].tear = true; shown[idx].split = false; shown[idx].delete = false;
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                else if (idx >= 0 && (ev.keyCode == KeyCode.Alpha0 || ev.keyCode == KeyCode.Keypad0 || ev.keyCode == KeyCode.Minus || ev.keyCode == KeyCode.KeypadMinus || ev.keyCode == KeyCode.Backspace))   // '-' too: it is what the popup shows for "no mark" (user 2026-09-16)
-                {
-                    if (Fusing) AssignFuseGroup(shown[idx], ""); else shown[idx].split = false;
-                    shown[idx].tear = false;   // "no mark" means no Tear mark either (review of PR #85, second round)
-                    shown[idx].delete = false;
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-                else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.Space && shown[idx].blocked == null && shown[idx].islands > 1)
-                {
-                    shown[idx].split = !shown[idx].split; if (shown[idx].split) { shown[idx].delete = false; shown[idx].tear = false; }
-                    AdvanceIfHidden(idx);
-                    GUIUtility.keyboardControl = 0;
-                    ev.Use(); Repaint();
-                }
-            }
-            listViewHeight = Mathf.Min(330, 22 * shown.Count + 8);
-            if (Event.current.type == EventType.Repaint) rowRects.Clear();
-            scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.Height(listViewHeight));   // cap 220 -> 330 (2026-09-08 user request: +50% — a real ship's part list is dozens of rows)
-            for (int ri = 0; ri < shown.Count; ri++)
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    Row r = shown[ri]; bool splitBefore = r.split, tearBefore = r.tear, deleteBefore = r.delete; string fuseBefore = r.fuse;
-                    if (!Fusing)
-                    {
-                        // the Splitter's mark: nothing, Split (a part with more than one island), or Delete — a popup, as the user asked
-                        // for the same reach by mouse as by key (2026-09-18); the analyzer's skipped parts can still be deleted
-                        bool canSplit = r.islands > 1 && r.blocked == null;
-                        string[] labels = canSplit ? SplitLabels : WholeLabels;
-                        int tearEntry = labels.Length - 2;   // "Tear" sits just before "Delete" in both label sets
-                        int si = r.delete ? labels.Length - 1 : r.tear && r.blocked == null ? tearEntry : r.split && canSplit ? 1 : 0;
-                        int sj = EditorGUILayout.Popup(si, labels, GUILayout.Width(64));
-                        if (sj != si) { r.delete = sj == labels.Length - 1; r.tear = r.blocked == null && sj == tearEntry; r.split = canSplit && sj == 1; }
-                    }
-                    // FUSE GROUP (2026-09-15): an independent per-row mark — rows sharing a letter fuse into one welded shell each; or Delete
-                    else
-                        using (new EditorGUI.DisabledScope(r.blocked != null))
-                        {
-                            int fi = r.delete ? DeleteEntry : string.IsNullOrEmpty(r.fuse) ? 0 : Mathf.Clamp(r.fuse[0] - 'A' + 1, 0, DeleteEntry - 1);
-                            int fj = EditorGUILayout.Popup(fi, FuseLabels, GUILayout.Width(62));
-                            if (fj != fi)
-                            {
-                                r.delete = fj == DeleteEntry;
-                                AssignFuseGroup(r, fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString());
-                            }
-                        }
-                    if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
-                    bool isSel = selectedIdx == r.nodeIndex;
-                    string label = r.blocked != null ? $"{(isSel ? "◉ " : "")}{r.node}   — skipped: {r.blocked}{(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
-                                 : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
-                    // the row label is a BUTTON, exactly like the Vehicle Lab: click = highlight + frame in the preview
-                    if (GUILayout.Button(label, isSel ? EditorStyles.whiteLabel : (r.blocked == null && (Fusing || r.islands > 1) ? EditorStyles.label : EditorStyles.miniLabel)))   // the Splitter dims what it cannot split
-                    { ExitCutMode(); selectedIdx = isSel ? -1 : r.nodeIndex; SelectRow(isSel ? null : r); }
-                    if (Event.current.type == EventType.Repaint) rowRects.Add(GUILayoutUtility.GetLastRect());   // the row's real rect in scroll-content space (see the ↑/↓ handler)
-                }
-            EditorGUILayout.EndScrollView();
-            // THE HIGHLIGHT STAYS IN VIEW WHEN THE LIST CHANGES (2026-09-25, user: a part selected under a filter should
-            // remain selected AND in the window when the filter is dropped): the highlight did survive, but the scroll
-            // offset was the old list's and the row landed anywhere. The shown list's identity is hashed at every Repaint,
-            // after the rows' rects are measured; when it differs from the last one and the highlighted row is shown, the
-            // list scrolls to it exactly as the ↑/↓ keys do. A mark that hides the highlighted row advances it to the
-            // neighbour in the same slot (AdvanceIfHidden), which is already in view: a no-op here.
-            if (Event.current.type == EventType.Repaint)
-            {
-                int sig = 17; foreach (Row r in shown) sig = unchecked(sig * 31 + r.nodeIndex);
-                if (sig != shownSignature)
-                {
-                    shownSignature = sig;
-                    int selShown = shown.FindIndex(x => x.nodeIndex == selectedIdx);
-                    if (selShown >= 0) { RevealRow(selShown); Repaint(); }
-                }
-            }
-            if (advanceFrom >= 0) AdvanceIfHidden(advanceFrom);
+            float ex = boxed.Max(r => r.max[0]) - boxed.Min(r => r.min[0]), ez = boxed.Max(r => r.max[2]) - boxed.Min(r => r.min[2]);
+            sideAxis = ex >= ez ? 2 : 0;   // the LONGER horizontal extent is the length; the side axis is the other one
+        }
+        DrawSizeFilters(boxed);
+        if (boxed.Count > 0) DrawPlaceFilters(boxed, sideAxis);
+        DrawFlatFilter();
+        DrawViewMode();
+        if (Fusing && !string.IsNullOrEmpty(showOnlyLetter)) DrawGroupSettings();
+        var shown = rows.Where(r => PassesFilters(r, sideAxis)).ToList();
+        int hiddenRows = rows.Count - shown.Count;
+        if (hiddenRows > 0) EditorGUILayout.LabelField($"  {shown.Count} shown, {hiddenRows} hidden by the filters (marks on hidden rows are kept; {(Fusing ? "Fuse" : "Split")} acts on ALL marked rows)", EditorStyles.miniLabel);
+        // KEYBOARD MARKING (2026-09-15, the Vehicle Lab's idiom): ↑/↓ move the highlight, A–Z put the highlighted row in
+        // a fuse group, 0/Backspace clear it, Space toggles its Split checkbox — marking dozens of hull plates by mouse
+        // was the complaint. The Workshop has no role hotkeys, so the letters are free here.
+        EditorGUILayout.LabelField(Fusing
+            ? "  Keys:  ↑/↓ = previous/next part   ·   A–Z = fuse group of the highlighted part (⊕ column)   ·   Delete = mark for deletion   ·   – / 0 / Backspace = no mark"
+            : "  Keys:  ↑/↓ = previous/next part   ·   Insert = mark for split   ·   T = mark for tear   ·   Delete = mark for deletion   ·   Space = toggle split   ·   – / 0 / Backspace = no mark", EditorStyles.wordWrappedMiniLabel);
+        HandleMarkKeys(shown, sideAxis);
+        DrawPartList(shown, sideAxis);
+        var selRowObj = rows.FirstOrDefault(r => r.nodeIndex == selectedIdx);
+        if (selRowObj != null && selRowObj.min != null && !CutModeActive) DrawFindMirrorButton(selRowObj, shown, sideAxis);
+        if (!Fusing && selRowObj != null && selRowObj.blocked == null) DrawPlaneCut(selRowObj);
+        DrawPreview();
+        if (!Fusing) DrawSplitButton(chosen, deleted);
+        if (Fusing) DrawFuseSection(deleted);
+    }
 
-            // ---- plane cut: for the selected part, connected or not — the escape hatch when island
-            // splitting has nothing to grab (hull welded to deck). Whole triangles, nothing sliced. ----
-            var selRowObj = rows.FirstOrDefault(r => r.nodeIndex == selectedIdx);
-            // FIND THE MIRROR (2026-09-18, user: "I want to find the mirror item of Object_6"): the part whose box is the
-            // highlighted part's box reflected across the centreline (WorkshopRules.FindMirror) — highlighted and scrolled
-            // into view; a letter key then marks it. Hidden by the filters? It is still highlighted in the preview.
-            if (selRowObj != null && selRowObj.min != null && !CutModeActive)
-                if (GUILayout.Button(new GUIContent($"Find the mirror of '{selRowObj.node}'  (the part on the other side of the centreline with the same box)",
-                        "Looks for the part whose world bounding box is this part's box reflected across the model's centreline (every bound within 3 % of the part's size; " +
-                        "triangle counts may differ — the two sides are often remodelled). The twin is highlighted and scrolled into view: press its letter to mark it."), GUILayout.Height(22)))
-                {
-                    var mins = rows.Select(r => r.min).ToList(); var maxs = rows.Select(r => r.max).ToList(); var tri = rows.Select(r => r.tris).ToList();
-                    float centre = WorkshopRules.MirrorCentre(mins, maxs, sideAxis);
-                    int m = WorkshopRules.FindMirror(mins, maxs, tri, rows.IndexOf(selRowObj), sideAxis, centre, out bool selfSym);
-                    if (m < 0)
-                        status = selfSym ? $"'{selRowObj.node}' is symmetric about the centreline (side {centre:0.00}) — it is its own mirror."
-                                         : $"No mirror of '{selRowObj.node}' found: no part's box is its reflection across the centreline (side {centre:0.00}).";
-                    else
-                    {
-                        Row mr = rows[m]; string from = selRowObj.node;
-                        ExitCutMode(); selectedIdx = mr.nodeIndex; SelectRow(mr);
-                        int si = shown.FindIndex(x => x.nodeIndex == mr.nodeIndex);
-                        if (si >= 0) RevealRow(si);
-                        status = $"Mirror of '{from}': '{mr.node}' ({mr.tris:N0} tris{(string.IsNullOrEmpty(mr.fuse) ? "" : $", group {mr.fuse}")}) — highlighted" +
-                                 (si < 0 ? "; its row is hidden by the filters (widen them to see it)." : Fusing ? "; press a letter to mark it." : mr.islands > 1 && mr.blocked == null ? "; press Space to check it." : ".");
-                        GUIUtility.keyboardControl = 0; Repaint();
-                    }
-                }
-            if (!Fusing && selRowObj != null && selRowObj.blocked == null)
-            {
-                if (!CutModeActive)
-                {
-                    if (GUILayout.Button(new GUIContent($"Plane cut '{selRowObj.node}'…  (split a connected part in two along a flat cut)",
-                            "For geometry the island split can't separate — a hull welded to its deck. Pick an axis and slide the plane; " +
-                            "whole triangles go to one side or the other by centroid (nothing is sliced, vertex data stays byte-identical), " +
-                            "and the two sides become _CutA/_CutB children in the output GLB."), GUILayout.Height(22)))
-                        EnterCutMode(selRowObj);
-                }
-                else
-                {
-                    EditorGUILayout.LabelField($"Cut '{cutGeo.NodeName}' — yellow side becomes _CutA, grey side _CutB:", EditorStyles.miniBoldLabel);
-                    int newRule = EditorGUILayout.Popup(new GUIContent("Cut rule",
-                        "Flat plane: everything at or above the plane goes to _CutA — a straight geometric slice. " +
-                        "Horizontal surfaces: a triangle goes to _CutA when its FACE lies flatter than the tilt limit — the deck " +
-                        "separates from the bow plating by orientation, where no flat plane can trace the boundary."),
-                        cutRule, new[] { "Flat plane", "Horizontal surfaces (deck vs sides)" });
-                    int selectedAxis = newRule == 1 && cutAxis == 3 ? 1 : cutAxis;   // the facing rule judges against a world up axis
-                    int newAxis = EditorGUILayout.Popup(new GUIContent(newRule == 0 ? "Cut axis" : "Up axis",
-                        "World axis in the SOURCE file's own frame. On a standard glTF ship Y is up: for the plane rule that means a " +
-                        "horizontal cut (deck off hull), X/Z are vertical cuts (bow section, side); for the facing rule it defines " +
-                        "which way 'level' faces. 'Along the part' cuts straight across the part's own long axis — an angled " +
-                        "shaft, mast or gun barrel. Watch the preview — the colors are the actual partition."),
-                        selectedAxis, newRule == 0 && cutLongAxis != null
-                            ? new[] { "X", "Y  (up, in most GLBs)", "Z", "Along the part  (across its long axis)" }
-                            : new[] { "X", "Y  (up, in most GLBs)", "Z" });
-                    float newLeanA = cutLeanA, newLeanB = cutLeanB;
-                    if (newRule == 0)
-                    {
-                        WorkshopRules.LeanNormal(CutBaseDir(newAxis), 0, 0, out string leanA, out string leanB);
-                        const string leanTip = "Tips the plane away from square to the axis, so it can lie at any angle. 0 and 0 = square to the axis. Live: watch the colours.";
-                        using (new EditorGUILayout.HorizontalScope())
-                        {
-                            newLeanA = EditorGUILayout.Slider(new GUIContent($"Lean {leanA} (°)", leanTip), cutLeanA, -90f, 90f);
-                            if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanA = 0f;
-                        }
-                        using (new EditorGUILayout.HorizontalScope())
-                        {
-                            newLeanB = EditorGUILayout.Slider(new GUIContent($"Lean {leanB} (°)", leanTip), cutLeanB, -90f, 90f);
-                            if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanB = 0f;
-                        }
-                    }
-                    float newTilt = cutTiltDeg;
-                    if (newRule == 1)
-                        newTilt = EditorGUILayout.Slider(new GUIContent("Max tilt (°)",
-                            "How far from level a face may lean and still count as horizontal (deck camber, sheer). Undersides count " +
-                            "too — a deck's ceiling is as horizontal as its planking. 45 is a good start; lower = stricter deck. " +
-                            "At 0 only mathematically perfect level faces pass — float noise can drop even those, so prefer 1-2 as the practical minimum."),
-                            cutTiltDeg, 0f, 85f);
-                    float newPct = EditorGUILayout.Slider(new GUIContent(newRule == 0 ? "Position (%)" : "Only above (%)",
-                        newRule == 0 ? "Where the plane sits along its normal. Angled cuts use the lowest and highest triangle centroids. Yellow shows what _CutA gets."
-                                     : "Height floor: horizontal faces BELOW this stay in _CutB — keeps the equally-horizontal hull BOTTOM out of the deck piece. 0 = judge the whole part by facing alone."),
-                        cutPct, 0f, 100f);
-                    if (newRule != cutRule || newAxis != cutAxis || !Mathf.Approximately(newPct, cutPct) || !Mathf.Approximately(newTilt, cutTiltDeg)
-                        || newLeanA != cutLeanA || newLeanB != cutLeanB)
-                    { cutRule = newRule; cutAxis = newAxis; cutPct = newPct; cutTiltDeg = newTilt; cutLeanA = newLeanA; cutLeanB = newLeanB; UpdateCutPartition(); }
-                    EditorGUILayout.LabelField($"   _CutA (yellow): {cutTrisA:N0} tris  ·  _CutB (grey): {cutTrisB:N0} tris — the boundary follows the existing triangulation", EditorStyles.miniLabel);
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        using (new EditorGUI.DisabledScope(cutTrisA == 0 || cutTrisB == 0 || string.IsNullOrEmpty(outGlb)))
-                            if (GUILayout.Button(new GUIContent($"Cut  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
-                                    "Writes the output GLB with this ONE part split into _CutA/_CutB children. The source file is never touched. " +
-                                    "To cut again (the bow off the deck piece, say), point Source GLB at the output and re-Probe."), GUILayout.Height(24)))
-                                DoPlaneCut();
-                        if (GUILayout.Button("Close", GUILayout.Width(60), GUILayout.Height(24))) ExitCutMode();
-                    }
-                }
-            }
+    void DrawMarkTinyPartsButton()
+    {
+        if (GUILayout.Button(new GUIContent("Mark 0–2 triangle parts for deletion",
+            "Fresh probes mark these automatically. Apply to the current list too; existing groups and Split/Tear marks are kept. Clear a row's Delete mark to keep it. The source GLB is unchanged.")))
+        {
+            if (RowsDescribeTheFile("Mark tiny parts"))
+                status = $"Marked {MarkTinyPartsForDeletion()} additional part(s) with 0–2 triangles for deletion. Clear any Delete mark to keep that part.";
+        }
+    }
 
-            if (inst != null || CutModeActive)
-            {
-                using (new EditorGUILayout.HorizontalScope())
+    // The Cutter's buttons over the whole list, and its marks file.
+    void DrawSplitMarksRow(int chosen, int deleted)
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            if (GUILayout.Button("Check all splittable", GUILayout.Width(140))) foreach (var r in rows) { r.split = r.islands > 1 && r.blocked == null; if (r.split) r.tear = false; }   // a Split check replaces a Tear mark (review of PR #85, P2)
+            if (GUILayout.Button("Uncheck all", GUILayout.Width(100))) foreach (var r in rows) { r.split = false; r.tear = false; }
+            hideWhole = EditorGUILayout.ToggleLeft(new GUIContent("Hide already-whole parts",
+                "Hide the rows with a single island — there is nothing to split in them, they only pad the list."), hideWhole, GUILayout.Width(180));
+            if (GUILayout.Button(new GUIContent("Show all", "Reset the size, position, group and island filters and return to Normal (all parts). Deletion marks are kept and visible."), GUILayout.Width(70)))
+                ResetFilters();
+            bool marksOnDisk = File.Exists(MarksSidecarPath(srcFile) ?? "");
+            using (new EditorGUI.DisabledScope(chosen == 0 && deleted == 0 && !marksOnDisk))   // with no marks AND a file on disk, saving means "clear it"
+                if (GUILayout.Button(new GUIContent("Save marks", $"Writes the Split checks and deletion marks to {Path.GetFileName(srcFile)}.marks.txt next to the source (a Split writes it too); the first Probe of the file reads it back."), GUILayout.Width(90)))
                 {
-                    EditorGUILayout.LabelField(CutModeActive
-                        ? "Cut preview   (drag = orbit · middle/right-drag = pan · scroll = zoom — yellow = _CutA, grey = _CutB)"
-                        : "Preview   (drag = orbit · middle/right-drag = pan · scroll = zoom · click a part row to highlight)", EditorStyles.miniBoldLabel);
-                    bool wantUnmirror = EditorGUILayout.ToggleLeft(new GUIContent("Un-mirror",
-                        "glTF and Unity disagree on handedness, so the preview shows the model MIRRORED — screen-left is the file's starboard. " +
-                        "Tick this to see it the right way round (the geometry is flipped back so nothing turns see-through). The part list, the " +
-                        "sliders, Find the mirror and every output always work in the file's own coordinates and are unaffected either way."),
-                        unmirror, GUILayout.Width(90));
-                    if (wantUnmirror != unmirror) { unmirror = wantUnmirror; FlipPreviewX(); }
-                    using (new EditorGUI.DisabledScope(CutModeActive))
+                    if (RowsDescribeTheFile("Save marks"))
                     {
-                        bool wantIsolate = EditorGUILayout.ToggleLeft(new GUIContent("Selected part only",
-                            "Temporarily hide other parts so you can inspect the selected part, including both sides of its surfaces. " +
-                            "The source can contain coincident front/back material parts that otherwise cover one another. " +
-                            "This changes only the preview; part numbers, marks and the output are unchanged."),
-                            isolateSelected, GUILayout.Width(140));
-                        if (wantIsolate != isolateSelected)
-                        {
-                            isolateSelected = wantIsolate;
-                            bool hadBounds = boundsValid;
-                            UpdatePreviewVisibility();
-                            if (highlightedRenderers != null && highlightedRenderers.Count > 0) boundsValid = hadBounds;
-                        }
+                        WriteMarksSidecar(srcFile);
+                        status = chosen == 0 && deleted == 0 ? $"Marks cleared: {MarksSidecarPath(srcFile)} removed" : $"Marks saved: {MarksSidecarPath(srcFile)}";
                     }
                 }
-                var rect = GUILayoutUtility.GetRect(200f, 4000f, 600f, 600f, GUILayout.ExpandWidth(true));
-                HandlePreviewInput(rect);
-                if (Event.current.type == EventType.Repaint) RenderPreview(rect);
-            }
-            else if (rows.Count > 0)
-                EditorGUILayout.LabelField($"  (no preview — the preview could not be built from the file; the list and {(Fusing ? "Fuse" : "Split")} still work)", EditorStyles.miniLabel);
-
-            if (!Fusing)
-            using (new EditorGUI.DisabledScope((chosen == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)))
-                if (GUILayout.Button(new GUIContent($"Split {chosen} checked part(s){(deleted > 0 ? $" and delete {deleted} marked" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
-                        "Writes the output GLB with ONLY the checked parts exploded into _Part_NNN children, and every part marked for deletion stripped of its mesh (its transform and children stay). The source file is never touched."), GUILayout.Height(28)))
-                    SplitChecked();
-
-            if (Fusing)
-            {
-            // ---- FUSE (2026-09-15): the opposite of Split — every fuse GROUP (rows sharing a ⊕ letter) becomes ONE welded
-            // shell with consistent winding, at the source, so the Lab, the Factory and the bake all see a whole hull. ----
-            EditorGUILayout.Space(4);
-            int fusedRows = rows.Count(r => !string.IsNullOrEmpty(r.fuse));
-            var fuseGroups = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(g => g).ToList();
-            weldPermille = EditorGUILayout.Slider(new GUIContent("Fuse — weld seams closer than (‰ of each group's length)",
-                "When fusing, vertices of a ⊕ group closer than this (in thousandths of THAT GROUP's longest extent — a group of small parts " +
-                "spread along the whole ship welds as widely as the hull does; for parts the Cutter's Split cut from one mesh it is that " +
-                "whole mesh's extent, since the children share its vertices) become ONE vertex — " +
-                "so plates that merely touch turn into one connected surface (a UV seam or a hard edge keeps its own vertex; connectivity is by " +
-                "position regardless). START AT 0 = only exactly coincident positions merge — the Teutonic's plates already touch exactly, and " +
-                "that alone found and fixed its hole. Raise it only for sources whose plates leave gaps, knowing that every triangle smaller " +
-                "than the distance collapses (kept, zero-area, no longer connecting anything): at 0.5‰ the Teutonic lost 1,564 rivet-sized " +
-                "faces AND its hull island broke apart. After a fuse the status names the groups a non-zero weld flattened faces in " +
-                "(the result line's \"collapsed\" count is smaller: it counts a face whose three corners became one, and a face is gone when two do)."), weldPermille, 0f, 5f);
-            // NOT 0, IN PLAIN SIGHT (2026-11-24, RSS Centurion). The dial sits under the preview, keeps its value from one
-            // ship to the next, and stood at 2.288‰ after 23 fuses at 0: chains, davits and a whole group of deck parts came
-            // out flattened ("Group U gets all messed up", "group K is missing"), and nothing on screen said the dial had moved.
-            if (weldPermille > 0f)
-                using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.DisabledScope(!marksOnDisk))
+                if (GUILayout.Button(new GUIContent("Load marks", "Reads the Split checks and deletion marks back from the sidecar next to the source, by part name and node index."), GUILayout.Width(90)))
                 {
-                    EditorGUILayout.HelpBox($"The weld is at {WorkshopRules.WeldText(weldPermille)}‰, not 0. Every ⊕ group welds within that share of its own length, " +
-                        "and parts whose vertices lie closer together than that distance (chains, davits, rails, small deck fittings) are flattened to nothing. 0 joins plates that touch, which is what every hull so far needed.", MessageType.Warning);
-                    if (GUILayout.Button(new GUIContent("Set to 0", "Back to the default: only coincident positions weld."), GUILayout.Width(70), GUILayout.Height(38))) { weldPermille = 0f; GUI.FocusControl(null); }
+                    int n = ApplyMarksSidecar(rows, out int refused);
+                    status = $"Marks loaded: {n} part(s) marked from {MarksSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "");
                 }
-            // GROUPS AT ONCE (2026-10-27, user: "8 sounds right for an 8-core CPU, make this configurable"). 0 = the default,
-            // half the logical processors; kept in EditorPrefs, so it survives the window and the session.
-            int autoGroups = GlbDisconnectedParts.DefaultFuseGroupWorkers;
-            int newGroupsAtOnce = EditorGUILayout.IntSlider(new GUIContent($"Fuse — groups at once (0 = auto: {autoGroups})",
-                "How many ⊕ groups are planned at the same time, largest first. Measured on a 22-group ship with 16 logical processors: " +
-                "4 at once 36-37 s, 8 at once 34-35 s, 16 or all 22 no faster — the largest group's weld slows as more groups compete " +
-                "for memory bandwidth, and the fuse takes as long as that group. Lower it when the editor must stay responsive during a " +
-                "fuse, or when memory is short (each group holds its own copy of the parts it fuses, and of the vertex buffers they point into)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
-            if (newGroupsAtOnce != groupsAtOnce) { groupsAtOnce = newGroupsAtOnce; EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce); }
-            checkMirrored = EditorGUILayout.ToggleLeft(new GUIContent("Check mirrored parts",
-                "glTF says a mirrored part (a negative-scale node, typically one side of a symmetric hull) must have its winding reversed, and the " +
-                "fuse does that. Some files store their mirrored parts ALREADY facing outward, and the reversal then turns that whole side " +
-                "inward: see-through (the Confederate frigate's hull, 94.8 % back-facing from one side). Ticked, the fuse compares every mirrored " +
-                "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
-                "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. A model mirrored as " +
-                "a whole has no plain part to compare with (a T-28 whose 72 parts sit under one mirrored node): in such a file each part " +
-                "answers by its own normals - normals that point the way its stored faces do mean it is stored facing outward - and the " +
-                "mirrored parts in no group are turned the same way. Off by default. " +
-                "The fuse warns you when a group would need it."), checkMirrored);
-            cornerNormals = EditorGUILayout.ToggleLeft(new GUIContent("Fix corners lit from behind",
-                "The fuse keeps one normal per vertex. Where a vertex is shared by faces that end up facing opposite ways - the corner of a " +
-                "sail built as two skins that close on each other, a plate doubled on one set of vertices - the smaller side is written with " +
-                "the far side's normal and is lit from behind: a bright triangle on the shadow side, a dark one on the lit side. Ticked, a " +
-                "corner whose normal stands more than 120 degrees from its own face gets that normal turned over, on a vertex of its own. " +
-                "No face moves and no winding changes; the fused part gains a few vertices. Short of 120 degrees a corner is left alone " +
-                "(a smooth normal on a sharp crease). Off by default: unticked, the fuse writes what it always wrote. Either way the " +
-                "report's 'normals:' line of a group counts the corners, so it tells you when the box would do something."), cornerNormals);
-            var zfightOn = ZfightGroupsInUse();
-            EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),
-                "Ticked per group: View mode → one group, then the tick under the group's name. " + ZfightTooltip), EditorStyles.miniLabel);
-            // UNSEEN FACES (2026-11-27, Saleg's Revenge: "most of the guns bodies are still inside that are not visible"): opted
-            // in PER GROUP (user: "an opt in per group ... I can just opt in the G (guns) group and it will not try to mess with
-            // other groups"; "when filtered on group, there should be a check box for opt in") - the tick sits under the
-            // group's name when View mode shows one group; here, which groups have it, and the lowest camera
-            var unseenOn = UnseenGroupsInUse();
-            EditorGUILayout.LabelField(new GUIContent("Leave out faces no camera can see: " + (unseenOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", unseenOn.Select(l => "⊕" + l))),
-                "Ticked per group: View mode → one group, then the tick under the group's name. " + UnseenTooltip), EditorStyles.miniLabel);
-            using (new EditorGUI.DisabledScope(unseenOn.Count == 0))
-                unseenLowestCamera = EditorGUILayout.Slider(new GUIContent("    Lowest camera (°)",
-                    "The lowest a camera looks down from, in degrees above the horizon: a face only a lower camera could see is left out. " +
-                    "The game tilts its camera from 28 (fully zoomed in) to 80 (zoomed out), 28 is the default. Higher leaves out more and " +
-                    "risks small see-through gaps when the player zooms in: on the Saleg's Revenge 28 left out 57 % and 45 left out 63 %, " +
-                    "looking the same from 47 degrees up, with about twice the changed pixels at 28 to 40 degrees and five times as many, " +
-                    "many of them sky, at the top edge of a fully zoomed-in screen."),
-                    unseenLowestCamera, (float)GlbDisconnectedParts.UnseenLowestCameraMin, (float)GlbDisconnectedParts.UnseenLowestCameraMax);
-            using (new EditorGUILayout.HorizontalScope())
+            // A 300-island rope part is a legitimate but LOUD choice — say what a check costs before Split.
+            EditorGUILayout.LabelField(chosen > 0 ? $"{chosen} checked → +{rows.Where(r => r.split).Sum(r => r.islands) - chosen} new part(s) in the output" : " ", EditorStyles.miniLabel);
+        }
+    }
+
+    static float Centre(Row r, int axis) => 0.5f * (r.min[axis] + r.max[axis]);
+
+    void DrawSizeFilters(List<Row> boxed)
+    {
+        minVerts = EditorGUILayout.IntSlider(new GUIContent("Hide parts under (verts)", "Rows with fewer vertices than this are hidden from the list (they are still in the file and still fuse/split if marked)."), minVerts, 1, 2000);
+        float biggestPart = boxed.Count > 0 ? boxed.Max(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 1f;
+        minPartSize = EditorGUILayout.Slider(new GUIContent("Hide parts under (size)", "Rows whose largest bbox dimension is below this are hidden. Drop the verts slider and raise this to find LARGE parts with few vertices."), minPartSize, 0f, biggestPart);
+        // LOGARITHMIC, unlike its neighbour (measured 2026-09-19): part sizes span four decades on a split model
+        // (the Romanic's 1,796 parts run 0.017 to 173), so a linear slider spends 99 % of its travel doing nothing
+        // and crosses "keeps 219 parts" to "keeps 1,361" inside one pixel. Even travel per decade instead, with the
+        // number box for an exact threshold. The lower slider is left linear: it is dragged UP to find big parts,
+        // where the range is not compressed.
+        float smallestPart = boxed.Count > 0 ? boxed.Min(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 0f;
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.PrefixLabel(new GUIContent("Hide parts over (size)",
+                "Rows whose largest bbox dimension is above this are hidden — drag it down and only the small clutter is left, ready for the Delete key. " +
+                "The travel is logarithmic because part sizes span decades; the box takes an exact figure. Pair it with the slider above to keep one size band."));
+            // a hair ABOVE the biggest part, so at rest the threshold cannot round just inside it and hide the
+            // largest row (the Lab's 2026-08-01 finding, which is why the height sliders carry a pad too)
+            float lo = Mathf.Max(1e-4f, smallestPart), hi = Mathf.Max(lo * 1.0001f, biggestPart * 1.001f);
+            float cur = Mathf.Clamp(maxPartSize, lo, hi);
+            float t = (Mathf.Log(cur) - Mathf.Log(lo)) / (Mathf.Log(hi) - Mathf.Log(lo));
+            t = GUILayout.HorizontalSlider(t, 0f, 1f);
+            maxPartSize = Mathf.Exp(Mathf.Lerp(Mathf.Log(lo), Mathf.Log(hi), t));
+            maxPartSize = Mathf.Clamp(EditorGUILayout.FloatField(maxPartSize, GUILayout.Width(64)), 0f, hi);
+        }
+    }
+
+    void DrawPlaceFilters(List<Row> boxed, int sideAxis)
+    {
+        float yLo = boxed.Min(r => Centre(r, 1)), yHi = boxed.Max(r => Centre(r, 1)), yPad = Mathf.Max(0.02f, (yHi - yLo) * 0.02f);
+        minHeight = EditorGUILayout.Slider(new GUIContent("Hide parts below (height)", "Parts whose bbox centre is below this height are hidden. Slide up past the hull to isolate deck-level parts."), Mathf.Clamp(minHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
+        maxHeight = EditorGUILayout.Slider(new GUIContent("Hide parts above (height)", "Parts whose bbox centre is above this height are hidden. Slide down to strip the superstructure."), Mathf.Clamp(maxHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad);
+        float wLo = boxed.Min(r => Centre(r, sideAxis)), wHi = boxed.Max(r => Centre(r, sideAxis)), wPad = Mathf.Max(0.02f, (wHi - wLo) * 0.02f);
+        minWidth = EditorGUILayout.Slider(new GUIContent("Hide parts left of (side)", "Parts whose bbox centre is on the far side of this across the beam are hidden — bracket with the next slider to keep one side (the starboard hull plates, say)."), Mathf.Clamp(minWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad);
+        maxWidth = EditorGUILayout.Slider(new GUIContent("Hide parts right of (side)", "Parts whose bbox centre is beyond this across the beam are hidden."), Mathf.Clamp(maxWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad);
+    }
+
+    void DrawFlatFilter()
+    {
+        // THE DECK FINDER (2026-09-18, user: "group D in the Vehicle Lab still seems to be missing part of the deck"): the
+        // Lab's flat-surface filter, measured on the preview meshes the Workshop builds from the GLB. Without a preview every
+        // part passes — a filter never hides what it cannot measure.
+        minFlatPct = EditorGUILayout.Slider(new GUIContent("Only flat parts (≥ % level)",
+            "The deck finder: hide parts whose surface area is less than this % LEVEL (within 30° of horizontal, measured on the " +
+            "preview meshes). Slide up to ~60 and the walking decks, platforms and hatch tops remain while masts, hull plating " +
+            "and rigging vanish; combine with the height sliders to pick one deck level. 0 = off. Needs the preview (Probe parts " +
+            "builds it); parts the preview can't measure stay visible."), minFlatPct, 0f, 100f);
+    }
+
+    void DrawViewMode()
+    {
+        var lettersInUse = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(l => l).ToList();
+        // each window lists its own kinds (the Splitter: checked / islands; the Fuser: groups / islands, then every letter in use)
+        int[] kinds = Fusing ? new[] { 0, WorkshopRules.HideDeletedView, 2, 7, 3, 4, 5, 6 } : new[] { 0, WorkshopRules.HideDeletedView, 1, 7, 4, 5, 6 };
+        if (Array.IndexOf(kinds, showOnly) < 0) showOnly = 0;
+        var showOptions = kinds.Select(k => Fusing && k == 7 ? "Deleted Parts" : ShowOnlyOptions[k]).Concat(Fusing ? lettersInUse.Select(l => $"Group ⊕{l}{(GroupName(l).Length > 0 ? " — " + GroupName(l) : "")}  ({rows.Count(r => r.fuse == l)} part(s))") : Enumerable.Empty<string>()).ToArray();
+        int showIdx = Fusing && !string.IsNullOrEmpty(showOnlyLetter) && lettersInUse.Contains(showOnlyLetter) ? kinds.Length + lettersInUse.IndexOf(showOnlyLetter) : Array.IndexOf(kinds, showOnly);
+        int picked = EditorGUILayout.Popup(new GUIContent("View mode", Fusing ? "Normal shows deletion marks; 'Hide deleted parts' hides them from the list and preview. Other modes filter the list to one kind of row or ONE fuse group. Marks on hidden rows are kept."
+                                                                              : "Normal shows deletion marks; 'Hide deleted parts' hides them from the list and preview. Other modes filter the list to one kind of row. Checks on hidden rows are kept."), showIdx, showOptions);
+        if (picked >= kinds.Length) { showOnly = 0; showOnlyLetter = lettersInUse[picked - kinds.Length]; }
+        else { showOnly = kinds[picked]; showOnlyLetter = ""; }
+    }
+
+    void DrawGroupSettings()
+    {
+        // THE GROUP'S NAME (2026-09-25, user: "when you have selected a group, it should be possible to name the group in
+        // an additional field, which also gets visible in the combo list"): shown while "Show only" is one group; saved
+        // with the groupings (Save groups, and every Fuse), shown in the combo, and it names the fused shell
+        string was = GroupName(showOnlyLetter);
+        string now = EditorGUILayout.TextField(new GUIContent($"Group ⊕{showOnlyLetter} name", "A name for this group: shown in the view-mode list, saved with the groupings, and the fused shell is named after it (Fused_" + showOnlyLetter + "_<name>). Leave empty for the first part's name."), was);
+        if (now != was) SetGroupName(showOnlyLetter, now);
+        // the group's opt-in to the unseen-faces pass (2026-11-27, user: "when filtered on group, there should be a check box for opt in")
+        bool optedIn = unseenGroups.Contains(showOnlyLetter);
+        bool optIn = EditorGUILayout.ToggleLeft(new GUIContent($"Leave out faces no camera can see (⊕{showOnlyLetter})", UnseenTooltip), optedIn);
+        if (optIn != optedIn) { if (optIn) unseenGroups.Add(showOnlyLetter); else unseenGroups.RemoveAll(l => l == showOnlyLetter); }
+        // ...and to the z-fighting pass (2026-12-05: per group, so a railing group is left alone while the hull's is lifted)
+        bool liftWas = zfightGroups.Contains(showOnlyLetter);
+        bool liftNow = EditorGUILayout.ToggleLeft(new GUIContent($"Fix z-fighting (⊕{showOnlyLetter}): lift surfaces lying on each other", ZfightTooltip), liftWas);
+        if (liftNow != liftWas) { if (liftNow) zfightGroups.Add(showOnlyLetter); else zfightGroups.RemoveAll(l => l == showOnlyLetter); }
+    }
+
+    // Whether the list shows this row, by every filter above it.
+    bool PassesFilters(Row r, int sideAxis)
+    {
+        if (PartHiddenByView(r)) return false;
+        if (!Fusing && hideWhole && r.islands <= 1 && r.blocked == null) return false;   // the Splitter's toggle; the Fuser has no use for island counts
+        if (Fusing && !string.IsNullOrEmpty(showOnlyLetter) && r.fuse != showOnlyLetter) return false;
+        switch (showOnly)
+        {
+            case 1: if (!r.split && !r.tear) return false; break;
+            case 2: if (string.IsNullOrEmpty(r.fuse)) return false; break;
+            case 3: if (!string.IsNullOrEmpty(r.fuse) || r.delete) return false; break;
+            case 4: if (r.islands <= 1 || r.blocked != null) return false; break;
+            case 5: if (r.islands != 1 || r.blocked != null) return false; break;
+            case 6: if (r.blocked == null) return false; break;
+            case 7: if (!r.delete) return false; break;
+        }
+        if (r.verts > 0 && r.verts < minVerts) return false;
+        if (!FlatOk(r)) return false;
+        if (r.min == null) return true;   // unmeasured: a filter never hides what it cannot measure
+        float span = Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2]);
+        if (span < minPartSize || span > maxPartSize) return false;
+        float h = Centre(r, 1), w = Centre(r, sideAxis);
+        return h >= minHeight && h <= maxHeight && w >= minWidth && w <= maxWidth;
+    }
+
+    // AUTO-ADVANCE (user 2026-09-18): a mark that takes the highlighted row OUT of the filtered list ("Show only:
+    // Group Z", then the letter changes) left the highlight on a row no longer drawn, and the next ↓ started over at
+    // the FIRST row. The Lab's sweep idiom instead: the highlight moves to the row after it (before it at the end).
+    // The list keeps its place — the next row slides up into the vacated slot, so no scroll is needed.
+    void AdvanceIfHidden(List<Row> shown, int at, int sideAxis)
+    {
+        if (at < 0 || at >= shown.Count || PassesFilters(shown[at], sideAxis)) return;
+        int next = WorkshopRules.NextHighlight(at, shown.Count);
+        ExitCutMode(); selectedIdx = next >= 0 ? shown[next].nodeIndex : -1; SelectRow(next >= 0 ? shown[next] : null);
+    }
+
+    // The keys of the help line above the list, for the highlighted row.
+    void HandleMarkKeys(List<Row> shown, int sideAxis)
+    {
+        var ev = Event.current;
+        if (ev.type == EventType.KeyDown && shown.Count > 0 && !EditorGUIUtility.editingTextField)
+        {
+            int idx = shown.FindIndex(x => x.nodeIndex == selectedIdx);
+            if (ev.keyCode == KeyCode.UpArrow || ev.keyCode == KeyCode.DownArrow)
             {
-                bool sidecarExists = File.Exists(FuseSidecarPath(srcFile) ?? "");
-                using (new EditorGUI.DisabledScope(fusedRows == 0 && !sidecarExists))   // with no letters AND a sidecar on disk, saving means "clear it" (review of 0a8b56e)
-                    if (GUILayout.Button(new GUIContent("Save groups", $"Writes the ⊕ letters and their z-fighting and unseen-face settings to {Path.GetFileName(srcFile)}.fuse.txt. Fuse writes them too, and the first Probe restores them. With no letters marked this removes the file."), GUILayout.Width(100)))
-                    {
-                        if (RowsDescribeTheFile("Save groups"))
-                        {
-                            WriteFuseSidecar(srcFile); WriteMarksSidecar(srcFile);   // the deletion marks ride along in their own sidecar
-                            status = (fusedRows == 0 ? $"Groupings cleared: {FuseSidecarPath(srcFile)} removed" : $"Groupings saved: {FuseSidecarPath(srcFile)}") + (deleted > 0 ? $"; {deleted} deletion mark(s) saved: {MarksSidecarPath(srcFile)}" : "");
-                        }
-                    }
-                using (new EditorGUI.DisabledScope(!File.Exists(FuseSidecarPath(srcFile) ?? "")))
-                    if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters by part name and node index and restores their saved z-fighting and unseen-face settings."), GUILayout.Width(100))
-                        && RowsDescribeTheFile("Load groups"))
-                    {
-                        var (n, m, refused, refusedMarks) = LoadSavedGroups();
-                        status = $"Groupings loaded: {n} part(s) marked from {FuseSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "")
-                               + (m > 0 ? $"; {m} mark(s) from {MarksSidecarPath(srcFile)}" : "") + (refusedMarks > 0 ? $" — {refusedMarks} mark line(s) fit no single part" : "");
-                    }
-                EditorGUILayout.LabelField(fusedRows == 0 ? " " : $"{fusedRows} marked in {fuseGroups.Count} group(s): {string.Join("  ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))}", EditorStyles.miniLabel);
+                idx = ev.keyCode == KeyCode.DownArrow ? Mathf.Min(idx + 1, shown.Count - 1) : Mathf.Max(idx - 1, 0);
+                ExitCutMode(); selectedIdx = shown[idx].nodeIndex; SelectRow(shown[idx]);
+                RevealRow(idx);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
             }
-            using (new EditorGUI.DisabledScope((fusedRows == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)))
-                if (GUILayout.Button(new GUIContent(fusedRows == 0 && deleted == 0
-                            ? "Fuse — mark parts with a ⊕ letter first (popup per row, or keys A–Z on the highlighted row)"
-                            : fusedRows == 0
-                            ? $"Delete {deleted} marked part(s)  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}"
-                            : $"Fuse {fusedRows} marked part(s) in {fuseGroups.Count} group(s) ({string.Join(", ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))}) into one shell each{(weldPermille > 0f ? $", WELD {WorkshopRules.WeldText(weldPermille)}‰" : "")}{(deleted > 0 ? $" and delete {deleted} marked" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
-                        "Joins the parts of each ⊕ group into ONE mesh in the output GLB, welds their seams, makes the winding consistent by MAJORITY across each " +
-                        "welded island (the minority of faces reversed to agree with the rest), and judges direction once where it can be judged: a shell, " +
-                        "a thin solid or a convex plating region by its signed volume about its own centroid (inside-out = reversed whole), a FLAT sheet " +
-                        "(a deck, a bulwark) by the inside-out score. Mirrored instances (negative node scale) are read with the winding they render with. The cure for " +
-                        "a hull authored as dozens of separate plates — see-through, a hole in its side, gaps under any reduction. Triangles are preserved " +
-                        "exactly, except hidden twins (a face lying exactly on a visible one, wound the other way, that no camera above the horizon sees), which are left out; the source parts keep their transforms and children and lose only their mesh. The source file is never touched."), WrappedButton, GUILayout.Height(56)))   // twice the height, wrapped: 19 groups' letters and counts fit (user 2026-09-18)
-                    FuseMarked();
+            else if (Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z)
+            {
+                AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString()); shown[idx].delete = false;
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
+            }
+            // MARKS BY KEY (2026-09-18, user: "an easy way to mark a unit for removal with the Del key … Insert should mark it for
+            // split-up … Delete should also be active in the Fuser"): Delete toggles the deletion mark in both windows and
+            // clears the other marks (a deleted part is neither split nor fused); Insert marks for split in the Splitter
+            else if (idx >= 0 && ev.keyCode == KeyCode.Delete)
+            {
+                Row d = shown[idx]; d.delete = !d.delete; if (d.delete) { d.split = false; d.tear = false; AssignFuseGroup(d, ""); }
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
+            }
+            else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.Insert && shown[idx].blocked == null && shown[idx].islands > 1)
+            {
+                shown[idx].split = true; shown[idx].tear = false; shown[idx].delete = false;
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
+            }
+            else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.T && shown[idx].blocked == null)   // TEAR (2026-09-25): the T key, any part
+            {
+                shown[idx].tear = true; shown[idx].split = false; shown[idx].delete = false;
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
+            }
+            else if (idx >= 0 && (ev.keyCode == KeyCode.Alpha0 || ev.keyCode == KeyCode.Keypad0 || ev.keyCode == KeyCode.Minus || ev.keyCode == KeyCode.KeypadMinus || ev.keyCode == KeyCode.Backspace))   // '-' too: it is what the popup shows for "no mark" (user 2026-09-16)
+            {
+                if (Fusing) AssignFuseGroup(shown[idx], ""); else shown[idx].split = false;
+                shown[idx].tear = false;   // "no mark" means no Tear mark either (review of PR #85, second round)
+                shown[idx].delete = false;
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
+            }
+            else if (!Fusing && idx >= 0 && ev.keyCode == KeyCode.Space && shown[idx].blocked == null && shown[idx].islands > 1)
+            {
+                shown[idx].split = !shown[idx].split; if (shown[idx].split) { shown[idx].delete = false; shown[idx].tear = false; }
+                AdvanceIfHidden(shown, idx, sideAxis);
+                GUIUtility.keyboardControl = 0;
+                ev.Use(); Repaint();
             }
         }
+    }
 
-        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.None);
+    void DrawPartList(List<Row> shown, int sideAxis)
+    {
+        int advanceFrom = -1;   // a popup/checkbox change on the highlighted row inside the list loop: advanced after the loop
+        listViewHeight = Mathf.Min(330, 22 * shown.Count + 8);
+        if (Event.current.type == EventType.Repaint) rowRects.Clear();
+        scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.Height(listViewHeight));   // cap 220 -> 330 (2026-09-08 user request: +50% — a real ship's part list is dozens of rows)
+        for (int ri = 0; ri < shown.Count; ri++)
+            using (new EditorGUILayout.HorizontalScope())
+                DrawPartRow(shown, ri, ref advanceFrom);
         EditorGUILayout.EndScrollView();
+        // THE HIGHLIGHT STAYS IN VIEW WHEN THE LIST CHANGES (2026-09-25, user: a part selected under a filter should
+        // remain selected AND in the window when the filter is dropped): the highlight did survive, but the scroll
+        // offset was the old list's and the row landed anywhere. The shown list's identity is hashed at every Repaint,
+        // after the rows' rects are measured; when it differs from the last one and the highlighted row is shown, the
+        // list scrolls to it exactly as the ↑/↓ keys do. A mark that hides the highlighted row advances it to the
+        // neighbour in the same slot (AdvanceIfHidden), which is already in view: a no-op here.
+        if (Event.current.type == EventType.Repaint)
+        {
+            int sig = 17; foreach (Row r in shown) sig = unchecked(sig * 31 + r.nodeIndex);
+            if (sig != shownSignature)
+            {
+                shownSignature = sig;
+                int selShown = shown.FindIndex(x => x.nodeIndex == selectedIdx);
+                if (selShown >= 0) { RevealRow(selShown); Repaint(); }
+            }
+        }
+        if (advanceFrom >= 0) AdvanceIfHidden(shown, advanceFrom, sideAxis);
+    }
+
+    // One part: its mark, and its name, which is a button. `advanceFrom` is set when a mark changed on the highlighted row.
+    void DrawPartRow(List<Row> shown, int ri, ref int advanceFrom)
+    {
+        Row r = shown[ri]; bool splitBefore = r.split, tearBefore = r.tear, deleteBefore = r.delete; string fuseBefore = r.fuse;
+        if (!Fusing)
+        {
+            // the Splitter's mark: nothing, Split (a part with more than one island), or Delete — a popup, as the user asked
+            // for the same reach by mouse as by key (2026-09-18); the analyzer's skipped parts can still be deleted
+            bool canSplit = r.islands > 1 && r.blocked == null;
+            string[] labels = canSplit ? SplitLabels : WholeLabels;
+            int tearEntry = labels.Length - 2;   // "Tear" sits just before "Delete" in both label sets
+            int si = r.delete ? labels.Length - 1 : r.tear && r.blocked == null ? tearEntry : r.split && canSplit ? 1 : 0;
+            int sj = EditorGUILayout.Popup(si, labels, GUILayout.Width(64));
+            if (sj != si) { r.delete = sj == labels.Length - 1; r.tear = r.blocked == null && sj == tearEntry; r.split = canSplit && sj == 1; }
+        }
+        // FUSE GROUP (2026-09-15): an independent per-row mark — rows sharing a letter fuse into one welded shell each; or Delete
+        else
+            using (new EditorGUI.DisabledScope(r.blocked != null))
+            {
+                int fi = r.delete ? DeleteEntry : string.IsNullOrEmpty(r.fuse) ? 0 : Mathf.Clamp(r.fuse[0] - 'A' + 1, 0, DeleteEntry - 1);
+                int fj = EditorGUILayout.Popup(fi, FuseLabels, GUILayout.Width(62));
+                if (fj != fi)
+                {
+                    r.delete = fj == DeleteEntry;
+                    AssignFuseGroup(r, fj <= 0 || fj == DeleteEntry ? "" : ((char)('A' + fj - 1)).ToString());
+                }
+            }
+        if (r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)) advanceFrom = ri;   // the mouse path of the A–Z / Space keys
+        bool isSel = selectedIdx == r.nodeIndex;
+        string label = r.blocked != null ? $"{(isSel ? "◉ " : "")}{r.node}   — skipped: {r.blocked}{(r.delete ? "   ✕ deleted in the output" : "")}"
+                     : Fusing ? $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {r.islands:N0} island{(r.islands == 1 ? "" : "s")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}"
+                     : $"{(isSel ? "◉ " : "")}{r.node}   ({r.tris:N0} tris, {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")}{SizeOf(r)}{LooseOf(r)}){(r.delete ? "   ✕ deleted in the output" : "")}";
+        // the row label is a BUTTON, exactly like the Vehicle Lab: click = highlight + frame in the preview
+        if (GUILayout.Button(label, isSel ? EditorStyles.whiteLabel : (r.blocked == null && (Fusing || r.islands > 1) ? EditorStyles.label : EditorStyles.miniLabel)))   // the Splitter dims what it cannot split
+        { ExitCutMode(); selectedIdx = isSel ? -1 : r.nodeIndex; SelectRow(isSel ? null : r); }
+        if (Event.current.type == EventType.Repaint) rowRects.Add(GUILayoutUtility.GetLastRect());   // the row's real rect in scroll-content space (see the ↑/↓ handler)
+    }
+
+    void DrawFindMirrorButton(Row selRowObj, List<Row> shown, int sideAxis)
+    {
+        // FIND THE MIRROR (2026-09-18, user: "I want to find the mirror item of Object_6"): the part whose box is the
+        // highlighted part's box reflected across the centreline (WorkshopRules.FindMirror) — highlighted and scrolled
+        // into view; a letter key then marks it. Hidden by the filters? It is still highlighted in the preview.
+        if (GUILayout.Button(new GUIContent($"Find the mirror of '{selRowObj.node}'  (the part on the other side of the centreline with the same box)",
+                "Looks for the part whose world bounding box is this part's box reflected across the model's centreline (every bound within 3 % of the part's size; " +
+                "triangle counts may differ — the two sides are often remodelled). The twin is highlighted and scrolled into view: press its letter to mark it."), GUILayout.Height(22)))
+        {
+            var mins = rows.Select(r => r.min).ToList(); var maxs = rows.Select(r => r.max).ToList(); var tri = rows.Select(r => r.tris).ToList();
+            float centre = WorkshopRules.MirrorCentre(mins, maxs, sideAxis);
+            int m = WorkshopRules.FindMirror(mins, maxs, tri, rows.IndexOf(selRowObj), sideAxis, centre, out bool selfSym);
+            if (m < 0)
+                status = selfSym ? $"'{selRowObj.node}' is symmetric about the centreline (side {centre:0.00}) — it is its own mirror."
+                                 : $"No mirror of '{selRowObj.node}' found: no part's box is its reflection across the centreline (side {centre:0.00}).";
+            else
+            {
+                Row mr = rows[m]; string from = selRowObj.node;
+                ExitCutMode(); selectedIdx = mr.nodeIndex; SelectRow(mr);
+                int si = shown.FindIndex(x => x.nodeIndex == mr.nodeIndex);
+                if (si >= 0) RevealRow(si);
+                status = $"Mirror of '{from}': '{mr.node}' ({mr.tris:N0} tris{(string.IsNullOrEmpty(mr.fuse) ? "" : $", group {mr.fuse}")}) — highlighted" +
+                         (si < 0 ? "; its row is hidden by the filters (widen them to see it)." : Fusing ? "; press a letter to mark it." : mr.islands > 1 && mr.blocked == null ? "; press Space to check it." : ".");
+                GUIUtility.keyboardControl = 0; Repaint();
+            }
+        }
+    }
+
+    // ---- plane cut: for the selected part, connected or not — the escape hatch when island
+    // splitting has nothing to grab (hull welded to deck). Whole triangles, nothing sliced. ----
+    void DrawPlaneCut(Row selRowObj)
+    {
+        if (!CutModeActive)
+        {
+            if (GUILayout.Button(new GUIContent($"Plane cut '{selRowObj.node}'…  (split a connected part in two along a flat cut)",
+                    "For geometry the island split can't separate — a hull welded to its deck. Pick an axis and slide the plane; " +
+                    "whole triangles go to one side or the other by centroid (nothing is sliced, vertex data stays byte-identical), " +
+                    "and the two sides become _CutA/_CutB children in the output GLB."), GUILayout.Height(22)))
+                EnterCutMode(selRowObj);
+        }
+        else
+        {
+            EditorGUILayout.LabelField($"Cut '{cutGeo.NodeName}' — yellow side becomes _CutA, grey side _CutB:", EditorStyles.miniBoldLabel);
+            int newRule = EditorGUILayout.Popup(new GUIContent("Cut rule",
+                "Flat plane: everything at or above the plane goes to _CutA — a straight geometric slice. " +
+                "Horizontal surfaces: a triangle goes to _CutA when its FACE lies flatter than the tilt limit — the deck " +
+                "separates from the bow plating by orientation, where no flat plane can trace the boundary."),
+                cutRule, new[] { "Flat plane", "Horizontal surfaces (deck vs sides)" });
+            int selectedAxis = newRule == 1 && cutAxis == 3 ? 1 : cutAxis;   // the facing rule judges against a world up axis
+            int newAxis = EditorGUILayout.Popup(new GUIContent(newRule == 0 ? "Cut axis" : "Up axis",
+                "World axis in the SOURCE file's own frame. On a standard glTF ship Y is up: for the plane rule that means a " +
+                "horizontal cut (deck off hull), X/Z are vertical cuts (bow section, side); for the facing rule it defines " +
+                "which way 'level' faces. 'Along the part' cuts straight across the part's own long axis — an angled " +
+                "shaft, mast or gun barrel. Watch the preview — the colors are the actual partition."),
+                selectedAxis, newRule == 0 && cutLongAxis != null
+                    ? new[] { "X", "Y  (up, in most GLBs)", "Z", "Along the part  (across its long axis)" }
+                    : new[] { "X", "Y  (up, in most GLBs)", "Z" });
+            float newLeanA = cutLeanA, newLeanB = cutLeanB;
+            if (newRule == 0)
+            {
+                WorkshopRules.LeanNormal(CutBaseDir(newAxis), 0, 0, out string leanA, out string leanB);
+                const string leanTip = "Tips the plane away from square to the axis, so it can lie at any angle. 0 and 0 = square to the axis. Live: watch the colours.";
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    newLeanA = EditorGUILayout.Slider(new GUIContent($"Lean {leanA} (°)", leanTip), cutLeanA, -90f, 90f);
+                    if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanA = 0f;
+                }
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    newLeanB = EditorGUILayout.Slider(new GUIContent($"Lean {leanB} (°)", leanTip), cutLeanB, -90f, 90f);
+                    if (GUILayout.Button(new GUIContent("0", "Back to square"), GUILayout.Width(22))) newLeanB = 0f;
+                }
+            }
+            float newTilt = cutTiltDeg;
+            if (newRule == 1)
+                newTilt = EditorGUILayout.Slider(new GUIContent("Max tilt (°)",
+                    "How far from level a face may lean and still count as horizontal (deck camber, sheer). Undersides count " +
+                    "too — a deck's ceiling is as horizontal as its planking. 45 is a good start; lower = stricter deck. " +
+                    "At 0 only mathematically perfect level faces pass — float noise can drop even those, so prefer 1-2 as the practical minimum."),
+                    cutTiltDeg, 0f, 85f);
+            float newPct = EditorGUILayout.Slider(new GUIContent(newRule == 0 ? "Position (%)" : "Only above (%)",
+                newRule == 0 ? "Where the plane sits along its normal. Angled cuts use the lowest and highest triangle centroids. Yellow shows what _CutA gets."
+                             : "Height floor: horizontal faces BELOW this stay in _CutB — keeps the equally-horizontal hull BOTTOM out of the deck piece. 0 = judge the whole part by facing alone."),
+                cutPct, 0f, 100f);
+            if (newRule != cutRule || newAxis != cutAxis || !Mathf.Approximately(newPct, cutPct) || !Mathf.Approximately(newTilt, cutTiltDeg)
+                || newLeanA != cutLeanA || newLeanB != cutLeanB)
+            { cutRule = newRule; cutAxis = newAxis; cutPct = newPct; cutTiltDeg = newTilt; cutLeanA = newLeanA; cutLeanB = newLeanB; UpdateCutPartition(); }
+            EditorGUILayout.LabelField($"   _CutA (yellow): {cutTrisA:N0} tris  ·  _CutB (grey): {cutTrisB:N0} tris — the boundary follows the existing triangulation", EditorStyles.miniLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(cutTrisA == 0 || cutTrisB == 0 || string.IsNullOrEmpty(outGlb)))
+                    if (GUILayout.Button(new GUIContent($"Cut  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
+                            "Writes the output GLB with this ONE part split into _CutA/_CutB children. The source file is never touched. " +
+                            "To cut again (the bow off the deck piece, say), point Source GLB at the output and re-Probe."), GUILayout.Height(24)))
+                        DoPlaneCut();
+                if (GUILayout.Button("Close", GUILayout.Width(60), GUILayout.Height(24))) ExitCutMode();
+            }
+        }
+    }
+
+    void DrawPreview()
+    {
+        if (inst != null || CutModeActive)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField(CutModeActive
+                    ? "Cut preview   (drag = orbit · middle/right-drag = pan · scroll = zoom — yellow = _CutA, grey = _CutB)"
+                    : "Preview   (drag = orbit · middle/right-drag = pan · scroll = zoom · click a part row to highlight)", EditorStyles.miniBoldLabel);
+                bool wantUnmirror = EditorGUILayout.ToggleLeft(new GUIContent("Un-mirror",
+                    "glTF and Unity disagree on handedness, so the preview shows the model MIRRORED — screen-left is the file's starboard. " +
+                    "Tick this to see it the right way round (the geometry is flipped back so nothing turns see-through). The part list, the " +
+                    "sliders, Find the mirror and every output always work in the file's own coordinates and are unaffected either way."),
+                    unmirror, GUILayout.Width(90));
+                if (wantUnmirror != unmirror) { unmirror = wantUnmirror; FlipPreviewX(); }
+                using (new EditorGUI.DisabledScope(CutModeActive))
+                {
+                    bool wantIsolate = EditorGUILayout.ToggleLeft(new GUIContent("Selected part only",
+                        "Temporarily hide other parts so you can inspect the selected part, including both sides of its surfaces. " +
+                        "The source can contain coincident front/back material parts that otherwise cover one another. " +
+                        "This changes only the preview; part numbers, marks and the output are unchanged."),
+                        isolateSelected, GUILayout.Width(140));
+                    if (wantIsolate != isolateSelected)
+                    {
+                        isolateSelected = wantIsolate;
+                        bool hadBounds = boundsValid;
+                        UpdatePreviewVisibility();
+                        if (highlightedRenderers != null && highlightedRenderers.Count > 0) boundsValid = hadBounds;
+                    }
+                }
+            }
+            var rect = GUILayoutUtility.GetRect(200f, 4000f, 600f, 600f, GUILayout.ExpandWidth(true));
+            HandlePreviewInput(rect);
+            if (Event.current.type == EventType.Repaint) RenderPreview(rect);
+        }
+        else if (rows.Count > 0)
+            EditorGUILayout.LabelField($"  (no preview — the preview could not be built from the file; the list and {(Fusing ? "Fuse" : "Split")} still work)", EditorStyles.miniLabel);
+    }
+
+    void DrawSplitButton(int chosen, int deleted)
+    {
+        using (new EditorGUI.DisabledScope((chosen == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)))
+            if (GUILayout.Button(new GUIContent($"Split {chosen} checked part(s){(deleted > 0 ? $" and delete {deleted} marked" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
+                    "Writes the output GLB with ONLY the checked parts exploded into _Part_NNN children, and every part marked for deletion stripped of its mesh (its transform and children stay). The source file is never touched."), GUILayout.Height(28)))
+                SplitChecked();
+    }
+
+    // ---- FUSE (2026-09-15): the opposite of Split — every fuse GROUP (rows sharing a ⊕ letter) becomes ONE welded
+    // shell with consistent winding, at the source, so the Lab, the Factory and the bake all see a whole hull. ----
+    void DrawFuseSection(int deleted)
+    {
+        EditorGUILayout.Space(4);
+        int fusedRows = rows.Count(r => !string.IsNullOrEmpty(r.fuse));
+        var fuseGroups = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(g => g).ToList();
+        DrawWeldSlider();
+        DrawFuseOptions();
+        DrawFaceOptions();
+        DrawGroupingsRow(fusedRows, fuseGroups, deleted);
+        DrawFuseButton(fusedRows, fuseGroups, deleted);
+    }
+
+    void DrawWeldSlider()
+    {
+        weldPermille = EditorGUILayout.Slider(new GUIContent("Fuse — weld seams closer than (‰ of each group's length)",
+            "When fusing, vertices of a ⊕ group closer than this (in thousandths of THAT GROUP's longest extent — a group of small parts " +
+            "spread along the whole ship welds as widely as the hull does; for parts the Cutter's Split cut from one mesh it is that " +
+            "whole mesh's extent, since the children share its vertices) become ONE vertex — " +
+            "so plates that merely touch turn into one connected surface (a UV seam or a hard edge keeps its own vertex; connectivity is by " +
+            "position regardless). START AT 0 = only exactly coincident positions merge — the Teutonic's plates already touch exactly, and " +
+            "that alone found and fixed its hole. Raise it only for sources whose plates leave gaps, knowing that every triangle smaller " +
+            "than the distance collapses (kept, zero-area, no longer connecting anything): at 0.5‰ the Teutonic lost 1,564 rivet-sized " +
+            "faces AND its hull island broke apart. After a fuse the status names the groups a non-zero weld flattened faces in " +
+            "(the result line's \"collapsed\" count is smaller: it counts a face whose three corners became one, and a face is gone when two do)."), weldPermille, 0f, 5f);
+        // NOT 0, IN PLAIN SIGHT (2026-11-24, RSS Centurion). The dial sits under the preview, keeps its value from one
+        // ship to the next, and stood at 2.288‰ after 23 fuses at 0: chains, davits and a whole group of deck parts came
+        // out flattened ("Group U gets all messed up", "group K is missing"), and nothing on screen said the dial had moved.
+        if (weldPermille > 0f)
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.HelpBox($"The weld is at {WorkshopRules.WeldText(weldPermille)}‰, not 0. Every ⊕ group welds within that share of its own length, " +
+                    "and parts whose vertices lie closer together than that distance (chains, davits, rails, small deck fittings) are flattened to nothing. 0 joins plates that touch, which is what every hull so far needed.", MessageType.Warning);
+                if (GUILayout.Button(new GUIContent("Set to 0", "Back to the default: only coincident positions weld."), GUILayout.Width(70), GUILayout.Height(38))) { weldPermille = 0f; GUI.FocusControl(null); }
+            }
+    }
+
+    void DrawFuseOptions()
+    {
+        // GROUPS AT ONCE (2026-10-27, user: "8 sounds right for an 8-core CPU, make this configurable"). 0 = the default,
+        // half the logical processors; kept in EditorPrefs, so it survives the window and the session.
+        int autoGroups = GlbDisconnectedParts.DefaultFuseGroupWorkers;
+        int newGroupsAtOnce = EditorGUILayout.IntSlider(new GUIContent($"Fuse — groups at once (0 = auto: {autoGroups})",
+            "How many ⊕ groups are planned at the same time, largest first. Measured on a 22-group ship with 16 logical processors: " +
+            "4 at once 36-37 s, 8 at once 34-35 s, 16 or all 22 no faster — the largest group's weld slows as more groups compete " +
+            "for memory bandwidth, and the fuse takes as long as that group. Lower it when the editor must stay responsive during a " +
+            "fuse, or when memory is short (each group holds its own copy of the parts it fuses, and of the vertex buffers they point into)."), groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount));
+        if (newGroupsAtOnce != groupsAtOnce) { groupsAtOnce = newGroupsAtOnce; EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce); }
+        checkMirrored = EditorGUILayout.ToggleLeft(new GUIContent("Check mirrored parts",
+            "glTF says a mirrored part (a negative-scale node, typically one side of a symmetric hull) must have its winding reversed, and the " +
+            "fuse does that. Some files store their mirrored parts ALREADY facing outward, and the reversal then turns that whole side " +
+            "inward: see-through (the Confederate frigate's hull, 94.8 % back-facing from one side). Ticked, the fuse compares every mirrored " +
+            "part with the plain parts it is welded to and undoes the reversal only when they clearly agree the file is stored that way; " +
+            "mixed evidence changes nothing, and a file stored the standard way (the Teutonic) comes out byte-identical. A model mirrored as " +
+            "a whole has no plain part to compare with (a T-28 whose 72 parts sit under one mirrored node): in such a file each part " +
+            "answers by its own normals - normals that point the way its stored faces do mean it is stored facing outward - and the " +
+            "mirrored parts in no group are turned the same way. Off by default. " +
+            "The fuse warns you when a group would need it."), checkMirrored);
+        cornerNormals = EditorGUILayout.ToggleLeft(new GUIContent("Fix corners lit from behind",
+            "The fuse keeps one normal per vertex. Where a vertex is shared by faces that end up facing opposite ways - the corner of a " +
+            "sail built as two skins that close on each other, a plate doubled on one set of vertices - the smaller side is written with " +
+            "the far side's normal and is lit from behind: a bright triangle on the shadow side, a dark one on the lit side. Ticked, a " +
+            "corner whose normal stands more than 120 degrees from its own face gets that normal turned over, on a vertex of its own. " +
+            "No face moves and no winding changes; the fused part gains a few vertices. Short of 120 degrees a corner is left alone " +
+            "(a smooth normal on a sharp crease). Off by default: unticked, the fuse writes what it always wrote. Either way the " +
+            "report's 'normals:' line of a group counts the corners, so it tells you when the box would do something."), cornerNormals);
+    }
+
+    // Which groups have the two per-group ticks of DrawGroupSettings, and the lowest camera.
+    void DrawFaceOptions()
+    {
+        var zfightOn = ZfightGroupsInUse();
+        EditorGUILayout.LabelField(new GUIContent("Fix z-fighting: " + (zfightOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", zfightOn.Select(l => "⊕" + l))),
+            "Ticked per group: View mode → one group, then the tick under the group's name. " + ZfightTooltip), EditorStyles.miniLabel);
+        // UNSEEN FACES (2026-11-27, Saleg's Revenge: "most of the guns bodies are still inside that are not visible"): opted
+        // in PER GROUP (user: "an opt in per group ... I can just opt in the G (guns) group and it will not try to mess with
+        // other groups"; "when filtered on group, there should be a check box for opt in") - the tick sits under the
+        // group's name when View mode shows one group; here, which groups have it, and the lowest camera
+        var unseenOn = UnseenGroupsInUse();
+        EditorGUILayout.LabelField(new GUIContent("Leave out faces no camera can see: " + (unseenOn.Count == 0 ? "no group (tick it on a group: View mode → the group)" : string.Join(" ", unseenOn.Select(l => "⊕" + l))),
+            "Ticked per group: View mode → one group, then the tick under the group's name. " + UnseenTooltip), EditorStyles.miniLabel);
+        using (new EditorGUI.DisabledScope(unseenOn.Count == 0))
+            unseenLowestCamera = EditorGUILayout.Slider(new GUIContent("    Lowest camera (°)",
+                "The lowest a camera looks down from, in degrees above the horizon: a face only a lower camera could see is left out. " +
+                "The game tilts its camera from 28 (fully zoomed in) to 80 (zoomed out), 28 is the default. Higher leaves out more and " +
+                "risks small see-through gaps when the player zooms in: on the Saleg's Revenge 28 left out 57 % and 45 left out 63 %, " +
+                "looking the same from 47 degrees up, with about twice the changed pixels at 28 to 40 degrees and five times as many, " +
+                "many of them sky, at the top edge of a fully zoomed-in screen."),
+                unseenLowestCamera, (float)GlbDisconnectedParts.UnseenLowestCameraMin, (float)GlbDisconnectedParts.UnseenLowestCameraMax);
+    }
+
+    void DrawGroupingsRow(int fusedRows, List<string> fuseGroups, int deleted)
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            bool sidecarExists = File.Exists(FuseSidecarPath(srcFile) ?? "");
+            using (new EditorGUI.DisabledScope(fusedRows == 0 && !sidecarExists))   // with no letters AND a sidecar on disk, saving means "clear it" (review of 0a8b56e)
+                if (GUILayout.Button(new GUIContent("Save groups", $"Writes the ⊕ letters and their z-fighting and unseen-face settings to {Path.GetFileName(srcFile)}.fuse.txt. Fuse writes them too, and the first Probe restores them. With no letters marked this removes the file."), GUILayout.Width(100)))
+                {
+                    if (RowsDescribeTheFile("Save groups"))
+                    {
+                        WriteFuseSidecar(srcFile); WriteMarksSidecar(srcFile);   // the deletion marks ride along in their own sidecar
+                        status = (fusedRows == 0 ? $"Groupings cleared: {FuseSidecarPath(srcFile)} removed" : $"Groupings saved: {FuseSidecarPath(srcFile)}") + (deleted > 0 ? $"; {deleted} deletion mark(s) saved: {MarksSidecarPath(srcFile)}" : "");
+                    }
+                }
+            using (new EditorGUI.DisabledScope(!File.Exists(FuseSidecarPath(srcFile) ?? "")))
+                if (GUILayout.Button(new GUIContent("Load groups", "Reads the ⊕ letters by part name and node index and restores their saved z-fighting and unseen-face settings."), GUILayout.Width(100))
+                    && RowsDescribeTheFile("Load groups"))
+                {
+                    var (n, m, refused, refusedMarks) = LoadSavedGroups();
+                    status = $"Groupings loaded: {n} part(s) marked from {FuseSidecarPath(srcFile)}" + (refused > 0 ? $" — {refused} line(s) fit no single part (see the console)" : "")
+                           + (m > 0 ? $"; {m} mark(s) from {MarksSidecarPath(srcFile)}" : "") + (refusedMarks > 0 ? $" — {refusedMarks} mark line(s) fit no single part" : "");
+                }
+            EditorGUILayout.LabelField(fusedRows == 0 ? " " : $"{fusedRows} marked in {fuseGroups.Count} group(s): {string.Join("  ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))}", EditorStyles.miniLabel);
+        }
+    }
+
+    void DrawFuseButton(int fusedRows, List<string> fuseGroups, int deleted)
+    {
+        using (new EditorGUI.DisabledScope((fusedRows == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)))
+            if (GUILayout.Button(new GUIContent(fusedRows == 0 && deleted == 0
+                        ? "Fuse — mark parts with a ⊕ letter first (popup per row, or keys A–Z on the highlighted row)"
+                        : fusedRows == 0
+                        ? $"Delete {deleted} marked part(s)  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}"
+                        : $"Fuse {fusedRows} marked part(s) in {fuseGroups.Count} group(s) ({string.Join(", ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))}) into one shell each{(weldPermille > 0f ? $", WELD {WorkshopRules.WeldText(weldPermille)}‰" : "")}{(deleted > 0 ? $" and delete {deleted} marked" : "")}  →  {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}",
+                    "Joins the parts of each ⊕ group into ONE mesh in the output GLB, welds their seams, makes the winding consistent by MAJORITY across each " +
+                    "welded island (the minority of faces reversed to agree with the rest), and judges direction once where it can be judged: a shell, " +
+                    "a thin solid or a convex plating region by its signed volume about its own centroid (inside-out = reversed whole), a FLAT sheet " +
+                    "(a deck, a bulwark) by the inside-out score. Mirrored instances (negative node scale) are read with the winding they render with. The cure for " +
+                    "a hull authored as dozens of separate plates — see-through, a hole in its side, gaps under any reduction. Triangles are preserved " +
+                    "exactly, except hidden twins (a face lying exactly on a visible one, wound the other way, that no camera above the horizon sees), which are left out; the source parts keep their transforms and children and lose only their mesh. The source file is never touched."), WrappedButton, GUILayout.Height(56)))   // twice the height, wrapped: 19 groups' letters and counts fit (user 2026-09-18)
+                FuseMarked();
     }
 
     void Probe()
