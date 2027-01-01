@@ -395,7 +395,7 @@ public static class BlenderDecimate
     static bool ManifoldOrBoundary(BMesh bm, int l) => l != BMesh.None && bm.LRadialNext[bm.LRadialNext[l]] == l;
 
     /// <summary>bm_edge_collapse_is_degenerate_topology: would the two vertices' fans overlap beyond the edge's own faces?</summary>
-    static bool IsDegenerateTopology(BMesh bm, int eFirst)
+    internal static bool IsDegenerateTopology(BMesh bm, int eFirst)
     {
         int v1 = bm.EV1[eFirst], v2 = bm.EV2[eFirst];
         int eIter = eFirst;
@@ -568,7 +568,7 @@ public static class BlenderDecimate
     /// <summary>bm_edge_collapse: the limited collapse of an edge between one or two triangles - the custom data first, then
     /// the edge dies, the vertex is spliced, the doubled edges are spliced. rEClearOther: the two (or one) edges that vanish
     /// besides the collapsed one, -1 for none.</summary>
-    static bool EdgeCollapse(BMesh bm, MeshData d, int eClear, int vClear, int[] rEClearOther, float fac)
+    internal static bool EdgeCollapse(BMesh bm, MeshData d, int eClear, int vClear, int[] rEClearOther, float fac)
     {
         int vOther = bm.EdgeOtherVert(eClear, vClear);
         if (bm.EdgeIsManifold(eClear))
