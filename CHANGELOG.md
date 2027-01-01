@@ -16,6 +16,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   (`editor/TextureReduce.cs`): a vertex only moves onto a neighbour, the slide of the picture is part of the cost, and the
   file's stored shading is carried along. On the USS Iowa the surface with a visibly moved picture went from 15.7 % to 0.9 % with every box ticked, and to 1.1 % with three, for a sixth of the extra quads. Off by default. See
   [Vehicle-Lab-Quickstart](docs/Vehicle-Lab-Quickstart.md#keep-the-texture-in-place).
+- **The push checks no longer end with one drill running alone (2027-01-01).** The Workshop golden drill judges three
+  models at once and starts with the other drills. Measured under the gate's lock on 77 sources: 979 s one after another in a push the same evening, 393 s with
+  four at once and no other check beside it, every row the same. Four peaked at 7 GB together and left 0.9 GB of memory free on the 32 GB PC, so the default is three. Every gate also times a start of
+  `bash.exe` and warns when it is slow: that, not the checks, had made pushes take 80 to 107 minutes, and a restart of the PC
+  cured it. See docs/Testing.md, *Several sources at once* and *The gate times its own shell first*.
 - **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
   secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
   under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329

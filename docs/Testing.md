@@ -844,6 +844,12 @@ without Blender. Replay leaves the push stamp alone, and the push accepts stamps
 `Tests/test_blender_oracle.py`
 (46 cases, the parity mode and CI) holds the record's key, relocation, integrity and the wrapper's modes.
 
+**The gate times its own shell first (2027-01-01).** On the author's PC a start of `bash.exe` has gone from 30 ms to between 0.4 and
+4.8 seconds several times after days of uptime, while `sh.exe`, the same bytes, stayed near 20 to 110 ms. The gate starts bash
+hundreds of times: pushes took 80 to 107 minutes that day and about 23 after a restart of the PC. The gate now prints
+`shell start: bash N ms, sh N ms`, and a WARNING there and in `PROGRESS.md` when bash takes 300 ms or more and five times
+as long as sh. It is a report and cannot change the verdict.
+
 **One gate at a time, and no step runs forever (2026-10-12).** Two gates on one machine — two sessions pushing, or a
 push beside a drill run — failed each other for weeks: the reader-gate drill's plant vanished under the other gate, and
 this file's own timing test missed its three-second deadline under the other gate's thirteen drills (two rejected pushes
@@ -5546,6 +5552,18 @@ being pushed. It uses Unity's compiler and reference assemblies and runs in .NET
 project is unavailable. A changed source hash is reported as NOT JUDGED even when its counts happen to match, and
 the drill still checks the Workshop invariants. A manual run fails when the counts differ. The summary counts
 matches, changed inputs and missing goldens. At least one source must match for the check to pass.
+
+**Several sources at once since 2027-01-01.** The drill ran one source after another on the lane and was the last 9 to 15
+minutes of every push. It now starts with the other drills and judges three sources at a time (`--jobs N` or
+`HAF_WORKSHOP_JOBS`; 1 is the old way), each in a process of its own, so no source shares memory or state with another.
+The lines still come in the order of the sources. Measured under the gate's lock on 77 sources: 979 s one after another in a push the same evening, 393 s with
+four at once and no other check beside it, every row the same. Four peaked at 7 GB together and left 0.9 GB of memory free on the 32 GB PC, so the default is three.
+A process that ends without a verdict, or whose exit status does not fit its verdict, is a FAIL of its source. A verdict
+that was given counts, also when the file is moved before its line is printed. `--self-test`, a step of every push, holds
+these rules on stand-in sources (`tools/workshop-golden-drill/FakeExercise.cs`): one that fails, crashes, ends silently, is
+killed, has no golden, is missing, or is removed after its verdict, and a drill that is itself killed. Seven faults planted in the drill were
+each caught, and the same drill without a fault passed. Two of the seven were real: a killed process's FAIL was printed as
+an empty line, and a FAIL was lost when its source was moved during the run (found by a review).
 
 The original drill found 19 failures in 53 sources. Fourteen were #320's intended removal of hidden twins, three
 were re-cut sources (Saleg's Revenge, sns_dragon and Espana), and two (Barbaros and hms_roberts) produced split

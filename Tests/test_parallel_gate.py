@@ -737,6 +737,54 @@ verdict; exit $?
         self.assertLess(body.index(start), body.index("unity_step "))                   # ... and before the first Unity step
         self.assertEqual(len(re.findall(r'^push_step run_lane "slow tier tests [^"]*" python "\$ROOT/Tests/test_slow_tiers\.py"$', body, re.M)), 1)
 
+    # A slow bash.exe (2027-01-01) made every push three to four times as long and no log said so.
+    def shell_starts(self, bash_ms, sh_ms, more=""):
+        # the timing function is replaced: how long a shell really takes is this PC's business, not the rule's
+        write(self.path / "PROGRESS.md", "")
+        result = self.run_shell(self.helpers() + f'''
+PROGRESS="$ROOT/PROGRESS.md"
+shell_start_ms() {{ if [ "$1" = bash ]; then echo {bash_ms}; else echo {sh_ms}; fi; }}
+{more}
+shell_start_say; echo "after rc=$? fail=$fail"
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("after rc=0 fail=0", result.stdout)
+        return result.stdout, (self.path / "PROGRESS.md").read_text(encoding="utf-8")
+
+    def test_a_slow_bash_is_said_in_the_log_and_in_the_progress_file(self):
+        out, progress = self.shell_starts(1565, 19)
+        self.assertIn("WARNING - bash.exe starts slowly on this PC (1565 ms against 19 ms", out)
+        self.assertIn("WARNING bash.exe starts slowly (1565 ms, sh.exe 19 ms)", progress)
+
+    def test_a_usual_start_or_a_pc_slow_for_both_shells_gives_no_warning(self):
+        for bash_ms, sh_ms in ((30, 19), (299, 10), (900, 400)):
+            out, progress = self.shell_starts(bash_ms, sh_ms)
+            self.assertIn(f"shell start: bash {bash_ms} ms, sh {sh_ms} ms", out)
+            self.assertNotIn("WARNING", out + progress)
+
+    def test_a_start_that_cannot_be_timed_is_not_measured(self):
+        for bash_ms, sh_ms in (("", 19), (1565, "")):
+            out, progress = self.shell_starts(bash_ms, sh_ms)
+            self.assertIn("shell start: not measured", out)
+            self.assertNotIn("WARNING", out + progress)
+
+    def test_the_real_timing_gives_a_number_for_a_shell_and_nothing_for_a_missing_one(self):
+        result = self.run_shell(self.helpers() + '''
+slow() { sleep .3; }; timeout() { shift 3; "$@"; }
+echo "slow=[$(shell_start_ms slow)]"; timeout() { [ "$1 $2 $3" = "-k 5 20" ] && return 124; }
+echo "stuck=[$(shell_start_ms bash)]"; unset -f timeout
+echo "bash=[$(shell_start_ms bash)] none=[$(shell_start_ms no-such-shell-here)]"
+''')
+        self.assertRegex(result.stdout, r"bash=\[\d+\] none=\[\]")
+        self.assertIn("stuck=[20000]", result.stdout)            # the worst case is a warning too, not "not measured"
+        self.assertGreaterEqual(int(re.search(r"slow=\[(\d+)\]", result.stdout).group(1)), 290)
+
+    def test_the_real_gate_times_the_shells_once_after_it_has_the_lock(self):
+        source = (ROOT / "tools/check.sh").read_text(encoding="utf-8")
+        body = source[source.index("# ==== the gate itself"):]
+        self.assertEqual(len(re.findall(r"^shell_start_say$", body, re.M)), 1)
+        self.assertLess(body.index("\ngate_lock\n"), body.index("\nshell_start_say\n"))
+
     def test_a_skip_with_missing_completion_metadata_fails_closed(self):
         self.env["HAF_ALLOW_SKIP"] = "1"
         result = self.run_shell(self.helpers()+'''
