@@ -1461,8 +1461,8 @@ public class VehicleLabWindow : EditorWindow
             reduceKeepTexture = EditorGUILayout.ToggleLeft(new GUIContent("  Keep the texture in place (texture-true reduction)",
                 "How the dials below cut. Off: Blender's collapse, which looks at the shape alone - on a flat side every cut is free, so plating lines, portholes and " +
                 "stripes slide and skew, and the shading smears. On: HAF's own collapse, which also weighs how far the picture would slide on the surface, keeps the " +
-                "texture's seams on their lines, and carries the model's own shading (its hard edges stay hard). The same dial leaves the same number of triangles; the " +
-                "file can hold a few percent more vertices, because hard edges are kept, and the outline follows the original slightly less closely. " +
+                "texture's seams on their lines, and carries the shading the file stores (hard edges stay hard; a file without normals of its own is shaded as before). The same dial leaves the same number of triangles, give or take a few; the " +
+                "file can hold a few percent more vertices, because hard edges are kept, and the surface lies a little further from the original (centimetres on a battleship). " +
                 "Rigging, Shroud, Railing and Chain, a dial below 0 and the links of a moving tread are cut as before. C# Generate only: on the Blender backend " +
                 "the box does nothing and the log says so. Regenerate + rebake to apply."), reduceKeepTexture);
             EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);

@@ -7509,9 +7509,11 @@ Blender's cut of the same plate and must fail there, so none of those can pass b
 of a seam, a picture that bends without a seam, source vertices only, the line between two flat colours, a 30-degree hard edge,
 a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
 mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
-steep dial, the cancel, the rope tiers untouched.
+steep dial, the cancel, the rope tiers untouched, a flat colour written with rounding noise, coordinates that are no number, the
+normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes. The window's fields and the three
+comparisons that leave the box out are checked as source text only.
 
-Fourteen plants (a rule removed, the tests run): each caught. The first round of tests caught only some of them: with the slide's
+Twenty plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
 cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
 removed in that round changed nothing that could be measured on five models, and were taken out of the code.
 
@@ -7529,7 +7531,7 @@ in % of that size:
 | Sd.Kfz. 7/2 | 4.3 % | 3.3 % | 0.0282 | 0.0335 |
 | T-28 | 18.1 % | 1.8 % | 0.0275 | 0.0288 |
 | Renault FT | 8.6 % | 2.4 % | 0.0201 | 0.0179 |
-| Portuguese carrack | 5.6 % | 1.3 % | 0.0039 | 0.0095 |
+| Portuguese carrack | 5.6 % | 1.3 % | 0.0039 | 0.0096 |
 | Cog | 0.7 % | 0.0 % | 0.0001 | 0.0002 |
 | SNS Dragon | 0.2 % | 0.1 % | 0.0003 | 0.0008 |
 | España | 2.8 % | 0.2 % | 0.0009 | 0.0006 |

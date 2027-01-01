@@ -312,12 +312,15 @@ plating lines, a planked deck) every vertex is free to go, and the picture is dr
 gun tubs look melted. Tick **Keep the texture in place (texture-true reduction)** at the top of **Vertices control** and
 press **Generate** again:
 
-- Every vertex that is left is one the source had, with the texture coordinate it had there. The cut also counts how
-  far the picture would slide, and the lines between two pieces of a picture, or two flat colours, stay where they are.
-- The shading of the source file is carried along, so hard edges stay hard and round parts stay round.
-- **The dials mean what they meant**: the same number of triangles. The GLB can hold somewhat more vertices, because
-  hard edges survive (the Iowa: 7 % more). The surface itself moves a little further than before (on the Iowa, 270 m
-  long, up to 2 cm on average per part, where it was up to 1.4).
+- Every vertex that is left stands where the source had one. The cut counts how far the picture would slide, and holds
+  the lines between two pieces of a picture, or two flat colours, in place. A steep dial on a picture cut into many
+  small pieces can still shift some of them.
+- The shading stored in the source file is carried along, so hard edges stay hard and round parts stay round. A file
+  without stored normals is shaded as before.
+- **The dials mean what they meant**: the same number of triangles, give or take a few (0.3 % more on the SS Romanic, the
+  largest difference seen). The GLB can hold more vertices, because hard edges survive (the Iowa: 7 % more).
+- **The price is shape**: the surface ends up two to three times as far from the original as before. On the Iowa, 270 m
+  long, that is 1.7 cm on average for the hull instead of 0.6, and 1.2 cm for the deck instead of 0.3.
 
 | model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with the box |
 |---|---|---|

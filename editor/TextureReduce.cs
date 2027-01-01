@@ -126,6 +126,7 @@ public static class TextureReduce
         readonly BlenderDecimate.Quadric[] shape;          // per vertex
         readonly int[] wedge; readonly List<int> wedgeCorner = new List<int>();   // per corner its wedge; per wedge a corner that was in it at the start
         readonly float[] wedgeUv; readonly WedgeError[] slide;                    // per wedge
+        readonly int[] counted; int turn;                  // per wedge: the last Cost that counted it
         readonly BlenderDecimate.Heap heap; readonly int[] node; readonly byte[] way;   // per edge: its heap node, the direction it is queued for
         readonly List<int> lv = new List<int>(), lu = new List<int>();
         readonly int[] gone = new int[2];
@@ -138,7 +139,7 @@ public static class TextureReduce
             shape = new BlenderDecimate.Quadric[bm.VertCount];
             wedge = new int[bm.LoopCount];
             FindWedges();
-            wedgeUv = new float[2 * wedgeCorner.Count]; slide = new WedgeError[wedgeCorner.Count];
+            wedgeUv = new float[2 * wedgeCorner.Count]; slide = new WedgeError[wedgeCorner.Count]; counted = new int[wedgeCorner.Count];
             if (uv != null) for (int w = 0; w < wedgeCorner.Count; w++) { wedgeUv[2 * w] = uv[2 * wedgeCorner[w]]; wedgeUv[2 * w + 1] = uv[2 * wedgeCorner[w] + 1]; }
             heap = new BlenderDecimate.Heap(bm.TotEdge); node = new int[bm.EdgeCount]; way = new byte[bm.EdgeCount];
             for (int e = 0; e < node.Length; e++) node[e] = -1;
@@ -222,6 +223,11 @@ public static class TextureReduce
             return true;
         }
 
+        /// <summary>A triangle whose coordinate is one value along an axis: without an area in the texture, whatever the last bits say.
+        /// The rounding of a palette's single point is not a picture: taken as one, it set the density and refused collapses.</summary>
+        static bool Flat(double s1, double s2) => Math.Abs(s1) <= SameUv && Math.Abs(s2) <= SameUv;
+        bool Pointlike(int a, int b, int c) => Flat((double)uv[2 * b] - uv[2 * a], (double)uv[2 * c] - uv[2 * a]) || Flat((double)uv[2 * b + 1] - uv[2 * a + 1], (double)uv[2 * c + 1] - uv[2 * a + 1]);
+
         /// <summary>The median over the faces of the surface one texture unit covers; 0 when no face has texture area.</summary>
         double MedianDensity()
         {
@@ -233,7 +239,8 @@ public static class TextureReduce
                 int c0 = bm.FLFirst[f], c1 = bm.LNext[c0], c2 = bm.LNext[c1], a = bm.LV[c0], b = bm.LV[c1], e = bm.LV[c2];
                 double x1 = Co(b, 0) - Co(a, 0), y1 = Co(b, 1) - Co(a, 1), z1 = Co(b, 2) - Co(a, 2), x2 = Co(e, 0) - Co(a, 0), y2 = Co(e, 1) - Co(a, 1), z2 = Co(e, 2) - Co(a, 2);
                 double nx = y1 * z2 - z1 * y2, ny = z1 * x2 - x1 * z2, nz = x1 * y2 - y1 * x2, area = Math.Sqrt(nx * nx + ny * ny + nz * nz), tex = Math.Abs(UvArea(c0, c1, c2));
-                if (area > 0 && tex > 0) all.Add(Math.Sqrt(area / tex));
+                if (Pointlike(c0, c1, c2)) continue;
+                if (area > 0 && tex > 0 && !double.IsInfinity(tex)) all.Add(Math.Sqrt(area / tex));
             }
             if (all.Count == 0) return 0;
             all.Sort(); return all[all.Count / 2];
@@ -275,7 +282,11 @@ public static class TextureReduce
             return u0 == u1 ? 1 : 0;
         }
 
-        double SlideAt(int w, int at, int paint) => slide[w].At(Co(at, 0), Co(at, 1), Co(at, 2), wedgeUv[2 * paint], wedgeUv[2 * paint + 1]);
+        double SlideAt(int w, int at, int paint)
+        {
+            double c = slide[w].At(Co(at, 0), Co(at, 1), Co(at, 2), wedgeUv[2 * paint], wedgeUv[2 * paint + 1]);
+            return c < double.PositiveInfinity ? c : 0;      // a coordinate that is no number has no place to slide from
+        }
 
         /// <summary>What moving v onto u costs: the shape's squared error afterwards and that of the texture v brings along. (u's own
         /// texture stays where it is; counting what it has gathered changed nothing on five models.)</summary>
@@ -286,14 +297,14 @@ public static class TextureReduce
             double x = Co(u, 0), y = Co(u, 1), z = Co(u, 2), dx = x - Co(v, 0), dy = y - Co(v, 1), dz = z - Co(v, 2);
             double cost = Math.Abs(shape[v].Evaluate(x, y, z)) + Math.Abs(shape[u].Evaluate(x, y, z)) + LengthWeight * (dx * dx + dy * dy + dz * dz);
             if (uv == null) return cost;
-            for (int i = 0; i < atV.Count; i++)
+            turn++;
+            foreach (int l in atV)
             {
-                int w = wedge[atV[i]];
-                if (First(atV, i, w)) cost += SlideAt(w, u, w == v0 ? u0 : w == v1 ? u1 : w);
+                int w = wedge[l]; if (counted[w] == turn) continue;
+                counted[w] = turn; cost += SlideAt(w, u, w == v0 ? u0 : w == v1 ? u1 : w);
             }
             return cost;
         }
-        bool First(List<int> loops, int i, int w) { for (int j = 0; j < i; j++) if (wedge[loops[j]] == w) return false; return true; }
 
         void Queue(int e, byte allowed)
         {
@@ -328,7 +339,7 @@ public static class TextureReduce
                 if (old > 0 && ox * nx + oy * ny + oz * nz <= FlipCos * old * now) return true;
                 if (uv == null) continue;
                 int w = wedge[l], to = w == v0 ? u0 : w == v1 ? u1 : w;
-                if (to == w) continue;
+                if (to == w || Pointlike(l, ln, lp)) continue;
                 double before = UvArea(l, ln, lp), after = UvArea(wedgeUv[2 * to], wedgeUv[2 * to + 1], ln, lp);
                 if (before != 0 && before * after <= 0) return true;
             }

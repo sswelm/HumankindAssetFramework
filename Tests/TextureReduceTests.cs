@@ -298,6 +298,62 @@ public class TextureReduceTests
         Assert.Equal(Enumerable.Range(0, 9).Where(v => v != 6).Select(v => at[2 * v]).OrderBy(x => x), Enumerable.Range(0, m.Vertices).Select(v => m.Positions[3 * v]).OrderBy(x => x));
     }
 
+    /// <summary>A palette's single point as some files write it, off by the last bit here and there, is one colour and not a tiny
+    /// picture: the cut is the one of the exact point.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]    // the other half of the part has a real picture, which says what a texture unit is worth
+    public void Rounding_in_a_flat_colour_is_not_a_picture(bool beside)
+    {
+        double Dome(double x, double y) => -.02 * ((x - 12) * (x - 12) + (y - 8) * (y - 8)); var rnd = new Random(3);
+        var exact = Cut(Make(Dome, (half, x, y) => beside && half == 0 ? TwoCharts(0, x, y) : (.5, .5)), 80, keep: true).mesh;
+        var noisy = Cut(Make(Dome, (half, x, y) => beside && half == 0 ? TwoCharts(0, x, y) : (.5 + 1e-7 * (rnd.Next(3) - 1), .5 + 1e-7 * (rnd.Next(3) - 1))), 80, keep: true).mesh;
+        Assert.Equal(exact.Positions, noisy.Positions); Assert.Equal(exact.Faces, noisy.Faces);
+    }
+
+    /// <summary>Coordinates that are no number: the part is still cut to its dial.</summary>
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void A_broken_coordinate_does_not_disable_the_dial(float broken)
+    {
+        var plate = Make(Flat, TwoCharts); for (int k = 0; k < plate.Mesh.Uv.Length; k += 7) plate.Mesh.Uv[k] = broken;
+        Assert.InRange(Cut(plate, 75, keep: true).mesh.Faces.Length / 3, 190, 192);
+    }
+
+    /// <summary>A corner's number is wider than one of the two shorts it travels in: 57 domes in one mesh, 131,328 corners.</summary>
+    [Fact]
+    public void The_normals_of_a_mesh_of_more_than_65536_corners_come_back()
+    {
+        double[] Round(int half, double x, double y) { double a = .04 * (x - 12), b = .04 * (y - 8), l = Math.Sqrt(a * a + b * b + 1); return new[] { a / l, b / l, 1 / l }; }
+        var one = Make((x, y) => -.02 * ((x - 12) * (x - 12) + (y - 8) * (y - 8)), TwoCharts, Round).Mesh; const int times = 57;
+        T[] Repeat<T>(T[] a, Func<T, int, int, T> at) { var r = new T[a.Length * times]; for (int i = 0; i < r.Length; i++) r[i] = at(a[i % a.Length], i % a.Length, i / a.Length); return r; }
+        var all = new BlenderRigAnim.MeshData { Vertices = one.Vertices * times, Positions = Repeat(one.Positions, (v, i, k) => i % 3 == 0 ? v + 32 * k : v), Faces = Repeat(one.Faces, (v, i, k) => v + k * one.Vertices), Edges = Repeat(one.Edges, (v, i, k) => v + k * one.Vertices),
+                                                FaceMaterial = new int[one.FaceMaterial.Length * times], FaceSharp = new bool[one.FaceSharp.Length * times], CustomNormal = Repeat(one.CustomNormal, (v, i, k) => v), Materials = one.Materials };
+        Assert.True(all.Faces.Length > 2 * 65536);
+        var before = Normals(all); var d = all; var table = TextureReduce.TakeNormals(ref d); var after = Normals(TextureReduce.PutNormals(d, table)); double worst = 1;
+        for (int c = 0; c < all.Faces.Length; c++) worst = Math.Min(worst, before[3 * c] * (double)after[3 * c] + before[3 * c + 1] * (double)after[3 * c + 1] + before[3 * c + 2] * (double)after[3 * c + 2]);
+        Assert.True(worst > .99999, "" + worst);
+    }
+
+    /// <summary>A hub whose every face has a piece of the picture of its own. Each collapse at it weighs all its edges again;
+    /// looking each piece up among the others made that the cube of their number (2,000 spokes: 14 s).</summary>
+    [Fact]
+    public void A_hub_of_many_pieces_is_cut_in_reasonable_time()
+    {
+        const int n = 2000; var P = new List<float> { 0, 0, 0 }; var F = new List<int>(); var E = new List<int>(); var uv = new List<float>();
+        for (int k = 0; k < n; k++) { double a = 2 * Math.PI * k / n; P.AddRange(new[] { (float)(50 * Math.Cos(a)), (float)(50 * Math.Sin(a)), 0 }); }
+        for (int k = 0; k < n; k++)
+        {
+            F.AddRange(new[] { 0, 1 + k, 1 + (k + 1) % n }); E.AddRange(new[] { 0, 1 + k, 1 + k, 1 + (k + 1) % n });
+            float u = .02f * (k % 50), v = .02f * (k / 50); uv.AddRange(new[] { u, v, u + .01f, v, u, v + .01f });
+        }
+        var fan = new BlenderRigAnim.MeshData { Vertices = n + 1, Positions = P.ToArray(), Faces = F.ToArray(), Edges = E.ToArray(), FaceMaterial = new int[n], FaceSharp = new bool[n], Uv = uv.ToArray(), UvAll = new List<float[]> { uv.ToArray() }, Materials = new List<string> { "Hull" } };
+        var clock = System.Diagnostics.Stopwatch.StartNew(); var (m, _) = Cut(new Plate { Mesh = fan }, 80, keep: true);
+        Assert.InRange(m.Faces.Length / 3, n / 5 - 2, n / 5);
+        Assert.True(clock.Elapsed.TotalSeconds < 6, clock.Elapsed.TotalSeconds + " s");
+    }
+
     [Fact]
     public void A_mesh_without_normals_of_its_own_gets_none()
         => Assert.Null(Cut(Make(Flat, TwoCharts), 60, keep: true).mesh.CustomNormal);
@@ -316,8 +372,10 @@ public class TextureReduceTests
     [Fact]
     public void A_rope_tier_is_cut_as_before()
     {
-        var (a, _) = Cut(Make(Flat, TwoCharts), 60, keep: true, role: "rigging"); var (b, _) = Cut(Make(Flat, TwoCharts), 60, keep: false, role: "rigging");
+        double[] Tilted(int half, double x, double y) => new[] { half == 0 ? -.6 : .6, 0, .8 };
+        var (a, _) = Cut(Make(Flat, TwoCharts, Tilted), 60, keep: true, role: "rigging"); var (b, _) = Cut(Make(Flat, TwoCharts, Tilted), 60, keep: false, role: "rigging");
         Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces); Assert.Equal(b.Uv, a.Uv);
+        Assert.NotNull(b.CustomNormal); Assert.Equal(b.CustomNormal, a.CustomNormal); Assert.Equal(b.EdgeSharp, a.EdgeSharp); Assert.Equal(b.FaceSharp, a.FaceSharp);
     }
 
     [Fact]
