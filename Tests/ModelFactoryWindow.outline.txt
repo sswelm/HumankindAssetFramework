@@ -97,7 +97,7 @@ row
           else
             if districts.Any(d => string.Equals(d.resourceName, name, StringComparison.OrdinalIgnoreCase))
               districtNote = $«\n\nNOTE: district '{name}' BUILDS ON this model…»
-        catch 
+        catch
         let choice = EditorUtility.DisplayDialogComplex(«Remove model», $«Remove '{name}' from the registry? The plugin wi… {districtNote}» + …, «Remove + delete files», «Cancel», «Remove, keep files»)
         if choice != 1
           let backupRoot = EditorPrefs.GetString(«HAF.Backup.Dest», «D:/HAF_Backups»)
@@ -124,7 +124,7 @@ row
             if undoDir != null && BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)
               try
                 Directory.Delete(undoDir, true)
-              catch 
+              catch
             status = $«Remove ABORTED — could not take the undo snapsho… {ex.Message}»
             GUIUtility.ExitGUI()
           let result = ModelRegistry.RemoveEntry(name)

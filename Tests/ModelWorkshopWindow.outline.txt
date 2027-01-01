@@ -299,7 +299,7 @@ if rows.Count > 0
   if Event.current.type == EventType.Repaint
     rowRects.Clear()
   scroll = BeginScrollView(scroll)
-  for (int ri = 0; ri < shown.Count; ri++) 
+  for (int ri = 0; ri < shown.Count; ri++)
     row
       with advanceFrom = ref advanceFrom
       let r = shown[ri]

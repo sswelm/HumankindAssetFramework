@@ -169,7 +169,7 @@ sealed class WindowOutline
 
     // ---- the walk ----
 
-    void Line(int depth, string text) => lines.Add(new string(' ', depth * 2) + text);
+    void Line(int depth, string text) => lines.Add((new string(' ', depth * 2) + text).TrimEnd());
 
     void Follow(string name, int depth)
     {
