@@ -593,6 +593,10 @@ push_step run_lane "tech card image game drill (the tech screen's card image hoo
 # when either the game or the Unity editor is missing. After the card image drill on the same lane: both build the
 # plugin, and never at once.
 push_step run_lane "naval stealth game drill (the naval and air detection values against the installed game's assemblies on Unity's Mono: the game's turn pass takes the naval value from a submarine, the air one from a stealth plane and the regular one from a spy, a unit's own line, a mixed army, a city's infrastructure, another empire leading, no file is vanilla; SKIP without the game or the Unity editor)" bash "$ROOT/tools/naval_stealth_game_drill.sh"
+# A MODEL'S MESHES STORED WHEN ITS UNIT APPEARS (2027-01-01, [Buffers] LoadOnFirstUse). The unit suite holds the
+# bookkeeping (LazyMeshes); this runs the hooks inside the game's own registration, load, unload and upload code. Last on
+# the lane: it builds the plugin like the drills before it.
+push_step run_lane "load on first use game drill (the mesh hooks against the installed game's assemblies on Unity's Mono: a held model gets its skeleton number and no mesh, its unit's appearance stores the meshes, the game's own skeletons and props are untouched, a second game in one run; SKIP without the game or the Unity editor)" bash "$ROOT/tools/lazy_meshes_game_drill.sh"
 
 # ==== THE UNITY MODE (HAF_GATE=unity; 2026-12-21, review 8) ====
 # Twenty Unity drills and the .max reader drill ran only when someone typed their names: review 8 found 21 of 45 drills
