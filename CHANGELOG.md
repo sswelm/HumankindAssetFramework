@@ -190,6 +190,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The Animation Lab window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
+  `editor/AnimationLabWindow.cs`, one method of 755 lines, is 23 lines that name the sections; each is a private method,
+  29 new ones. What the window draws is kept as a list, the same before and after the split, and new
+  tests hold that a locked entry cannot be baked, that a clip row sets what it shows and that a save keeps every setting
+  the window draws. See
+  [Testing.md](docs/Testing.md), "The Animation Lab window in named sections".
 - **The Model Workshop window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
   `editor/ModelWorkshopWindow.cs`, one method of 660 lines that draws both the Model Cutter and the Model Fuser, is a
   dozen lines that name the sections; each is a private method, 30 new ones. Tests came first: what the two windows draw

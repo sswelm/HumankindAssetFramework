@@ -9439,6 +9439,62 @@ Tests 1 to 3 share their rules with the Model Factory's (`Tests/WindowRules.cs`)
 **Limits.** Those of the Model Factory's list, and: nothing was run in the author's own editor, and the converters (`.fbx`
 and `.max`) and file pickers were stand-ins.
 
+### The Animation Lab window in named sections
+
+`OnGUI` in `editor/AnimationLabWindow.cs` drew the whole Animation Lab in one method of 755 lines. Since 2027-01-01 it is
+23 lines that name the sections from top to bottom, and the sections are 29 new private methods of the same class. The
+longest is `DrawClipPlayer`, 61 lines, then `DrawDeploySection`, 58. No change was meant in what the window draws or
+does, and none was found.
+
+One thing looks like it could be simpler and must not be: `DrawStateDrivenSection` asks `cur.gunElevMax != 0f` before
+each of three rows. The dial that sets it is drawn just above them, in `DrawGunRows`, so a value asked once at the top
+would be that of before the drag.
+
+**The list came first**, as for the Model Factory (two sections up; it says how the list is made and how to change a
+window that has one); rules 4 to 7 below were written after the split. The list is `Tests/AnimationLabWindow.outline.txt`, 476 lines made from the window before the
+split. The split changed none of them.
+
+**What the seven tests hold** (`Tests/AnimationLabGuiTests.cs`):
+
+1. The window draws its list.
+2. Every setting is set from its own value.
+3. What draws is a private method, called as a statement where the list can follow it.
+4. A row that borrows the caption width (`EditorGUIUtility.labelWidth`) keeps the old one first and gives it back in the
+   same block, with no `return` in between.
+5. A bake starts from its button alone, and not while the entry is locked (*Lock bake*).
+6. A clip row and a *Pick* button change the setting they show. Rule 2 does not see these: they set it from a lambda.
+7. A save keeps every setting the window draws: each, and what Auto-detect fills in, is taken over in
+   `RebaseOnRegistry` once and under no condition. The gate's `check_handlists.sh` asks something like it, but sees
+   neither the clip rows nor the settings that pass through a local first.
+
+**What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-lab-ongui`):
+
+- *Put back:* a one-off program put the 29 methods back where they are called and compared the syntax with the old
+  window: the same 345 statements, each under the same conditions, token for token. Gone is one pair of braces that
+  only held the locals of the rig route. The rest of the file is the same but for reworded comments.
+- *What every name means:* old and new file compiled with the other 210 editor sources. On the lines whose text did not
+  change, 1,653 names are bound to the same fields, methods, types and locals.
+- *Planted faults:* 82 of 82 fail a test by name. Of 15 harmless edits nine pass, and six that change what the list says fail the
+  list alone; the unchanged window passes.
+- *Clicked:* the old and the new window each ran in a test editor in 24 states (27 screens: new, gun, state-driven, hand
+  prop, locked, not baked, deploy, with and without a preview and so on) and were clicked at 48,600 places. 9,387 clicks
+  hit a control and 1,804 changed something: the same 1,804, with the same result to the last value, and the 27 pictures are equal
+  byte for byte. Of five faults planted in a third window the clicks showed three (the elevation rows, the animation
+  route, the lock on the bake); the two that change only a width, a caption width not given back and a dropped column width, could not be told
+  from the others. Test 4 holds the first of them, nothing holds the second. Unity logged the same 30 index errors for the
+  old and the new window while the drill redrew it; they are in Unity's own event code, with no line of the window in the stack.
+- *Review:* two independent readers, one for the behaviour and one for the tests, the clicked window and these notes. No
+  change in behaviour was found. The tests had holes (a bake through a delegate or a key, a clip row that set another
+  clip, a save that kept a setting on a condition only) and false alarms (the lock asked first, a lambda in a field);
+  these are closed, and fifteen of the planted faults and all of the false alarms' edits are from there. Comments that no
+  longer said where things stand are corrected.
+
+**Limits.** Those of the Model Factory's list. Three were tried here and pass all seven tests: a changed end of a joined
+text that is no caption (`"_Collection.asset"`), a changed control width, and a dropped `Repaint()` after the 3D picture.
+The clicked window showed no failed save, no successful bake and no missing Blender.
+And: nothing was run in the author's own editor, and the registry, the bake,
+the deploy conversion, the model reader and the dialogs were stand-ins in the clicked window.
+
 ### A tiled cell holds the picture's own range
 
 A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly

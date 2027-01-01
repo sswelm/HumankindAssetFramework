@@ -1,0 +1,476 @@
+scroll = BeginScrollView(scroll)
+EditorGUIUtility.labelWidth = Mathf.Clamp(position.width * 0.35f, 210f, 245f)
+LabelField(«Animation Lab», EditorStyles.boldLabel)
+HelpBox(«Configures the ANIMATION of a model: which clip…» + …, MessageType.None)
+row
+  let newSel = Popup(«Edit existing», selected, existing)
+  if newSel != selected
+    selected = newSel
+    OnSelectResource()
+    GUI.FocusControl(null)
+  greyed when selected <= 0
+    GUILayout.Button(«↻ Reload»)
+      RefreshList()
+      OnSelectResource(rebuildPreview: false)
+      GUI.FocusControl(null)
+  greyed when selected <= 0
+    GUILayout.Button(«Remove»)
+      if EditorUtility.DisplayDialog(«Remove entry», $«Remove '{existing[selected]}' from the registry?…», «Remove», «Cancel»)
+        let rem = ModelRegistry.Remove(existing[selected])
+        cur = ModelFactoryWindow.FreshEntry(animated: true)
+        selected = 0
+        RefreshList()
+        status = rem ? «Removed.» : «Remove FAILED — see the Console (registry locked…»
+if formDiffersFromRegistry
+  HelpBox(«Form ≠ saved registry entry (your edits survived…» + …, MessageType.Warning)
+Space()
+let hasModel = !string.IsNullOrWhiteSpace(cur.resourceName)
+if !hasModel
+  HelpBox(«No model loaded. Pick one under 'Edit existing',…» + …, MessageType.Info)
+else
+  LabelField(«Resource», cur.resourceName)
+  LabelField(«Target pawn», string.IsNullOrWhiteSpace(cur.pawnDescription) ? «(set in the Model Factory)» : cur.pawnDescription)
+  row
+    LabelField(«Model file», string.IsNullOrWhiteSpace(cur.modelFile) ? «(re-bake uses the extracted files)» : cur.modelFile, EditorStyles.wordWrappedMiniLabel)
+    greyed when string.IsNullOrWhiteSpace(cur.modelFile)
+      GUILayout.Button(«▶ Play clip»)
+        ClipRangeDialog.Open(cur.modelFile, «raw/» + (cur.resourceName ?? «»).Trim(), «», s => { var m = System.Text.RegularExpressions.Regex.Match(s ?? «», «\[(\d+)\.\.(\d+)\]»); string range = m.Success ? (m.Groups[1].Value + m.Groups[2].Value + …) : (s ?? «»); EditorGUIUtility.systemCopyBuffer = range; ShowNotification(«Range» + range + …); })
+    GUILayout.Button(«Browse…»)
+      let start = string.IsNullOrWhiteSpace(cur.modelFile) ? «» : System.IO.Path.GetDirectoryName(cur.modelFile)
+      while !string.IsNullOrEmpty(start) && !System.IO.Directory.Exists(start)
+        start = System.IO.Path.GetDirectoryName(start)
+      let picked = EditorUtility.OpenFilePanel(«Model file», start ?? «», «glb,gltf,fbx,blend,obj»)
+      if !string.IsNullOrEmpty(picked)
+        cur.modelFile = picked.Replace('\\', '/')
+  if !string.IsNullOrWhiteSpace(cur.modelFile) && !System.IO.File.Exists(cur.modelFile)
+    HelpBox(«Model file not found on disk:» + cur.modelFile + …, MessageType.Warning)
+Space()
+let wasDisabled = cur.disabled
+cur.disabled = ToggleLeft(«● Disable override — show the ORIGINAL unit», cur.disabled)
+if cur.disabled != wasDisabled
+  formDiffersFromRegistry = true
+  disabledEdited = true
+if cur.disabled
+  HelpBox(«Override DISABLED — this entry is ignored at loa…», MessageType.Warning)
+Space()
+cur.deployConvert = Toggle(«Deploy conversion (rigid-parts source)», cur.deployConvert)
+if cur.deployConvert
+  EditorGUI.indentLevel++
+  let flex = new[] { GUILayout.MinWidth(0), GUILayout.ExpandWidth(true) }
+  row
+    cur.deployStart = IntField(«Deploy frames», cur.deployStart, flex)
+    let lw = EditorGUIUtility.labelWidth
+    EditorGUIUtility.labelWidth = 40
+    cur.deployEnd = IntField(«End», cur.deployEnd, flex)
+    EditorGUIUtility.labelWidth = lw
+  row
+    cur.deployStripExtra = TextField(«Also remove (adds to defaults)», cur.deployStripExtra, flex)
+    GUILayout.Button(«Pick parts…»)
+      var(_, _, srcParts) = ModelFactoryWindow.InspectModelFull((cur.modelFile ?? «»).Trim())
+      StripPartsDialog.Open(cur.deployStripExtra, srcParts, s => { cur.deployStripExtra = s; Repaint(); })
+  cur.deployStrip = TextField(«Strip parts (replace defaults)», cur.deployStrip, flex)
+  cur.deployReadyFrame = TextField(«Barrel ready frame», cur.deployReadyFrame, flex)
+  cur.deployLegScale = TextField(«Leg spread scale», cur.deployLegScale, flex)
+  cur.deployBarrelScale = TextField(«Barrel elevation scale», cur.deployBarrelScale, flex)
+  cur.deployRecoil = TextField(«Recoil frames (a..b)», cur.deployRecoil, flex)
+  row
+    MaterializeRecoilDefaults(cur)
+    let lw2 = EditorGUIUtility.labelWidth
+    EditorGUIUtility.labelWidth = 88
+    cur.deployRecoilStep = TextField(«Recoil step», cur.deployRecoilStep)
+    cur.deployRecoilReturn = TextField(«Return slow», cur.deployRecoilReturn)
+    cur.deploySlamDeg = TextField(«Slam (deg)», cur.deploySlamDeg)
+    cur.deploySlamSettle = TextField(«Slam settle», cur.deploySlamSettle)
+    EditorGUIUtility.labelWidth = lw2
+  row
+    let lwW = EditorGUIUtility.labelWidth
+    EditorGUIUtility.labelWidth = 84
+    cur.deployWheelBones = TextField(«Wheel bones», cur.deployWheelBones, flex)
+    GUILayout.Button(«Pick wheels…»)
+      var(_, _, srcParts) = ModelFactoryWindow.InspectModelFull((cur.modelFile ?? «»).Trim())
+      StripPartsDialog.Open(cur.deployWheelBones, srcParts, s => { cur.deployWheelBones = s; Repaint(); })
+    EditorGUIUtility.labelWidth = lwW
+  greyed when string.IsNullOrWhiteSpace(cur.deployWheelBones)
+    row
+      let lw3 = EditorGUIUtility.labelWidth
+      EditorGUIUtility.labelWidth = 88
+      cur.deployWheelAxis = TextField(«Axle axis», cur.deployWheelAxis, flex)
+      cur.deployWheelFrames = TextField(«Loop frames», cur.deployWheelFrames, flex)
+      cur.deployWheelDegrees = TextField(«Degrees», cur.deployWheelDegrees, flex)
+      EditorGUIUtility.labelWidth = lw3
+  EditorGUI.indentLevel--
+EnsureClips()
+Space()
+LabelField(«Clip», EditorStyles.miniBoldLabel)
+row
+  greyed when string.IsNullOrWhiteSpace(cur.modelFile)
+    GUILayout.Button(«Auto-detect settings from the model»)
+      AutoDetect()
+cur.animStateDriven = Toggle(«State-driven (idle / move / after / attack)», cur.animStateDriven)
+with label = cur.animStateDriven ? «Idle / reference clip» : «Clip name», tooltip = cur.animStateDriven ? «Plays while the unit stands still, AND serves as…» + … : «Which animation to bake when the model has sever…» + …, get = () => cur.animClip ?? «», set = v => cur.animClip = v
+row
+  set(TextField(label, get()))
+  greyed when animClips.Count == 0
+    GUILayout.Button(«Pick»)
+      let r = GUILayoutUtility.GetLastRect()
+      let arr = animClips.ToArray()
+      let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+      new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+  GUILayout.Button(«▶»)
+    let mf = EffectiveModelFile(true)
+    if mf != null
+      ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+if cur.animStateDriven
+  with label = «Idle stance (override)», tooltip = «Optional. A held STANCE played instead of the re…» + …, get = () => cur.animClipIdle ?? «», set = v => cur.animClipIdle = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «Idle-alt clip (occasional)», tooltip = «Optional. An OCCASIONAL flavor one-shot while pl…» + …, get = () => cur.animClipIdleAlt ?? «», set = v => cur.animClipIdleAlt = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «Idle-alt clip 2 (mixed in)», tooltip = «Optional. A SECOND flavor one-shot (eat/groom) —…» + …, get = () => cur.animClipIdleAlt2 ?? «», set = v => cur.animClipIdleAlt2 = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  if !string.IsNullOrWhiteSpace(cur.animClipIdleAlt) || !string.IsNullOrWhiteSpace(cur.animClipIdleAlt2)
+    cur.idleAltInterval = Slider(«Idle-alt interval (s)», cur.idleAltInterval, 0f, 120f)
+  with label = «Movement clip», tooltip = «REQUIRED. Plays in a loop while the unit moves (…» + …, get = () => cur.animClipMove ?? «», set = v => cur.animClipMove = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «After-movement clip», tooltip = «Optional. Played ONCE when the unit stops (a set…», get = () => cur.animClipAfter ?? «», set = v => cur.animClipAfter = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «Attack clip», tooltip = «Optional. Played ONCE when the unit fires a rang…», get = () => cur.animClipAttack ?? «», set = v => cur.animClipAttack = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «Combat-idle clip», tooltip = «Optional. Replaces Idle while the army is locked…», get = () => cur.animClipCombat ?? «», set = v => cur.animClipCombat = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  with label = «Pre-movement clip», tooltip = «Optional. Played ONCE when the unit STARTS movin…», get = () => cur.animClipPreMove ?? «», set = v => cur.animClipPreMove = v
+  row
+    set(TextField(label, get()))
+    greyed when animClips.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let arr = animClips.ToArray()
+        let labels = animClips.Select(n => { var len = ModelFactoryWindow.ClipLengthOf(cur.modelFile, n); return len != null ? n + len + … : n; }).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, arr, «Clips», n => { var curV = (get() ?? «»).Trim(); if (!(curV == n || curV.StartsWith(n + …, StringComparison.Ordinal))) set(n); Repaint(); }).Show(r)
+    GUILayout.Button(«▶»)
+      let mf = EffectiveModelFile(true)
+      if mf != null
+        ClipRangeDialog.Open(mf, cur.resourceName, get(), s => { set(s); Repaint(); })
+  if !string.IsNullOrWhiteSpace(cur.animClipAttack)
+    cur.attackRepeats = IntSlider(«Attack repeats», Mathf.Max(1, cur.attackRepeats), 1, 20)
+  if cur.fireOnAttack || cur.deployOnStop
+    HelpBox(«State-driven is mutually exclusive with Fire-on-…» + …, MessageType.Warning)
+  cur.clearAimLayer = Toggle(«Clear aim layer (artillery)», cur.clearAimLayer)
+  row
+    cur.turretBone = TextField(«Turret bone (aims at target)», cur.turretBone ?? «»)
+    greyed when animBonePrefixes.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let labels = animBonePrefixes.Select(kv => $«{kv.Key} ({kv.Value} part{(kv.Value == 1 ? "" :… {(kv.Value == 1 ? "" : "s")}»).ToArray()
+        let values = animBonePrefixes.Select(kv => kv.Key).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, values, «Turret bone», p => { cur.turretBone = p; Repaint(); }).Show(r)
+  if !string.IsNullOrWhiteSpace(cur.turretBone)
+    cur.turretAxis = IntPopup(«Turret aim axis», cur.turretAxis, new[] { «Default (game aim)», «Axis 0 (X)», «Axis 1 (Y)», «Axis 2 (Z)» }, new[] { -1, 0, 1, 2 })
+  row
+    cur.muzzleBone = TextField(«Gun bone (flash + elevation)», cur.muzzleBone ?? «»)
+    greyed when animBonePrefixes.Count == 0
+      GUILayout.Button(«Pick»)
+        let r = GUILayoutUtility.GetLastRect()
+        let labels = animBonePrefixes.Select(kv => $«{kv.Key} ({kv.Value} part{(kv.Value == 1 ? "" :… {(kv.Value == 1 ? "" : "s")}»).ToArray()
+        let values = animBonePrefixes.Select(kv => kv.Key).ToArray()
+        new StringDropdown(new AdvancedDropdownState(), labels, values, «Gun bone», p => { cur.muzzleBone = p; Repaint(); }).Show(r)
+  cur.gunElevMax = Slider(«Gun elevation — max (deg)», cur.gunElevMax, -60f, 60f)
+  if cur.gunElevMax != 0f
+    cur.gunElevAxis = IntPopup(«Elevation axis», cur.gunElevAxis, new[] { «Axis 0 (X)», «Axis 1 (Y)», «Axis 2 (Z)» }, new[] { 0, 1, 2 })
+  if cur.gunElevMax != 0f
+    row
+      let shown = fitPivotFrac >= 0f ? fitPivotFrac : (fitPivotRig >= 0f ? fitPivotRig : 0.5f)
+      let now = Slider(«Pivot (breech→muzzle, preview)», shown, 0f, 1f)
+      if !Mathf.Approximately(now, shown)
+        fitPivotFrac = now
+        if fitAnimInst == null
+          let rolesP = FitRoles()
+          if rolesP.Count > 0
+            BuildAnimPreview(rolesP[0].dir)
+        Repaint()
+      greyed when !fitPivotKnown
+        GUILayout.Button(«Rig's»)
+          fitPivotFrac = fitPivotRig
+          Repaint()
+    HelpBox(PivotNote(), MessageType.None)
+  if cur.gunElevMax != 0f
+    Space(2)
+    elevTimingOpen = Foldout(elevTimingOpen, elevTimingOpen ? «Elevation timing» : $«Elevation timing (rise {(cur.gunElevRise > 0.01f… {(cur.gunElevRise > 0.01f ? cur.gunElevRise.ToString("0.##") + "s" : "with the turn")}» + $…, true)
+    if elevTimingOpen
+      cur.gunElevRise = Slider(«Raise over (s)», cur.gunElevRise, 0f, 4f)
+      cur.gunElevHold = Slider(«Hold after firing (s)», cur.gunElevHold, 0f, 6f)
+      cur.gunElevFall = Slider(«Lower over (s)», cur.gunElevFall, 0.05f, 6f)
+  if cur.gunElevMax != 0f
+    let viaTurret = !string.IsNullOrWhiteSpace(cur.turretBone)
+    let gunBone = viaTurret ? cur.turretBone : cur.muzzleBone
+    HelpBox(string.IsNullOrWhiteSpace(gunBone) ? «No gun bone: set the Muzzle bone (fixed gun) or…» : $«Elevates bone '{gunBone}' (from the {(viaTurret… {(viaTurret ? "Turret bone" : "Gun bone")}», MessageType.None)
+  row
+    cur.socketBones = TextField(«Donor sockets (bake)», cur.socketBones ?? «»)
+    GUILayout.Button(«Edit…»)
+      SocketBonesDialog.Open(cur.socketBones, cur.pawnDescription, animBoneNames, s => { cur.socketBones = s; Repaint(); })
+  let muzzleOff = ParseCsvVec3(cur.muzzleOffset)
+  let muzzleOffNew = Vector3Field(«Muzzle offset (gun-local X,Y,Z)», muzzleOff)
+  if muzzleOffNew != muzzleOff
+    cur.muzzleOffset = muzzleOffNew == Vector3.zero ? «» : string.Format(System.Globalization.CultureInfo.InvariantCulture, «{0:0.###},{1:0.###},{2:0.###}», muzzleOffNew.x, muzzleOffNew.y, muzzleOffNew.z)
+Space()
+LabelField(«Hand prop (weapon — runtime-only)», EditorStyles.miniBoldLabel)
+row
+  let propFiles = System.IO.Directory.Exists(«Assets/Resources») ? System.IO.Directory.GetFiles(«Assets/Resources», «*_Collection.asset»).Select(p => System.IO.Path.GetFileName(p)).Select(f => f.Substring(0, f.Length - «_Collection.asset».Length)).OrderBy(n => n).ToArray() : new string[0]
+  let options = new[] { «(none)» }.Concat(propFiles).ToArray()
+  let curIdx = System.Array.IndexOf(options, string.IsNullOrEmpty(cur.handPropName) ? «(none)» : cur.handPropName)
+  if curIdx < 0
+    curIdx = 0
+  let pick = Popup(«Hand prop», curIdx, options)
+  if pick != curIdx
+    if pick == 0
+      cur.handPropName = «»
+      cur.handPropGuid = «»
+    else
+      cur.handPropName = options[pick]
+      let asset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(«Assets/Resources/» + options[pick] + …)
+      cur.handPropGuid = asset != null ? PropBakerWindow.AmplitudeGuid(asset) : «»
+      if string.IsNullOrEmpty(cur.handPropGuid)
+        Debug.LogWarning(«[AnimLab] could not read the Amplitude GUID of» + options[pick] + …)
+if !string.IsNullOrEmpty(cur.handPropName) && string.IsNullOrEmpty(cur.handPropGuid)
+  HelpBox(«No collection GUID for '» + cur.handPropName + …, MessageType.Warning)
+if !string.IsNullOrWhiteSpace(cur.handPropGuid)
+  cur.handPropBone = TextField(«Bone substring», cur.handPropBone ?? «»)
+  cur.handPropMat = TextField(«Material GUID (borrowed)», cur.handPropMat ?? «»)
+  GUILayout.Button(«Refresh fit preview (model + prop, as glued in-g…»)
+    BuildFitPreview()
+  EditorGUI.BeginChangeCheck()
+  fitAngles = Vector3Field(«Prop rotation (LIVE, deg)», fitAngles)
+  EditorGUI.EndChangeCheck() && fitDraws != null
+    BuildFitPreview()
+  GUILayout.Button(«Save rotation to game»)
+    cur.handPropAngles = string.Format(System.Globalization.CultureInfo.InvariantCulture, «{0:0.###},{1:0.###},{2:0.###}», fitAngles.x, fitAngles.y, fitAngles.z)
+    SaveOnly()
+row
+  cur.animateBones = TextField(«Animate only bones», cur.animateBones ?? «»)
+  greyed when animBonePrefixes.Count == 0
+    GUILayout.Button(«Pick»)
+      let r = GUILayoutUtility.GetLastRect()
+      let labels = animBonePrefixes.Select(kv => $«{kv.Key} ({kv.Value} part{(kv.Value == 1 ? "" :… {(kv.Value == 1 ? "" : "s")}»).ToArray()
+      let values = animBonePrefixes.Select(kv => kv.Key).ToArray()
+      new StringDropdown(new AdvancedDropdownState(), labels, values, «Bone prefixes», p => { var set = (cur.animateBones ?? «»).Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList(); if (!set.Contains(p)) set.Add(p); cur.animateBones = string.Join(«,», set); Repaint(); }).Show(r)
+cur.staticParts = TextField(«Static parts (no bone-bind)», cur.staticParts ?? «»)
+cur.localNodeAnim = Toggle(«Node animation → bones (local delta)», cur.localNodeAnim)
+cur.animUnitFix = Toggle(«Fix 100× oversize (FBX unit scale)», cur.animUnitFix)
+cur.convertRig = Toggle(«Convert raw rig (auto-rigged models)», cur.convertRig)
+let routeLabels = { «Editor default», «Blender (rig_anim.py FBX)», «C# in-process (GLB)» }
+let routeKeys = { «», «blender», «csharp» }
+let ri = Array.IndexOf(routeKeys, (cur.rigRoute ?? «»).Trim())
+if ri < 0
+  ri = 0
+ri = Popup(«Rig route (this recipe)», ri, routeLabels)
+cur.rigRoute = routeKeys[ri]
+let def = EditorPrefs.GetString(UniversalBaker.RigRouteDefaultPref, «blender»)
+let di = def == «csharp» ? 1 : 0
+let ndi = Popup(«Rig route (editor default)», di, new[] { «Blender (rig_anim.py FBX)», «C# in-process (GLB)» })
+if ndi != di
+  EditorPrefs.SetString(UniversalBaker.RigRouteDefaultPref, ndi == 1 ? «csharp» : «blender»)
+LabelField(«», «Effective:» + (UniversalBaker.UseGlbRigRoute(cur.rigRoute) ? «C# in-process (GLB)» : «Blender (rig_anim.py FBX)»), EditorStyles.miniLabel)
+LabelField(«», «Placement: centred + grounded automatically (sam…», EditorStyles.miniLabel)
+cur.keepTranslations = Toggle(«Keep bone translations», cur.keepTranslations)
+cur.animPhaseSpread = Slider(«Per-instance offset», cur.animPhaseSpread, 0f, 1f)
+if !UniversalBaker.BlenderAvailable()
+  HelpBox(«The animated bake needs Blender (to slim the rig…» + …, MessageType.Warning)
+if !cur.animStateDriven
+  Space()
+  LabelField(«Behavior (legacy single-clip)», EditorStyles.miniBoldLabel)
+  cur.fireOnAttack = Toggle(«Fire on attack (play once)», cur.fireOnAttack)
+  cur.deployOnStop = Toggle(«Deploy when stopped», cur.deployOnStop)
+  greyed when !cur.deployOnStop
+    cur.deployPoseTime = Slider(«Deployed pose time», cur.deployPoseTime <= 0f ? 1f : cur.deployPoseTime, 0f, 1f)
+  greyed when !cur.deployOnStop
+    cur.deploySpeed = Slider(«Deploy speed», cur.deploySpeed <= 0f ? 1f : cur.deploySpeed, 0.25f, 5f)
+  greyed when !cur.deployOnStop || !cur.fireOnAttack
+    cur.recoilSpeed = Slider(«Recoil speed», cur.recoilSpeed <= 0f ? 1f : cur.recoilSpeed, 0.25f, 8f)
+Space()
+cur.bakeLocked = ToggleLeft(«Lock bake (verified entry — protect from rebake)», cur.bakeLocked)
+let hasBaked = cur.skel != null && cur.skel.Length == 4 && !(cur.skel[0] == 0 && cur.skel[1] == 0 && cur.skel[2] == 0 && cur.skel[3] == 0)
+let canBake = hasModel && !string.IsNullOrWhiteSpace(cur.pawnDescription) && (hasBaked || !string.IsNullOrWhiteSpace(cur.modelFile))
+row
+  greyed when !canBake || cur.bakeLocked
+    GUILayout.Button(cur.bakeLocked ? «Bake (locked)» : «Bake»)
+      DoBake()
+  greyed when !hasBaked || !hasModel
+    GUILayout.Button(«Save (no bake)»)
+      SaveOnly()
+  GUILayout.Button(«Reset»)
+    cur = ModelFactoryWindow.FreshEntry(animated: true)
+    selected = 0
+    status = «»
+    GUI.FocusControl(null)
+if !canBake && hasModel
+  HelpBox(«This entry has no baked assets and no model file…», MessageType.Warning)
+if !string.IsNullOrEmpty(status)
+  HelpBox(status, MessageType.Info)
+HelpBox(«Registry (source):» + ModelRegistry.SourcePath + …, MessageType.None)
+if fitDraws != null
+  Space()
+  row
+    LabelField((string.IsNullOrEmpty((cur.handPropGuid ?? «»).Trim()) ? «Model preview (drag = orbit · middle/right-drag…» : «Fit preview — model + hand prop (drag = orbit ·…») + (fitGrounded ? «· arrow = forward)» : «)») + (cur != null && cur.position != Vector3.zero ? «· Position offset shown LIVE (runtime-applied, n…» : «»), EditorStyles.miniBoldLabel)
+    let skinOn = GUILayout.Toggle(fitSkin, «Skin»)
+    if skinOn != fitSkin
+      fitSkin = skinOn
+      ReloadPreviewsForSkin()
+    if fitGrounded
+      fitRefMan = GUILayout.Toggle(fitRefMan, «Ref man»)
+      if fitRefMan
+        fitRefManPos.x = FloatField(fitRefManPos.x)
+        fitRefManPos.y = FloatField(fitRefManPos.y)
+    GUILayout.Button(«Center»)
+      fitPan = Vector2.zero
+      fitZoom = 1.4f
+      Repaint()
+  if !string.IsNullOrEmpty(fitSkinNote)
+    LabelField(fitSkinNote, EditorStyles.miniLabel)
+  let roles = FitRoles()
+  if roles.Count > 0
+    if fitAnimInst == null && !string.IsNullOrEmpty(fitAnimRole) && Event.current.type == EventType.Layout
+      BuildAnimPreview(fitAnimRole)
+    let lwRow = EditorGUIUtility.labelWidth
+    EditorGUIUtility.labelWidth = 96
+    row
+      let labels = new List<string> { «Rest pose (no clip)» }
+      for each r in roles
+        labels.Add(«▶» + r.label)
+      let idx = string.IsNullOrEmpty(fitAnimRole) ? 0 : roles.FindIndex(r => r.dir == fitAnimRole) + 1
+      if idx < 0
+        idx = 0
+      let pick = Popup(«Play in preview», idx, labels.ToArray())
+      if pick != idx
+        BuildAnimPreview(pick == 0 ? null : roles[pick - 1].dir)
+      greyed when fitAnimInst == null || fitAnimClip == null || fitAnimClip.length <= 0.01f
+        GUILayout.Button(fitAnimPlaying ? «Pause» : «Play»)
+          fitAnimPlaying = !fitAnimPlaying
+          fitAnimTick = EditorApplication.timeSinceStartup
+          Repaint()
+        let len = fitAnimClip != null ? Mathf.Max(fitAnimClip.length, 0.01f) : 1f
+        let t = GUILayout.HorizontalSlider(Mathf.Clamp(fitAnimT, 0f, len), 0f, len)
+        if !Mathf.Approximately(t, fitAnimT)
+          fitAnimT = t
+          fitAnimPlaying = false
+          Repaint()
+        GUILayout.Label(fitAnimClip != null ? $«{fitAnimT:0.00}/{len:0.00}s» : «—»)
+        let lw = EditorGUIUtility.labelWidth
+        EditorGUIUtility.labelWidth = 42
+        fitAnimSpeed = Slider(«Speed», fitAnimSpeed, 0.1f, 2f)
+        EditorGUIUtility.labelWidth = lw
+    if cur != null && cur.gunElevMax != 0f
+      row
+        let was = fitElevFrac
+        let lwE = EditorGUIUtility.labelWidth
+        EditorGUIUtility.labelWidth = 96
+        fitElevFrac = Slider(«Elevation», fitElevFrac, 0f, 1f)
+        EditorGUIUtility.labelWidth = lwE
+        if !Mathf.Approximately(was, fitElevFrac)
+          if fitAnimInst == null && roles.Count > 0
+            BuildAnimPreview(roles[0].dir)
+          Repaint()
+        let angle = FormattableString.Invariant($«{AnimationLabRules.ElevationAngle(cur.gunElevMax… {AnimationLabRules.ElevationAngle(cur.gunElevMax, fitElevFrac):0.#} {-cur.gunElevMax:0.#}»)
+        GUILayout.Label(fitAnimInst == null ? «(pick a clip, or move the slider, to see it)» : fitElevBone != null ? $«{angle} · {fitElevNote} · axis {cur.gunElevAxis}… {(cur.gunElevAxis == 1 ? "Y" : cur.gunElevAxis == 2 ? "Z" : "X")}» : «cannot elevate:» + fitElevNote, EditorStyles.miniLabel)
+    EditorGUIUtility.labelWidth = lwRow
+  let rect = GUILayoutUtility.GetRect(200, 360)
+  let e = Event.current
+  if rect.Contains(e.mousePosition)
+    if e.type == EventType.ScrollWheel
+      fitZoom = Mathf.Clamp(fitZoom * Mathf.Pow(1.12f, e.delta.y > 0 ? 1f : -1f), 0.1f, 5f)
+      e.Use()
+      Repaint()
+    else
+      if e.type == EventType.MouseDrag && e.button == 0
+        fitOrbit += new Vector2(e.delta.x, -e.delta.y) * 0.7f
+        fitOrbit.y = Mathf.Clamp(fitOrbit.y, -89f, 89f)
+        e.Use()
+        Repaint()
+      else
+        if e.type == EventType.MouseDrag && (e.button == 1 || e.button == 2)
+          fitPan += new Vector2(-e.delta.x, e.delta.y) * 0.0035f
+          e.Use()
+          Repaint()
+  if e.type != EventType.Repaint || fitDraws == null
+    return (from DrawFitPreview)
+  if fitPRU == null
+    fitPRU = new PreviewRenderUtility()
+  (the rest of DrawFitPreview is not listed, but for what draws or leaves in it:)
+    if fitTex != null
+      GUI.DrawTexture(rect, fitTex, ScaleMode.StretchToFill, false)
+EndScrollView()

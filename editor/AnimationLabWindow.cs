@@ -990,20 +990,44 @@ public class AnimationLabWindow : EditorWindow
         if (rebuildPreview) { DestroyFitPreview(); previewPath = ""; BuildFitPreview(); }
     }
 
+    // THE WINDOW, TOP TO BOTTOM (split into named sections 2027-01-01). The methods below stand in the order the
+    // window shows them. Tests/AnimationLabWindow.outline.txt lists all that is drawn; Tests/ModelFactoryGuiTests.cs says
+    // how to change a window that has such a list.
     void OnGUI()
     {
         scroll = EditorGUILayout.BeginScrollView(scroll);
         // Wider label column so the descriptive field labels ("Also remove (adds to defaults)", "Deploy
         // conversion (rigid-parts source)", "Muzzle bone (flash fires from)"…) read in full instead of clipping
-        // at Unity's 150px EditorWindow default. Responsive: scales with the window, clamped 210–245px. The two
-        // local overrides below (deploy End = 40, recoil row = 88) save/restore against THIS value.
+        // at Unity's 150px EditorWindow default. Responsive: scales with the window, clamped 210–245px. The rows
+        // that need another width (deploy End, recoil, wheels, the clip player) keep THIS value and put it back.
         EditorGUIUtility.labelWidth = Mathf.Clamp(position.width * 0.35f, 210f, 245f);
+        DrawTitle();
+        DrawEntryRow();
+        bool hasModel = !string.IsNullOrWhiteSpace(cur.resourceName);
+        DrawModelIdentity(hasModel);
+        DrawDisableSwitch();
+        DrawDeploySection();
+        EnsureClips();
+        DrawClipSection();
+        DrawHandPropSection();
+        DrawRigSection();
+        if (!cur.animStateDriven) DrawLegacyBehaviorSection();
+        DrawBakeSection(hasModel);
+        if (fitDraws != null) DrawPreviewSection();
+        EditorGUILayout.EndScrollView();
+    }
+
+    void DrawTitle()
+    {
         EditorGUILayout.LabelField("Animation Lab", EditorStyles.boldLabel);
         EditorGUILayout.HelpBox(
             "Configures the ANIMATION of a model: which clip plays and how (continuous loop, fire-on-attack, " +
             "deploy-on-stop + recoil). The model itself (file, transform, size, shading) is set up in the " +
             "Model Factory — each setting lives in exactly one of the two windows.", MessageType.None);
+    }
 
+    void DrawEntryRow()
+    {
         // --- Pick the animated entry to edit ---
         using (new EditorGUILayout.HorizontalScope())
         {
@@ -1024,9 +1048,11 @@ public class AnimationLabWindow : EditorWindow
                 "outside this window). Nothing was discarded. Choose: ↻ Reload = take the registry (drops these form " +
                 "values) · Save (no bake) or Bake = keep exactly what you see here.", MessageType.Warning);
         EditorGUILayout.Space();
+    }
 
+    void DrawModelIdentity(bool hasModel)
+    {
         // --- Model identity: READ-ONLY here (the Factory owns it) ---
-        bool hasModel = !string.IsNullOrWhiteSpace(cur.resourceName);
         if (!hasModel)
         {
             EditorGUILayout.HelpBox("No model loaded. Pick one under 'Edit existing', or set the model up in the " +
@@ -1036,40 +1062,49 @@ public class AnimationLabWindow : EditorWindow
         {
             EditorGUILayout.LabelField("Resource", cur.resourceName);
             EditorGUILayout.LabelField("Target pawn", string.IsNullOrWhiteSpace(cur.pawnDescription) ? "(set in the Model Factory)" : cur.pawnDescription);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                // MinWidth(0) lets the path label SHRINK: without it the label claims all remaining width and, at
-                // narrower window widths, starves the fixed-width buttons to nothing ("where did my button go?").
-                EditorGUILayout.LabelField("Model file", string.IsNullOrWhiteSpace(cur.modelFile) ? "(re-bake uses the extracted files)" : cur.modelFile, EditorStyles.wordWrappedMiniLabel, GUILayout.MinWidth(0), GUILayout.ExpandWidth(true));
-                using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(cur.modelFile)))
-                    if (GUILayout.Button(new GUIContent("▶ Play clip",
-                        "Play the RAW model file's ENTIRE source animation (every take, full length — no conversion, no " +
-                        "slicing): play, scrub, analyze. Frame numbers found here feed the recipe (Deploy frames, Recoil " +
-                        "a..b). Confirm copies the picked a..b range to the clipboard; Cancel just closes."), GUILayout.Width(80)))
-                        ClipRangeDialog.Open(cur.modelFile, "raw/" + (cur.resourceName ?? "").Trim(), "", s =>   // ONE shared FactorySource/raw/<name>/ tree: outside every model folder (raw FBXs INSIDE a model's subtree hijacked the anim FBX's by-name texture search — greyed/scrambled previews), and one folder in the listing instead of seven "_raw" siblings
-                        {
-                            var m = System.Text.RegularExpressions.Regex.Match(s ?? "", @"\[(\d+)\.\.(\d+)\]");
-                            string range = m.Success ? (m.Groups[1].Value + ".." + m.Groups[2].Value) : (s ?? "");
-                            EditorGUIUtility.systemCopyBuffer = range;
-                            ShowNotification(new GUIContent("Range " + range + " copied to clipboard"));
-                        });
-                if (GUILayout.Button("Browse…", GUILayout.Width(70)))
-                {
-                    string start = string.IsNullOrWhiteSpace(cur.modelFile) ? "" : System.IO.Path.GetDirectoryName(cur.modelFile);
-                    // If that folder no longer exists (e.g. the source folder was renamed/moved), walk up to the nearest
-                    // existing ancestor so Browse opens somewhere useful instead of falling back to the project root.
-                    while (!string.IsNullOrEmpty(start) && !System.IO.Directory.Exists(start))
-                        start = System.IO.Path.GetDirectoryName(start);
-                    string picked = EditorUtility.OpenFilePanel("Model file", start ?? "", "glb,gltf,fbx,blend,obj");
-                    if (!string.IsNullOrEmpty(picked)) cur.modelFile = picked.Replace('\\', '/');
-                }
-            }
+            DrawModelFileRow();
             // BROKEN-LINK REPORT: if a model file IS referenced but isn't on disk (source moved/renamed), warn right here
             // so it's obvious the moment the entry is open — instead of only failing when you press ▶ Play clip or Bake.
             if (!string.IsNullOrWhiteSpace(cur.modelFile) && !System.IO.File.Exists(cur.modelFile))
                 EditorGUILayout.HelpBox("Model file not found on disk:\n" + cur.modelFile +
                     "\nThe source was moved or renamed. Fix it with Browse… (or press ⟳ Reload if the registry was already corrected outside this window).", MessageType.Warning);
         }
+    }
+
+    void DrawModelFileRow()
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            // MinWidth(0) lets the path label SHRINK: without it the label claims all remaining width and, at
+            // narrower window widths, starves the fixed-width buttons to nothing ("where did my button go?").
+            EditorGUILayout.LabelField("Model file", string.IsNullOrWhiteSpace(cur.modelFile) ? "(re-bake uses the extracted files)" : cur.modelFile, EditorStyles.wordWrappedMiniLabel, GUILayout.MinWidth(0), GUILayout.ExpandWidth(true));
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(cur.modelFile)))
+                if (GUILayout.Button(new GUIContent("▶ Play clip",
+                    "Play the RAW model file's ENTIRE source animation (every take, full length — no conversion, no " +
+                    "slicing): play, scrub, analyze. Frame numbers found here feed the recipe (Deploy frames, Recoil " +
+                    "a..b). Confirm copies the picked a..b range to the clipboard; Cancel just closes."), GUILayout.Width(80)))
+                    ClipRangeDialog.Open(cur.modelFile, "raw/" + (cur.resourceName ?? "").Trim(), "", s =>   // ONE shared FactorySource/raw/<name>/ tree: outside every model folder (raw FBXs INSIDE a model's subtree hijacked the anim FBX's by-name texture search — greyed/scrambled previews), and one folder in the listing instead of seven "_raw" siblings
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(s ?? "", @"\[(\d+)\.\.(\d+)\]");
+                        string range = m.Success ? (m.Groups[1].Value + ".." + m.Groups[2].Value) : (s ?? "");
+                        EditorGUIUtility.systemCopyBuffer = range;
+                        ShowNotification(new GUIContent("Range " + range + " copied to clipboard"));
+                    });
+            if (GUILayout.Button("Browse…", GUILayout.Width(70)))
+            {
+                string start = string.IsNullOrWhiteSpace(cur.modelFile) ? "" : System.IO.Path.GetDirectoryName(cur.modelFile);
+                // If that folder no longer exists (e.g. the source folder was renamed/moved), walk up to the nearest
+                // existing ancestor so Browse opens somewhere useful instead of falling back to the project root.
+                while (!string.IsNullOrEmpty(start) && !System.IO.Directory.Exists(start))
+                    start = System.IO.Path.GetDirectoryName(start);
+                string picked = EditorUtility.OpenFilePanel("Model file", start ?? "", "glb,gltf,fbx,blend,obj");
+                if (!string.IsNullOrEmpty(picked)) cur.modelFile = picked.Replace('\\', '/');
+            }
+        }
+    }
+
+    void DrawDisableSwitch()
+    {
         // --- Disable override (debug: fall back to the original vanilla unit) ---
         EditorGUILayout.Space();
         bool wasDisabled = cur.disabled;
@@ -1079,7 +1114,10 @@ public class AnimationLabWindow : EditorWindow
             cur.disabled);
         if (cur.disabled != wasDisabled) { formDiffersFromRegistry = true; disabledEdited = true; }
         if (cur.disabled) EditorGUILayout.HelpBox("Override DISABLED — this entry is ignored at load; the original unit shows in-game. Untick + Save (no bake) + relaunch to restore your model.", MessageType.Warning);
+    }
 
+    void DrawDeploySection()
+    {
         // --- Deploy conversion (raw rigid-parts source → bone-per-part rig, part of the recipe) ---
         EditorGUILayout.Space();
         cur.deployConvert = EditorGUILayout.Toggle(new GUIContent("Deploy conversion (rigid-parts source)",
@@ -1131,58 +1169,68 @@ public class AnimationLabWindow : EditorWindow
                 "frames are usually reload choreography (crew lowering the barrel), not a run-out. The return to battery " +
                 "is synthesized (see Return slow). The whole fire cycle becomes the 'recoil' role clip — set the Attack " +
                 "clip to plain 'recoil'. Empty = no recoil."), cur.deployRecoil, flex);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                // NO EMPTY FIELDS (user rule — blanks confuse): the recoil knobs materialize their explicit
-                // defaults on sight, so what you read is exactly what bakes (and what saves).
-                MaterializeRecoilDefaults(cur);
-                // compact labels + zero-minimum fields: four standard 150px label columns don't fit a row — the
-                // last field (Return slow) was starved clean off at normal window widths.
-                float lw2 = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 88;
-                // Slide scale + Arc R deliberately NOT shown: under Slam-degrees the slide scale self-cancels (the
-                // radius derives from the scaled peak) and raw Arc R is superseded — dead knobs confuse. Both registry
-                // fields survive for legacy recipes.
-                cur.deployRecoilStep = EditorGUILayout.TextField(new GUIContent("Recoil step", "0 = the ENTIRE fire animation OFF (default — the 'recoil' clip bakes as a held stance, a graceful no-op attack). 1 = enable at finest sampling; 2 = coarser."), cur.deployRecoilStep, GUILayout.MinWidth(0));
-                cur.deployRecoilReturn = EditorGUILayout.TextField(new GUIContent("Return slow", "The fire-cycle's palindrome return: the recoil window played BACKWARD at this multiple of its duration (raises the barrel back to battery). 1 = natural speed, 4 = quarter speed, 0 = forward-only (ends as the source ends, then snaps to idle)."), cur.deployRecoilReturn, GUILayout.MinWidth(0));
-                cur.deploySlamDeg = EditorGUILayout.TextField(new GUIContent("Slam (deg)", "The kick's SLAM PITCH in DEGREES — what you type is what renders. 0 = no kick. POSITIVE = muzzle-DOWN dip (the legacy look); NEGATIVE = muzzle-UP jump. ~5 = subtle, 8-12 = clearly visible, 20+ = dramatic."), cur.deploySlamDeg, GUILayout.MinWidth(0));
-                cur.deploySlamSettle = EditorGUILayout.TextField(new GUIContent("Slam settle", "The slam's RECOVERY as a multiple of its rise. 1 = a symmetric snap; 3 = a heavy gun easing back. The rise always follows the source's own slam timing."), cur.deploySlamSettle, GUILayout.MinWidth(0));
-                EditorGUIUtility.labelWidth = lw2;
-            }
-            // WHEEL SPIN in the travel stance (2026-08-22, the towed howitzer): the converter keys a LINEAR roll of the
-            // named wheel bones into the 'folded' role clip, so Movement = folded[1..N] plays folded legs + rolling
-            // wheels — fully baked, previewable here, no runtime layer.
-            // Pivot lift LEADS this row, then the bones (user's layout, 2026-08-22): as a fourth field on the knobs
-            // row below it was unfindable, and it is the knob you actually dial while getting a wheel to sit right.
-            // Both labels get their own narrow label width — the window's ~245px default would starve the second field.
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                float lwW = EditorGUIUtility.labelWidth;
-                EditorGUIUtility.labelWidth = 84;
-                cur.deployWheelBones = EditorGUILayout.TextField(new GUIContent("Wheel bones",
-                    "Comma-separated WHEEL part/bone names of the source (substrings OK — 'l_wheel,r_wheel'). Pick them " +
-                    "with the picker. The 'folded' role clip becomes an N-frame loop with these rolling; then set the " +
-                    "Movement clip to folded[1..N]. Empty = wheels stay still. Re-convert + re-bake after changing."),
-                    cur.deployWheelBones, flex);
-                if (GUILayout.Button(new GUIContent("Pick wheels…", "Tick the wheel parts of the SOURCE model."), GUILayout.Width(90)))
-                {
-                    var (_, _, srcParts) = ModelFactoryWindow.InspectModelFull((cur.modelFile ?? "").Trim());
-                    StripPartsDialog.Open(cur.deployWheelBones, srcParts, s => { cur.deployWheelBones = s; Repaint(); });
-                }
-                EditorGUIUtility.labelWidth = lwW;
-            }
-            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(cur.deployWheelBones)))
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                float lw3 = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 88;
-                cur.deployWheelAxis = EditorGUILayout.TextField(new GUIContent("Axle axis", "X, Y or Z (world axis of the axle), or EMPTY = AUTO: each wheel's thinnest skinned extent. If a wheel wobbles instead of rolling, force the axis."), cur.deployWheelAxis, flex);
-                cur.deployWheelFrames = EditorGUILayout.TextField(new GUIContent("Loop frames", "Frames in the rolling loop (empty = 15). Movement clip = folded[1..N]."), cur.deployWheelFrames, flex);
-                cur.deployWheelDegrees = EditorGUILayout.TextField(new GUIContent("Degrees", "Wheel rotation over the loop (empty = -360 = one full turn per loop). Flip the sign if the wheels roll backwards."), cur.deployWheelDegrees, flex);
-                EditorGUIUtility.labelWidth = lw3;
-            }
+            DrawDeployRecoilRow();
+            DrawDeployWheelRows(flex);
             EditorGUI.indentLevel--;
         }
-        EnsureClips();
+    }
 
+    void DrawDeployRecoilRow()
+    {
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            // NO EMPTY FIELDS (user rule — blanks confuse): the recoil knobs materialize their explicit
+            // defaults on sight, so what you read is exactly what bakes (and what saves).
+            MaterializeRecoilDefaults(cur);
+            // compact labels + zero-minimum fields: four standard 150px label columns don't fit a row — the
+            // last field (Return slow) was starved clean off at normal window widths.
+            float lw2 = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 88;
+            // Slide scale + Arc R deliberately NOT shown: under Slam-degrees the slide scale self-cancels (the
+            // radius derives from the scaled peak) and raw Arc R is superseded — dead knobs confuse. Both registry
+            // fields survive for legacy recipes.
+            cur.deployRecoilStep = EditorGUILayout.TextField(new GUIContent("Recoil step", "0 = the ENTIRE fire animation OFF (default — the 'recoil' clip bakes as a held stance, a graceful no-op attack). 1 = enable at finest sampling; 2 = coarser."), cur.deployRecoilStep, GUILayout.MinWidth(0));
+            cur.deployRecoilReturn = EditorGUILayout.TextField(new GUIContent("Return slow", "The fire-cycle's palindrome return: the recoil window played BACKWARD at this multiple of its duration (raises the barrel back to battery). 1 = natural speed, 4 = quarter speed, 0 = forward-only (ends as the source ends, then snaps to idle)."), cur.deployRecoilReturn, GUILayout.MinWidth(0));
+            cur.deploySlamDeg = EditorGUILayout.TextField(new GUIContent("Slam (deg)", "The kick's SLAM PITCH in DEGREES — what you type is what renders. 0 = no kick. POSITIVE = muzzle-DOWN dip (the legacy look); NEGATIVE = muzzle-UP jump. ~5 = subtle, 8-12 = clearly visible, 20+ = dramatic."), cur.deploySlamDeg, GUILayout.MinWidth(0));
+            cur.deploySlamSettle = EditorGUILayout.TextField(new GUIContent("Slam settle", "The slam's RECOVERY as a multiple of its rise. 1 = a symmetric snap; 3 = a heavy gun easing back. The rise always follows the source's own slam timing."), cur.deploySlamSettle, GUILayout.MinWidth(0));
+            EditorGUIUtility.labelWidth = lw2;
+        }
+    }
+
+    void DrawDeployWheelRows(GUILayoutOption[] flex)
+    {
+        // WHEEL SPIN in the travel stance (2026-08-22, the towed howitzer): the converter keys a LINEAR roll of the
+        // named wheel bones into the 'folded' role clip, so Movement = folded[1..N] plays folded legs + rolling
+        // wheels — fully baked, previewable here, no runtime layer.
+        // The bones get a narrow label width of their own — the window's ~245px default would starve the field.
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            float lwW = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = 84;
+            cur.deployWheelBones = EditorGUILayout.TextField(new GUIContent("Wheel bones",
+                "Comma-separated WHEEL part/bone names of the source (substrings OK — 'l_wheel,r_wheel'). Pick them " +
+                "with the picker. The 'folded' role clip becomes an N-frame loop with these rolling; then set the " +
+                "Movement clip to folded[1..N]. Empty = wheels stay still. Re-convert + re-bake after changing."),
+                cur.deployWheelBones, flex);
+            if (GUILayout.Button(new GUIContent("Pick wheels…", "Tick the wheel parts of the SOURCE model."), GUILayout.Width(90)))
+            {
+                var (_, _, srcParts) = ModelFactoryWindow.InspectModelFull((cur.modelFile ?? "").Trim());
+                StripPartsDialog.Open(cur.deployWheelBones, srcParts, s => { cur.deployWheelBones = s; Repaint(); });
+            }
+            EditorGUIUtility.labelWidth = lwW;
+        }
+        using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(cur.deployWheelBones)))
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            float lw3 = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 88;
+            cur.deployWheelAxis = EditorGUILayout.TextField(new GUIContent("Axle axis", "X, Y or Z (world axis of the axle), or EMPTY = AUTO: each wheel's thinnest skinned extent. If a wheel wobbles instead of rolling, force the axis."), cur.deployWheelAxis, flex);
+            cur.deployWheelFrames = EditorGUILayout.TextField(new GUIContent("Loop frames", "Frames in the rolling loop (empty = 15). Movement clip = folded[1..N]."), cur.deployWheelFrames, flex);
+            cur.deployWheelDegrees = EditorGUILayout.TextField(new GUIContent("Degrees", "Wheel rotation over the loop (empty = -360 = one full turn per loop). Flip the sign if the wheels roll backwards."), cur.deployWheelDegrees, flex);
+            EditorGUIUtility.labelWidth = lw3;
+        }
+    }
+
+    void DrawClipSection()
+    {
         // --- Clip(s) ---
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Clip", EditorStyles.miniBoldLabel);
@@ -1211,219 +1259,266 @@ public class AnimationLabWindow : EditorWindow
                 : "Which animation to bake when the model has several clips. Use Pick to choose from the clips found in the " +
                   "model. Leave EMPTY to use the model's assigned/first clip. Changing the clip needs a re-Bake.",
             () => cur.animClip ?? "", v => cur.animClip = v);
-        if (cur.animStateDriven)
-        {
-            ClipRow("Idle stance (override)", "Optional. A held STANCE played instead of the reference clip while standing " +
-                "(e.g. 'deploy[179..180]' — a 2-frame hold of the deployed pose). REQUIRED for stance idles: a stance baked " +
-                "as the reference clip itself encodes as its own rest and renders as the TRAVEL pose in-game (the " +
-                "\"forgot to deploy\" trap). Empty = idle plays the reference clip (characters with a real idle loop).",
-                () => cur.animClipIdle ?? "", v => cur.animClipIdle = v);
-            ClipRow("Idle-alt clip (occasional)", "Optional. An OCCASIONAL flavor one-shot while plain-idle — the tiger's howl. " +
-                "Plays once every ~'Idle-alt interval' seconds (jittered), one pawn of the unit per firing, then back to Idle. " +
-                "Never during move/attack/combat. Empty = none.",
-                () => cur.animClipIdleAlt ?? "", v => cur.animClipIdleAlt = v);
-            ClipRow("Idle-alt clip 2 (mixed in)", "Optional. A SECOND flavor one-shot (eat/groom) — each firing picks randomly " +
-                "between the two idle-alts, so the unit doesn't repeat the same trick. Empty = only the first plays.",
-                () => cur.animClipIdleAlt2 ?? "", v => cur.animClipIdleAlt2 = v);
-            if (!string.IsNullOrWhiteSpace(cur.animClipIdleAlt) || !string.IsNullOrWhiteSpace(cur.animClipIdleAlt2))
-                cur.idleAltInterval = EditorGUILayout.Slider(new GUIContent("Idle-alt interval (s)",
-                    "Average seconds between idle-alt one-shots, jittered 0.6-1.4x (like the idle growl's cadence). " +
-                    "RUNTIME-ONLY: Save (no bake) + rebuild is enough to retune. 0 disables without unbaking the clips."),
-                    cur.idleAltInterval, 0f, 120f);
-            ClipRow("Movement clip", "REQUIRED. Plays in a loop while the unit moves (e.g. a run cycle like 'a_RunN'). " +
-                "Slices support a SPEED step: 'deploy[0..179/3]' = every 3rd frame = 3× faster (pacing is baked, never a runtime knob).",
-                () => cur.animClipMove ?? "", v => cur.animClipMove = v);
-            ClipRow("After-movement clip", "Optional. Played ONCE when the unit stops (a settle/plant motion), then Idle. Empty = stop straight into Idle.",
-                () => cur.animClipAfter ?? "", v => cur.animClipAfter = v);
-            ClipRow("Attack clip", "Optional. Played ONCE when the unit fires a ranged attack (e.g. 'shootAR2s'), overriding every other state for its duration. Empty = no attack animation.",
-                () => cur.animClipAttack ?? "", v => cur.animClipAttack = v);
-            ClipRow("Combat-idle clip", "Optional. Replaces Idle while the army is locked in a battle (a weapon-raised stance like 'CombatIdle1' — a single-frame pose clip is fine). Empty = normal Idle in battle.",
-                () => cur.animClipCombat ?? "", v => cur.animClipCombat = v);
-            ClipRow("Pre-movement clip", "Optional. Played ONCE when the unit STARTS moving (e.g. a howitzer folding its legs), then the Movement loop. Empty = straight into Movement.",
-                () => cur.animClipPreMove ?? "", v => cur.animClipPreMove = v);
-            if (!string.IsNullOrWhiteSpace(cur.animClipAttack))
-                cur.attackRepeats = EditorGUILayout.IntSlider(new GUIContent("Attack repeats",
-                    "How many times the Attack clip replays per trigger (the sim fires ONCE per attack, so a short " +
-                    "recoil-pop clip like shootAR2s (0.17s) reads as a blip at 1; e.g. 6 ≈ 1s of sustained fire). " +
-                    "RUNTIME-ONLY — 'Save (no bake)' + rebuild is enough, no re-bake."),
-                    Mathf.Max(1, cur.attackRepeats), 1, 20);
-            if (cur.fireOnAttack || cur.deployOnStop)
-                EditorGUILayout.HelpBox("State-driven is mutually exclusive with Fire-on-attack / Deploy-when-stopped — " +
-                    "those flags are ignored while State-driven is ON.", MessageType.Warning);
-            cur.clearAimLayer = EditorGUILayout.Toggle(new GUIContent("Clear aim layer (artillery)",
-                "Clear the game's procedural bone-rotation layer for this model. Use it for artillery with baked " +
-                "aiming if the donor's aim and wheel rotation twist the rig, and for a tracked or wheeled model " +
-                "without a Turret bone whose parts turn in game but not in the preview. Leave it off for a model " +
-                "with a Turret bone (the turret takes the donor's heading, and the clear would remove it) and for " +
-                "characters (clearing it was once seen to freeze a soldier's facing). RUNTIME-ONLY — Save (no bake) + relaunch."), cur.clearAimLayer);
-            // Turret bone — free text + a Pick that lists the model's actual bones (you can't guess the internal name).
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                cur.turretBone = EditorGUILayout.TextField(new GUIContent("Turret bone (aims at target)",
-                    "TURRETIZE: bone-name SUBSTRING of a VEHICLE turret to aim at the target — use Pick, or type e.g. " +
-                    "'Turret'. The plugin retargets the game's own aim/heading angle onto this bone, so the turret tracks " +
-                    "the enemy. Clear aim layer takes precedence, as do the legacy Fire/Deploy behaviors on " +
-                    "models with State-driven off. Empty = no turret aim. RUNTIME-ONLY — Save (no bake) + relaunch."),
-                    cur.turretBone ?? "");
-                using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
-                    if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type the name" : null), GUILayout.Width(70)))
-                    {
-                        var r = GUILayoutUtility.GetLastRect();
-                        var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
-                        var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
-                        new StringDropdown(new AdvancedDropdownState(), labels, values, "Turret bone", p => { cur.turretBone = p; Repaint(); }).Show(r);
-                    }
-            }
-            // aim axis only exists when there IS a turret bone (user: it should disappear when the bone is empty)
-            if (!string.IsNullOrWhiteSpace(cur.turretBone))
-                cur.turretAxis = EditorGUILayout.IntPopup(new GUIContent("Turret aim axis",
-                    "Which local axis the aim angle rotates the turret bone around. 'Default' = the game's axis (usually reads " +
-                    "as PITCH — turns up). A vehicle TURRET wants its YAW axis (turns around); a mechanized HOWITZER/ARTILLERY " +
-                    "barrel wants its PITCH axis (elevates). Try each to find it — RUNTIME-ONLY, Save (no bake) + relaunch."),
-                    cur.turretAxis,
-                    new[] { new GUIContent("Default (game aim)"), new GUIContent("Axis 0 (X)"), new GUIContent("Axis 1 (Y)"), new GUIContent("Axis 2 (Z)") },
-                    new[] { -1, 0, 1, 2 });
-            // GUN vs TURRET distinction (user design, 2026-08-06): a TURRET yaws at targets (Turret bone above —
-            // and declares the vehicle turreted for category turn ease); a fixed GUN aims with the hull and only
-            // ELEVATES. Name the gun FIRST, then tune its elevation (user: identifier above modifier).
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                cur.muzzleBone = EditorGUILayout.TextField(new GUIContent("Gun bone (flash + elevation)",
-                    "THE GUN: bone-name SUBSTRING of the model's weapon — use Pick, or type e.g. 'Gun'. The muzzle flash " +
-                    "fires from it (the donor's fire clip names ITS own socket, absent on our renamed rig, so the flash " +
-                    "lands off-side without this), and Gun elevation raises it when no Turret bone is set. A fixed gun " +
-                    "(casemate/assault gun) needs ONLY this + elevation — leave Turret bone empty. Empty = leave vanilla. " +
-                    "RUNTIME-ONLY — Save (no bake) + relaunch. (Stored as muzzleBone in the registry.)"),
-                    cur.muzzleBone ?? "");
-                using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
-                    if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type the name" : null), GUILayout.Width(70)))
-                    {
-                        var r = GUILayoutUtility.GetLastRect();
-                        var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
-                        var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
-                        new StringDropdown(new AdvancedDropdownState(), labels, values, "Gun bone", p => { cur.muzzleBone = p; Repaint(); }).Show(r);
-                    }
-            }
-            cur.gunElevMax = EditorGUILayout.Slider(new GUIContent("Gun elevation — max (deg)",
-                "Raise the gun barrel during a bombard, PROPORTIONAL TO TARGET DISTANCE up to this max angle (full at " +
-                "~3 tiles): a short lob barely lifts, a max-range shot elevates fully — rising while the hull turns, held " +
-                "through the shot, lowered after — ramping across a 1..8 TILE band, so a point-blank shot commands none of " +
-                "the angle and an 8-tile shot all of it. POSITIVE raises the barrel. Applies to the Turret bone if " +
-                "set, else the Gun bone below. 0 = off; " +
-                "NEGATIVE if the gun pitches the wrong way — which direction a bone raises depends on the rig, so " +
-                "if the barrel DROPS with range, flip the sign rather than the axis. " +
-                "negative if the barrel dips the wrong way. RUNTIME-ONLY — Save (no bake) + relaunch."),
-                cur.gunElevMax, -60f, 60f);
-            // axis only exists once an elevation is set (same rule as the turret axis; != 0 because a NEGATIVE
-            // max is a valid configuration — it flips the raise direction)
-            if (cur.gunElevMax != 0f)
-                cur.gunElevAxis = EditorGUILayout.IntPopup(new GUIContent("   Elevation axis",
-                    "The gun bone's local PITCH axis (which axis raises the barrel). Usually X; try each if it swings sideways."),
-                    cur.gunElevAxis,
-                    new[] { new GUIContent("Axis 0 (X)"), new GUIContent("Axis 1 (Y)"), new GUIContent("Axis 2 (Z)") },
-                    new[] { 0, 1, 2 });
-            // THE PIVOT (2026-09-26, user: "put it below the elevation axis"): where along the gun the elevation turns.
-            // Fixed at Generate - the game turns the bone about its origin, which the Vehicle Lab's "Gun pivot" placed -
-            // so this slider PREVIEWS any pivot on the model above and names the number to dial there. Dragging it
-            // loads the first baked role into the preview when no clip is playing (the rest-pose draw has no bones).
-            if (cur.gunElevMax != 0f)
-            {
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    float shown = fitPivotFrac >= 0f ? fitPivotFrac : (fitPivotRig >= 0f ? fitPivotRig : 0.5f);
-                    float now = EditorGUILayout.Slider(new GUIContent("   Pivot (breech→muzzle, preview)",
-                        "Where along the gun the elevation turns, as the Vehicle Lab's 'Gun pivot' counts it: 0 = the breech " +
-                        "end, 1 = the muzzle, on the span the RIG measured at Generate (kept beside the output GLB) — the tube " +
-                        "alone, brake-pinned at the tip, cradle excluded, exactly as the dial counts it. FIXED AT GENERATE: " +
-                        "the game turns the bone about its origin, which the Vehicle Lab placed. This slider previews any " +
-                        "pivot on the model below and names the number to dial into Vehicle Lab > Gun pivot before Generate " +
-                        "and Bake."), shown, 0f, 1f);
-                    if (!Mathf.Approximately(now, shown))
-                    {
-                        fitPivotFrac = now;
-                        if (fitAnimInst == null) { var rolesP = FitRoles(); if (rolesP.Count > 0) BuildAnimPreview(rolesP[0].dir); }
-                        Repaint();
-                    }
-                    using (new EditorGUI.DisabledScope(!fitPivotKnown))
-                        if (GUILayout.Button(new GUIContent("Rig's", "Back to where the rig actually turns"), GUILayout.Width(44)))
-                        { fitPivotFrac = fitPivotRig; Repaint(); }   // never clamped: a rig whose head sits outside its own span must still be reachable
-                }
-                EditorGUILayout.HelpBox(PivotNote(), MessageType.None);
-            }
-            // THE TIMING OF THE MOVE, foldable so it stays out of the way once dialled — four timing fields under a
-            // dial most models leave at 0 is a lot of permanent vertical space. All RUNTIME: Save, no bake.
-            if (cur.gunElevMax != 0f)
-            {
-                EditorGUILayout.Space(2);
-                elevTimingOpen = EditorGUILayout.Foldout(elevTimingOpen,
-                    elevTimingOpen ? "   Elevation timing"
-                                   : $"   Elevation timing  (rise {(cur.gunElevRise > 0.01f ? cur.gunElevRise.ToString("0.##") + "s" : "with the turn")} · " +
-                                     $"hold {cur.gunElevHold:0.##}s · lower {cur.gunElevFall:0.##}s)", true);
-                if (elevTimingOpen)
-                {
-                    cur.gunElevRise = EditorGUILayout.Slider(new GUIContent("      Raise over (s)",
-                        "Seconds to raise to the firing angle. 0 = TRACK THE TURN (recommended): the gun finishes " +
-                        "elevating exactly as it finishes slewing, so it arrives aimed and elevated together. A " +
-                        "fixed time cannot do that — on a long turn the gun waits at full elevation, on a short one " +
-                        "it is still climbing when the shot goes off. Set a value only for a deliberately slow, " +
-                        "cranked-up look regardless of how far the unit had to turn.\n\nA value here also DELAYS THE SHOT: the " +
-                        "strike waits for the gun to finish elevating, so the muzzle flash, the shell and the recoil " +
-                        "all hold together rather than firing at a half-raised barrel. Capped at 3.5s by the " +
-                        "failsafes that bound those holds."), cur.gunElevRise, 0f, 4f);
-                    cur.gunElevHold = EditorGUILayout.Slider(new GUIContent("      Hold after firing (s)",
-                        "Seconds the barrel stays at its firing angle after the shot, before easing back down. Must " +
-                        "be LONGER than the attack clip or the gun starts dropping mid-recoil. 0 = start down the " +
-                        "instant the shot ends."), cur.gunElevHold, 0f, 6f);
-                    cur.gunElevFall = EditorGUILayout.Slider(new GUIContent("      Lower over (s)",
-                        "Seconds to ease from the firing angle back to the resting elevation. Small values snap it " +
-                        "down; large values look like the gun is being cranked back by hand."), cur.gunElevFall, 0.05f, 6f);
-                }
-            }
-            // name the bone the elevation will actually move, so "how does it know what's the gun?" answers itself
-            if (cur.gunElevMax != 0f)
-            {
-                bool viaTurret = !string.IsNullOrWhiteSpace(cur.turretBone);
-                string gunBone = viaTurret ? cur.turretBone : cur.muzzleBone;
-                EditorGUILayout.HelpBox(string.IsNullOrWhiteSpace(gunBone)
-                    ? "No gun bone: set the Muzzle bone (fixed gun) or a Turret bone — elevation has nothing to move."
-                    : $"Elevates bone '{gunBone}' (from the {(viaTurret ? "Turret bone" : "Gun bone")}).", MessageType.None);
-            }
-            // Donor sockets — the BAKE-TIME endgame for donor-anchored fire effects: bake EXACT-NAMED donor socket
-            // bones onto our rig so the game's own lookups (flash, launch smoke, projectile origin) resolve natively.
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                cur.socketBones = EditorGUILayout.TextField(new GUIContent("Donor sockets (bake)",
-                    "BAKE-TIME donor-socket bones: \"DonorName=OurBoneSubstr[@x,y,z];...\" — creates zero-weight bones with " +
-                    "the EXACT names the donor's fire events ask for, parented to your bone so flash, smoke AND projectile " +
-                    "origin all anchor natively and follow it (a tracking turret). Use Edit… for the guided mapping dialog " +
-                    "(harvests the hardpoint names from the [Muzzle] log; picks bones from the model). Socketed models bake " +
-                    "with the 'A###_' bone prefix (alphabetical topology). Needs a re-BAKE."),
-                    cur.socketBones ?? "");
-                if (GUILayout.Button(new GUIContent("Edit…", "Guided mapping: link the donor's logged hardpoints to your model's bones (with optional offsets) instead of hand-writing the spec."), GUILayout.Width(70)))
-                    SocketBonesDialog.Open(cur.socketBones, cur.pawnDescription, animBoneNames, s => { cur.socketBones = s; Repaint(); });
-            }
-            // Muzzle offset — the runtime dial that finished the ArmouredCar: iterate value -> relaunch, no bake,
-            // no mod rebuild (the plugin reads the pack registry directly at launch). BONE-LOCAL since 2026-08-06:
-            // rotated by the gun bone's live rotation (aim + elevation), so a forward Z rides the barrel as the
-            // hull turns. Three separate float fields in the UI; the registry keeps the plugin's "x,y,z" string.
-            var muzzleOff = ParseCsvVec3(cur.muzzleOffset);
-            var muzzleOffNew = EditorGUILayout.Vector3Field(new GUIContent("Muzzle offset (gun-local X,Y,Z)",
-                "RUNTIME dial: offset added to the pinned fire origin (muzzle flash, tracer AND smoke), in the GUN BONE'S " +
-                "OWN axes — it rotates with the aim and elevation, so once dialed it stays on the barrel end at every " +
-                "facing. WHICH axis is 'along the barrel' depends on the rig's bone frames: Unity-convention rigs often " +
-                "use Z, CONVERTED (Blender-style) rigs often X — dial one axis at a time and watch which way the flash " +
-                "moves (the Jagdpanzer landed on X=2 forward, Y=1 up). Same warning for the Elevation axis: pick the " +
-                "axis PERPENDICULAR to the barrel, or the 'elevation' is an invisible roll. All zero = off. " +
-                "Save (no bake) + relaunch per iteration — no re-bake, no mod rebuild."),
-                muzzleOff);
-            if (muzzleOffNew != muzzleOff)
-                cur.muzzleOffset = muzzleOffNew == Vector3.zero ? ""
-                    : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", muzzleOffNew.x, muzzleOffNew.y, muzzleOffNew.z);
-        }
+        if (cur.animStateDriven) DrawStateDrivenSection();
+    }
 
+    // What a state-driven model has besides its first clip. The elevation is asked after DrawGunRows, not once
+    // at the top: the dial in there may just have changed it.
+    void DrawStateDrivenSection()
+    {
+        DrawStateClips();
+        DrawTurretRows();
+        DrawGunRows();
+        if (cur.gunElevMax != 0f) DrawGunPivotRow();
+        if (cur.gunElevMax != 0f) DrawElevationTiming();
+        if (cur.gunElevMax != 0f) DrawElevatedBoneNote();
+        DrawDonorSocketRow();
+        DrawMuzzleOffset();
+    }
+
+    // The clip of each state, and what goes with them: the intervals, the repeats, the aim layer.
+    void DrawStateClips()
+    {
+        ClipRow("Idle stance (override)", "Optional. A held STANCE played instead of the reference clip while standing " +
+            "(e.g. 'deploy[179..180]' — a 2-frame hold of the deployed pose). REQUIRED for stance idles: a stance baked " +
+            "as the reference clip itself encodes as its own rest and renders as the TRAVEL pose in-game (the " +
+            "\"forgot to deploy\" trap). Empty = idle plays the reference clip (characters with a real idle loop).",
+            () => cur.animClipIdle ?? "", v => cur.animClipIdle = v);
+        ClipRow("Idle-alt clip (occasional)", "Optional. An OCCASIONAL flavor one-shot while plain-idle — the tiger's howl. " +
+            "Plays once every ~'Idle-alt interval' seconds (jittered), one pawn of the unit per firing, then back to Idle. " +
+            "Never during move/attack/combat. Empty = none.",
+            () => cur.animClipIdleAlt ?? "", v => cur.animClipIdleAlt = v);
+        ClipRow("Idle-alt clip 2 (mixed in)", "Optional. A SECOND flavor one-shot (eat/groom) — each firing picks randomly " +
+            "between the two idle-alts, so the unit doesn't repeat the same trick. Empty = only the first plays.",
+            () => cur.animClipIdleAlt2 ?? "", v => cur.animClipIdleAlt2 = v);
+        if (!string.IsNullOrWhiteSpace(cur.animClipIdleAlt) || !string.IsNullOrWhiteSpace(cur.animClipIdleAlt2))
+            cur.idleAltInterval = EditorGUILayout.Slider(new GUIContent("Idle-alt interval (s)",
+                "Average seconds between idle-alt one-shots, jittered 0.6-1.4x (like the idle growl's cadence). " +
+                "RUNTIME-ONLY: Save (no bake) + rebuild is enough to retune. 0 disables without unbaking the clips."),
+                cur.idleAltInterval, 0f, 120f);
+        ClipRow("Movement clip", "REQUIRED. Plays in a loop while the unit moves (e.g. a run cycle like 'a_RunN'). " +
+            "Slices support a SPEED step: 'deploy[0..179/3]' = every 3rd frame = 3× faster (pacing is baked, never a runtime knob).",
+            () => cur.animClipMove ?? "", v => cur.animClipMove = v);
+        ClipRow("After-movement clip", "Optional. Played ONCE when the unit stops (a settle/plant motion), then Idle. Empty = stop straight into Idle.",
+            () => cur.animClipAfter ?? "", v => cur.animClipAfter = v);
+        ClipRow("Attack clip", "Optional. Played ONCE when the unit fires a ranged attack (e.g. 'shootAR2s'), overriding every other state for its duration. Empty = no attack animation.",
+            () => cur.animClipAttack ?? "", v => cur.animClipAttack = v);
+        ClipRow("Combat-idle clip", "Optional. Replaces Idle while the army is locked in a battle (a weapon-raised stance like 'CombatIdle1' — a single-frame pose clip is fine). Empty = normal Idle in battle.",
+            () => cur.animClipCombat ?? "", v => cur.animClipCombat = v);
+        ClipRow("Pre-movement clip", "Optional. Played ONCE when the unit STARTS moving (e.g. a howitzer folding its legs), then the Movement loop. Empty = straight into Movement.",
+            () => cur.animClipPreMove ?? "", v => cur.animClipPreMove = v);
+        if (!string.IsNullOrWhiteSpace(cur.animClipAttack))
+            cur.attackRepeats = EditorGUILayout.IntSlider(new GUIContent("Attack repeats",
+                "How many times the Attack clip replays per trigger (the sim fires ONCE per attack, so a short " +
+                "recoil-pop clip like shootAR2s (0.17s) reads as a blip at 1; e.g. 6 ≈ 1s of sustained fire). " +
+                "RUNTIME-ONLY — 'Save (no bake)' + rebuild is enough, no re-bake."),
+                Mathf.Max(1, cur.attackRepeats), 1, 20);
+        if (cur.fireOnAttack || cur.deployOnStop)
+            EditorGUILayout.HelpBox("State-driven is mutually exclusive with Fire-on-attack / Deploy-when-stopped — " +
+                "those flags are ignored while State-driven is ON.", MessageType.Warning);
+        cur.clearAimLayer = EditorGUILayout.Toggle(new GUIContent("Clear aim layer (artillery)",
+            "Clear the game's procedural bone-rotation layer for this model. Use it for artillery with baked " +
+            "aiming if the donor's aim and wheel rotation twist the rig, and for a tracked or wheeled model " +
+            "without a Turret bone whose parts turn in game but not in the preview. Leave it off for a model " +
+            "with a Turret bone (the turret takes the donor's heading, and the clear would remove it) and for " +
+            "characters (clearing it was once seen to freeze a soldier's facing). RUNTIME-ONLY — Save (no bake) + relaunch."), cur.clearAimLayer);
+    }
+
+    void DrawTurretRows()
+    {
+        // Turret bone — free text + a Pick that lists the model's actual bones (you can't guess the internal name).
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            cur.turretBone = EditorGUILayout.TextField(new GUIContent("Turret bone (aims at target)",
+                "TURRETIZE: bone-name SUBSTRING of a VEHICLE turret to aim at the target — use Pick, or type e.g. " +
+                "'Turret'. The plugin retargets the game's own aim/heading angle onto this bone, so the turret tracks " +
+                "the enemy. Clear aim layer takes precedence, as do the legacy Fire/Deploy behaviors on " +
+                "models with State-driven off. Empty = no turret aim. RUNTIME-ONLY — Save (no bake) + relaunch."),
+                cur.turretBone ?? "");
+            using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
+                if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type the name" : null), GUILayout.Width(70)))
+                {
+                    var r = GUILayoutUtility.GetLastRect();
+                    var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
+                    var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
+                    new StringDropdown(new AdvancedDropdownState(), labels, values, "Turret bone", p => { cur.turretBone = p; Repaint(); }).Show(r);
+                }
+        }
+        // aim axis only exists when there IS a turret bone (user: it should disappear when the bone is empty)
+        if (!string.IsNullOrWhiteSpace(cur.turretBone))
+            cur.turretAxis = EditorGUILayout.IntPopup(new GUIContent("Turret aim axis",
+                "Which local axis the aim angle rotates the turret bone around. 'Default' = the game's axis (usually reads " +
+                "as PITCH — turns up). A vehicle TURRET wants its YAW axis (turns around); a mechanized HOWITZER/ARTILLERY " +
+                "barrel wants its PITCH axis (elevates). Try each to find it — RUNTIME-ONLY, Save (no bake) + relaunch."),
+                cur.turretAxis,
+                new[] { new GUIContent("Default (game aim)"), new GUIContent("Axis 0 (X)"), new GUIContent("Axis 1 (Y)"), new GUIContent("Axis 2 (Z)") },
+                new[] { -1, 0, 1, 2 });
+    }
+
+    void DrawGunRows()
+    {
+        // GUN vs TURRET distinction (user design, 2026-08-06): a TURRET yaws at targets (Turret bone above —
+        // and declares the vehicle turreted for category turn ease); a fixed GUN aims with the hull and only
+        // ELEVATES. Name the gun FIRST, then tune its elevation (user: identifier above modifier).
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            cur.muzzleBone = EditorGUILayout.TextField(new GUIContent("Gun bone (flash + elevation)",
+                "THE GUN: bone-name SUBSTRING of the model's weapon — use Pick, or type e.g. 'Gun'. The muzzle flash " +
+                "fires from it (the donor's fire clip names ITS own socket, absent on our renamed rig, so the flash " +
+                "lands off-side without this), and Gun elevation raises it when no Turret bone is set. A fixed gun " +
+                "(casemate/assault gun) needs ONLY this + elevation — leave Turret bone empty. Empty = leave vanilla. " +
+                "RUNTIME-ONLY — Save (no bake) + relaunch. (Stored as muzzleBone in the registry.)"),
+                cur.muzzleBone ?? "");
+            using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
+                if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type the name" : null), GUILayout.Width(70)))
+                {
+                    var r = GUILayoutUtility.GetLastRect();
+                    var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
+                    var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
+                    new StringDropdown(new AdvancedDropdownState(), labels, values, "Gun bone", p => { cur.muzzleBone = p; Repaint(); }).Show(r);
+                }
+        }
+        cur.gunElevMax = EditorGUILayout.Slider(new GUIContent("Gun elevation — max (deg)",
+            "Raise the gun barrel during a bombard, PROPORTIONAL TO TARGET DISTANCE up to this max angle (full at " +
+            "~3 tiles): a short lob barely lifts, a max-range shot elevates fully — rising while the hull turns, held " +
+            "through the shot, lowered after — ramping across a 1..8 TILE band, so a point-blank shot commands none of " +
+            "the angle and an 8-tile shot all of it. POSITIVE raises the barrel. Applies to the Turret bone if " +
+            "set, else the Gun bone below. 0 = off; " +
+            "NEGATIVE if the gun pitches the wrong way — which direction a bone raises depends on the rig, so " +
+            "if the barrel DROPS with range, flip the sign rather than the axis. " +
+            "negative if the barrel dips the wrong way. RUNTIME-ONLY — Save (no bake) + relaunch."),
+            cur.gunElevMax, -60f, 60f);
+        // axis only exists once an elevation is set (same rule as the turret axis; != 0 because a NEGATIVE
+        // max is a valid configuration — it flips the raise direction)
+        if (cur.gunElevMax != 0f)
+            cur.gunElevAxis = EditorGUILayout.IntPopup(new GUIContent("   Elevation axis",
+                "The gun bone's local PITCH axis (which axis raises the barrel). Usually X; try each if it swings sideways."),
+                cur.gunElevAxis,
+                new[] { new GUIContent("Axis 0 (X)"), new GUIContent("Axis 1 (Y)"), new GUIContent("Axis 2 (Z)") },
+                new[] { 0, 1, 2 });
+    }
+
+    void DrawGunPivotRow()
+    {
+        // THE PIVOT (2026-09-26, user: "put it below the elevation axis"): where along the gun the elevation turns.
+        // Fixed at Generate - the game turns the bone about its origin, which the Vehicle Lab's "Gun pivot" placed -
+        // so this slider PREVIEWS any pivot on the model below and names the number to dial there. Dragging it
+        // loads the first baked role into the preview when no clip is playing (the rest-pose draw has no bones).
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            float shown = fitPivotFrac >= 0f ? fitPivotFrac : (fitPivotRig >= 0f ? fitPivotRig : 0.5f);
+            float now = EditorGUILayout.Slider(new GUIContent("   Pivot (breech→muzzle, preview)",
+                "Where along the gun the elevation turns, as the Vehicle Lab's 'Gun pivot' counts it: 0 = the breech " +
+                "end, 1 = the muzzle, on the span the RIG measured at Generate (kept beside the output GLB) — the tube " +
+                "alone, brake-pinned at the tip, cradle excluded, exactly as the dial counts it. FIXED AT GENERATE: " +
+                "the game turns the bone about its origin, which the Vehicle Lab placed. This slider previews any " +
+                "pivot on the model below and names the number to dial into Vehicle Lab > Gun pivot before Generate " +
+                "and Bake."), shown, 0f, 1f);
+            if (!Mathf.Approximately(now, shown))
+            {
+                fitPivotFrac = now;
+                if (fitAnimInst == null) { var rolesP = FitRoles(); if (rolesP.Count > 0) BuildAnimPreview(rolesP[0].dir); }
+                Repaint();
+            }
+            using (new EditorGUI.DisabledScope(!fitPivotKnown))
+                if (GUILayout.Button(new GUIContent("Rig's", "Back to where the rig actually turns"), GUILayout.Width(44)))
+                { fitPivotFrac = fitPivotRig; Repaint(); }   // never clamped: a rig whose head sits outside its own span must still be reachable
+        }
+        EditorGUILayout.HelpBox(PivotNote(), MessageType.None);
+    }
+
+    void DrawElevationTiming()
+    {
+        // THE TIMING OF THE MOVE, foldable so it stays out of the way once dialled — four timing fields under a
+        // dial most models leave at 0 is a lot of permanent vertical space. All RUNTIME: Save, no bake.
+        EditorGUILayout.Space(2);
+        elevTimingOpen = EditorGUILayout.Foldout(elevTimingOpen,
+            elevTimingOpen ? "   Elevation timing"
+                           : $"   Elevation timing  (rise {(cur.gunElevRise > 0.01f ? cur.gunElevRise.ToString("0.##") + "s" : "with the turn")} · " +
+                             $"hold {cur.gunElevHold:0.##}s · lower {cur.gunElevFall:0.##}s)", true);
+        if (elevTimingOpen)
+        {
+            cur.gunElevRise = EditorGUILayout.Slider(new GUIContent("      Raise over (s)",
+                "Seconds to raise to the firing angle. 0 = TRACK THE TURN (recommended): the gun finishes " +
+                "elevating exactly as it finishes slewing, so it arrives aimed and elevated together. A " +
+                "fixed time cannot do that — on a long turn the gun waits at full elevation, on a short one " +
+                "it is still climbing when the shot goes off. Set a value only for a deliberately slow, " +
+                "cranked-up look regardless of how far the unit had to turn.\n\nA value here also DELAYS THE SHOT: the " +
+                "strike waits for the gun to finish elevating, so the muzzle flash, the shell and the recoil " +
+                "all hold together rather than firing at a half-raised barrel. Capped at 3.5s by the " +
+                "failsafes that bound those holds."), cur.gunElevRise, 0f, 4f);
+            cur.gunElevHold = EditorGUILayout.Slider(new GUIContent("      Hold after firing (s)",
+                "Seconds the barrel stays at its firing angle after the shot, before easing back down. Must " +
+                "be LONGER than the attack clip or the gun starts dropping mid-recoil. 0 = start down the " +
+                "instant the shot ends."), cur.gunElevHold, 0f, 6f);
+            cur.gunElevFall = EditorGUILayout.Slider(new GUIContent("      Lower over (s)",
+                "Seconds to ease from the firing angle back to the resting elevation. Small values snap it " +
+                "down; large values look like the gun is being cranked back by hand."), cur.gunElevFall, 0.05f, 6f);
+        }
+    }
+
+    void DrawElevatedBoneNote()
+    {
+        // name the bone the elevation will actually move, so "how does it know what's the gun?" answers itself
+        bool viaTurret = !string.IsNullOrWhiteSpace(cur.turretBone);
+        string gunBone = viaTurret ? cur.turretBone : cur.muzzleBone;
+        EditorGUILayout.HelpBox(string.IsNullOrWhiteSpace(gunBone)
+            ? "No gun bone: set the Muzzle bone (fixed gun) or a Turret bone — elevation has nothing to move."
+            : $"Elevates bone '{gunBone}' (from the {(viaTurret ? "Turret bone" : "Gun bone")}).", MessageType.None);
+    }
+
+    void DrawDonorSocketRow()
+    {
+        // Donor sockets — the BAKE-TIME endgame for donor-anchored fire effects: bake EXACT-NAMED donor socket
+        // bones onto our rig so the game's own lookups (flash, launch smoke, projectile origin) resolve natively.
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            cur.socketBones = EditorGUILayout.TextField(new GUIContent("Donor sockets (bake)",
+                "BAKE-TIME donor-socket bones: \"DonorName=OurBoneSubstr[@x,y,z];...\" — creates zero-weight bones with " +
+                "the EXACT names the donor's fire events ask for, parented to your bone so flash, smoke AND projectile " +
+                "origin all anchor natively and follow it (a tracking turret). Use Edit… for the guided mapping dialog " +
+                "(harvests the hardpoint names from the [Muzzle] log; picks bones from the model). Socketed models bake " +
+                "with the 'A###_' bone prefix (alphabetical topology). Needs a re-BAKE."),
+                cur.socketBones ?? "");
+            if (GUILayout.Button(new GUIContent("Edit…", "Guided mapping: link the donor's logged hardpoints to your model's bones (with optional offsets) instead of hand-writing the spec."), GUILayout.Width(70)))
+                SocketBonesDialog.Open(cur.socketBones, cur.pawnDescription, animBoneNames, s => { cur.socketBones = s; Repaint(); });
+        }
+    }
+
+    void DrawMuzzleOffset()
+    {
+        // Muzzle offset — the runtime dial that finished the ArmouredCar: iterate value -> relaunch, no bake,
+        // no mod rebuild (the plugin reads the pack registry directly at launch). BONE-LOCAL since 2026-08-06:
+        // rotated by the gun bone's live rotation (aim + elevation), so a forward Z rides the barrel as the
+        // hull turns. Three separate float fields in the UI; the registry keeps the plugin's "x,y,z" string.
+        var muzzleOff = ParseCsvVec3(cur.muzzleOffset);
+        var muzzleOffNew = EditorGUILayout.Vector3Field(new GUIContent("Muzzle offset (gun-local X,Y,Z)",
+            "RUNTIME dial: offset added to the pinned fire origin (muzzle flash, tracer AND smoke), in the GUN BONE'S " +
+            "OWN axes — it rotates with the aim and elevation, so once dialed it stays on the barrel end at every " +
+            "facing. WHICH axis is 'along the barrel' depends on the rig's bone frames: Unity-convention rigs often " +
+            "use Z, CONVERTED (Blender-style) rigs often X — dial one axis at a time and watch which way the flash " +
+            "moves (the Jagdpanzer landed on X=2 forward, Y=1 up). Same warning for the Elevation axis: pick the " +
+            "axis PERPENDICULAR to the barrel, or the 'elevation' is an invisible roll. All zero = off. " +
+            "Save (no bake) + relaunch per iteration — no re-bake, no mod rebuild."),
+            muzzleOff);
+        if (muzzleOffNew != muzzleOff)
+            cur.muzzleOffset = muzzleOffNew == Vector3.zero ? ""
+                : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", muzzleOffNew.x, muzzleOffNew.y, muzzleOffNew.z);
+    }
+
+    void DrawHandPropSection()
+    {
         // --- Hand prop (runtime-only: Save (no bake) + rebuild the mod) ---
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Hand prop (weapon — runtime-only)", EditorStyles.miniBoldLabel);
+        DrawHandPropPicker();
+        if (!string.IsNullOrEmpty(cur.handPropName) && string.IsNullOrEmpty(cur.handPropGuid))
+            EditorGUILayout.HelpBox("No collection GUID for '" + cur.handPropName + "' — re-pick it (or re-bake the prop).", MessageType.Warning);
+        if (!string.IsNullOrWhiteSpace(cur.handPropGuid)) DrawHandPropFit();
+    }
+
+    void DrawHandPropPicker()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             // Combobox over the baked props (every Assets/Resources/<name>_Collection.asset the Prop Lab produced):
@@ -1455,62 +1550,44 @@ public class AnimationLabWindow : EditorWindow
                 }
             }
         }
-        if (!string.IsNullOrEmpty(cur.handPropName) && string.IsNullOrEmpty(cur.handPropGuid))
-            EditorGUILayout.HelpBox("No collection GUID for '" + cur.handPropName + "' — re-pick it (or re-bake the prop).", MessageType.Warning);
-        if (!string.IsNullOrWhiteSpace(cur.handPropGuid))
+    }
+
+    void DrawHandPropFit()
+    {
+        cur.handPropBone = EditorGUILayout.TextField(new GUIContent("Bone substring",
+            "Which bone of THIS model's skeleton the prop glues to — a case-insensitive SUBSTRING of the bone name " +
+            "(the conversion renames bones to b###_<original>, so match the original part, e.g. 'R_Hand'). " +
+            "Empty = 'R_Hand'."), cur.handPropBone ?? "");
+        cur.handPropMat = EditorGUILayout.TextField(new GUIContent("Material GUID (borrowed)",
+            "MaterialRef whose output layer the prop renders with — \"a,b,c,d\". Empty = the shared " +
+            "EQ_DLC04_Weapons material (verified working for weapon props)."), cur.handPropMat ?? "");
+        // NOTE: the prop's orientation is authored in the PROP LAB recipe (Rotation offset — baked vertices).
+        // The registry still supports a per-model runtime override (`handPropAngles` "x,y,z", hand-editable in
+        // haf_models.json): the plugin stamps it onto the FxMesh asset before encoding, making orientation
+        // dial-in relaunch-only. Deliberately not exposed here to keep one owner per setting.
+        if (GUILayout.Button(new GUIContent("Refresh fit preview (model + prop, as glued in-game)",
+            "Rebuilds the combined preview below: the model's rig at rest (the idle stance) with the prop's SHIPPED " +
+            "mesh parented to the glue bone using the exact runtime math. Press after any bake.")))
+            BuildFitPreview();
+        EditorGUI.BeginChangeCheck();
+        fitAngles = EditorGUILayout.Vector3Field(new GUIContent("Prop rotation (LIVE, deg)",
+            "Rotates the prop around its glue bone LIVE in the preview below — no bake, no relaunch. When it " +
+            "looks right, press 'Save rotation to game': the value goes to the registry and the plugin applies " +
+            "the SAME rotation at the SAME stage in-game (relaunch to see it; no re-bake, no mod rebuild)."), fitAngles);
+        if (EditorGUI.EndChangeCheck() && fitDraws != null) BuildFitPreview();
+        if (GUILayout.Button(new GUIContent("Save rotation to game",
+            "Writes the live rotation above into the registry (handPropAngles) — the plugin stamps it at load. " +
+            "Relaunch the game to see it; no bake or mod rebuild needed.")))
         {
-            cur.handPropBone = EditorGUILayout.TextField(new GUIContent("Bone substring",
-                "Which bone of THIS model's skeleton the prop glues to — a case-insensitive SUBSTRING of the bone name " +
-                "(the conversion renames bones to b###_<original>, so match the original part, e.g. 'R_Hand'). " +
-                "Empty = 'R_Hand'."), cur.handPropBone ?? "");
-            cur.handPropMat = EditorGUILayout.TextField(new GUIContent("Material GUID (borrowed)",
-                "MaterialRef whose output layer the prop renders with — \"a,b,c,d\". Empty = the shared " +
-                "EQ_DLC04_Weapons material (verified working for weapon props)."), cur.handPropMat ?? "");
-            // NOTE: the prop's orientation is authored in the PROP LAB recipe (Rotation offset — baked vertices).
-            // The registry still supports a per-model runtime override (`handPropAngles` "x,y,z", hand-editable in
-            // haf_models.json): the plugin stamps it onto the FxMesh asset before encoding, making orientation
-            // dial-in relaunch-only. Deliberately not exposed here to keep one owner per setting.
-            if (GUILayout.Button(new GUIContent("Refresh fit preview (model + prop, as glued in-game)",
-                "Rebuilds the combined preview below: the model's rig at rest (the idle stance) with the prop's SHIPPED " +
-                "mesh parented to the glue bone using the exact runtime math. Press after any bake.")))
-                BuildFitPreview();
-            EditorGUI.BeginChangeCheck();
-            fitAngles = EditorGUILayout.Vector3Field(new GUIContent("Prop rotation (LIVE, deg)",
-                "Rotates the prop around its glue bone LIVE in the preview below — no bake, no relaunch. When it " +
-                "looks right, press 'Save rotation to game': the value goes to the registry and the plugin applies " +
-                "the SAME rotation at the SAME stage in-game (relaunch to see it; no re-bake, no mod rebuild)."), fitAngles);
-            if (EditorGUI.EndChangeCheck() && fitDraws != null) BuildFitPreview();
-            if (GUILayout.Button(new GUIContent("Save rotation to game",
-                "Writes the live rotation above into the registry (handPropAngles) — the plugin stamps it at load. " +
-                "Relaunch the game to see it; no bake or mod rebuild needed.")))
-            {
-                cur.handPropAngles = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "{0:0.###},{1:0.###},{2:0.###}", fitAngles.x, fitAngles.y, fitAngles.z);
-                SaveOnly();
-            }
+            cur.handPropAngles = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{0:0.###},{1:0.###},{2:0.###}", fitAngles.x, fitAngles.y, fitAngles.z);
+            SaveOnly();
         }
-        // Animate only bones — free text + a Pick that appends a bone-name prefix (grouped, with counts) from the model.
-        using (new EditorGUILayout.HorizontalScope())
-        {
-            cur.animateBones = EditorGUILayout.TextField(new GUIContent("Animate only bones",
-                "Optional. Comma-separated bone-name PREFIXES to keep animation on — e.g. 'prop' keeps the spinning parts " +
-                "and strips camera / body-bob curves that make the model wobble. Use Pick to add a prefix found in the model. " +
-                "Leave EMPTY to keep the whole clip. The frame range is always auto-clamped (kills the ~1s per-loop stall)."), cur.animateBones ?? "");
-            using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
-                if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type prefixes" : null), GUILayout.Width(70)))
-                {
-                    var r = GUILayoutUtility.GetLastRect();
-                    var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
-                    var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
-                    new StringDropdown(new AdvancedDropdownState(), labels, values, "Bone prefixes", p =>
-                    {
-                        var set = (cur.animateBones ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
-                        if (!set.Contains(p)) set.Add(p);
-                        cur.animateBones = string.Join(",", set);
-                        Repaint();
-                    }).Show(r);
-                }
-        }
+    }
+
+    void DrawRigSection()
+    {
+        DrawAnimateBonesRow();
         cur.staticParts = EditorGUILayout.TextField(new GUIContent("Static parts (no bone-bind)",
             "Optional, conversion path only. Comma-separated MESH- or MATERIAL-name substrings kept WEIGHTLESS — they ride " +
             "the root bone statically at their authored position instead of being bone-bound. For rigid decor hung off a " +
@@ -1537,25 +1614,7 @@ public class AnimationLabWindow : EditorWindow
             "Tick it when a rig plays fine in the preview but tears apart / displaces in-game; usually paired with " +
             "Fix 100× OFF. Re-bake after changing."),
             cur.convertRig);
-        // THE RIG ROUTE (step (g) of replacing Blender, 2026-10-14): the same slim done by rig_anim.py in Blender (an FBX per
-        // clip) or by the in-process port (one GLB with every clip; BlenderRigAnimInProcess, held to the script row for row
-        // by tools/riganim_drill.sh). Per recipe, with an editor-wide default that stays Blender until the GLB route has
-        // passed its Unity acceptance (the Bake Tests row): a model can opt in during evaluation, an exception can stay on
-        // Blender after the default flips. A shape the port names goes to Blender whatever is chosen (the bake says so).
-        {
-            string[] routeLabels = { "Editor default", "Blender (rig_anim.py FBX)", "C# in-process (GLB)" };
-            string[] routeKeys = { "", "blender", "csharp" };
-            int ri = Array.IndexOf(routeKeys, (cur.rigRoute ?? "").Trim()); if (ri < 0) ri = 0;
-            ri = EditorGUILayout.Popup(new GUIContent("Rig route (this recipe)", "Which pipeline slims the rig at bake time. Editor default = the setting below. " +
-                "Both routes are kept: the FBX route is the shipped one; the GLB route is the C# port of rig_anim.py (every stage held to Blender by the rig_anim drill), " +
-                "writing one GLB the Factory reads without Blender. A shape the port cannot do goes to Blender anyway, and the Console says why. Re-bake after changing."), ri, routeLabels);
-            cur.rigRoute = routeKeys[ri];
-            string def = EditorPrefs.GetString(UniversalBaker.RigRouteDefaultPref, "blender");
-            int di = def == "csharp" ? 1 : 0;
-            int ndi = EditorGUILayout.Popup(new GUIContent("Rig route (editor default)", "The route a recipe with 'Editor default' takes. Blender until the GLB route passes its Unity acceptance."), di, new[] { "Blender (rig_anim.py FBX)", "C# in-process (GLB)" });
-            if (ndi != di) EditorPrefs.SetString(UniversalBaker.RigRouteDefaultPref, ndi == 1 ? "csharp" : "blender");
-            EditorGUILayout.LabelField(" ", "Effective: " + (UniversalBaker.UseGlbRigRoute(cur.rigRoute) ? "C# in-process (GLB)" : "Blender (rig_anim.py FBX)"), EditorStyles.miniLabel);
-        }
+        DrawRigRoute();
         // AUTO-GROUND WAS RETIRED HERE (2026-09-20): every animated bake now centres the model's box on the origin
         // and drops its lowest point to the skeleton origin, exactly as the static bake does, so there is nothing
         // left to tick. The flying height of a flyer is the Position z dial — the same dial the static path uses.
@@ -1578,12 +1637,60 @@ public class AnimationLabWindow : EditorWindow
         if (!UniversalBaker.BlenderAvailable())
             EditorGUILayout.HelpBox("The animated bake needs Blender (to slim the rig + bake the clip) — it wasn't found. " +
                 "Install Blender or set EditorPrefs 'HAF.BlenderPath' to blender.exe.", MessageType.Warning);
+    }
 
+    void DrawAnimateBonesRow()
+    {
+        // Animate only bones — free text + a Pick that appends a bone-name prefix (grouped, with counts) from the model.
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            cur.animateBones = EditorGUILayout.TextField(new GUIContent("Animate only bones",
+                "Optional. Comma-separated bone-name PREFIXES to keep animation on — e.g. 'prop' keeps the spinning parts " +
+                "and strips camera / body-bob curves that make the model wobble. Use Pick to add a prefix found in the model. " +
+                "Leave EMPTY to keep the whole clip. The frame range is always auto-clamped (kills the ~1s per-loop stall)."), cur.animateBones ?? "");
+            using (new EditorGUI.DisabledScope(animBonePrefixes.Count == 0))
+                if (GUILayout.Button(new GUIContent("Pick", animBonePrefixes.Count == 0 ? "No bones readable from this model (glb/gltf only) — type prefixes" : null), GUILayout.Width(70)))
+                {
+                    var r = GUILayoutUtility.GetLastRect();
+                    var labels = animBonePrefixes.Select(kv => $"{kv.Key}  ({kv.Value} part{(kv.Value == 1 ? "" : "s")})").ToArray();
+                    var values = animBonePrefixes.Select(kv => kv.Key).ToArray();
+                    new StringDropdown(new AdvancedDropdownState(), labels, values, "Bone prefixes", p =>
+                    {
+                        var set = (cur.animateBones ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+                        if (!set.Contains(p)) set.Add(p);
+                        cur.animateBones = string.Join(",", set);
+                        Repaint();
+                    }).Show(r);
+                }
+        }
+    }
+
+    void DrawRigRoute()
+    {
+        // THE RIG ROUTE (step (g) of replacing Blender, 2026-10-14): the same slim done by rig_anim.py in Blender (an FBX per
+        // clip) or by the in-process port (one GLB with every clip; BlenderRigAnimInProcess, held to the script row for row
+        // by tools/riganim_drill.sh). Per recipe, with an editor-wide default that stays Blender until the GLB route has
+        // passed its Unity acceptance (the Bake Tests row): a model can opt in during evaluation, an exception can stay on
+        // Blender after the default flips. A shape the port names goes to Blender whatever is chosen (the bake says so).
+        string[] routeLabels = { "Editor default", "Blender (rig_anim.py FBX)", "C# in-process (GLB)" };
+        string[] routeKeys = { "", "blender", "csharp" };
+        int ri = Array.IndexOf(routeKeys, (cur.rigRoute ?? "").Trim()); if (ri < 0) ri = 0;
+        ri = EditorGUILayout.Popup(new GUIContent("Rig route (this recipe)", "Which pipeline slims the rig at bake time. Editor default = the setting below. " +
+            "Both routes are kept: the FBX route is the shipped one; the GLB route is the C# port of rig_anim.py (every stage held to Blender by the rig_anim drill), " +
+            "writing one GLB the Factory reads without Blender. A shape the port cannot do goes to Blender anyway, and the Console says why. Re-bake after changing."), ri, routeLabels);
+        cur.rigRoute = routeKeys[ri];
+        string def = EditorPrefs.GetString(UniversalBaker.RigRouteDefaultPref, "blender");
+        int di = def == "csharp" ? 1 : 0;
+        int ndi = EditorGUILayout.Popup(new GUIContent("Rig route (editor default)", "The route a recipe with 'Editor default' takes. Blender until the GLB route passes its Unity acceptance."), di, new[] { "Blender (rig_anim.py FBX)", "C# in-process (GLB)" });
+        if (ndi != di) EditorPrefs.SetString(UniversalBaker.RigRouteDefaultPref, ndi == 1 ? "csharp" : "blender");
+        EditorGUILayout.LabelField(" ", "Effective: " + (UniversalBaker.UseGlbRigRoute(cur.rigRoute) ? "C# in-process (GLB)" : "Blender (rig_anim.py FBX)"), EditorStyles.miniLabel);
+    }
+
+    void DrawLegacyBehaviorSection()
+    {
         // --- Behavior (LEGACY single-clip runtime flags — superseded by the state machine and HIDDEN whenever
         //     State-driven is ON: the two are mutually exclusive, and dead sliders confuse. Full removal is staged
         //     for after the TowedGunHowitzers migration is verified in-game (the last user of this path). ---
-        if (!cur.animStateDriven)
-        {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Behavior (legacy single-clip)", EditorStyles.miniBoldLabel);
         cur.fireOnAttack = EditorGUILayout.Toggle(new GUIContent("Fire on attack (play once)",
@@ -1609,8 +1716,10 @@ public class AnimationLabWindow : EditorWindow
                 "Speed multiplier on the recoil-on-fire kickback (needs Deploy-when-stopped + Fire-on-attack): 1 = the clip " +
                 "tail's authored speed."),
                 cur.recoilSpeed <= 0f ? 1f : cur.recoilSpeed, 0.25f, 8f);
-        }
+    }
 
+    void DrawBakeSection(bool hasModel)
+    {
         // --- Bake / Save ---
         EditorGUILayout.Space();
         // BAKE LOCK: protects an in-game-VERIFIED bake from accidental regeneration when the shared tooling has
@@ -1642,108 +1751,119 @@ public class AnimationLabWindow : EditorWindow
             EditorGUILayout.HelpBox("This entry has no baked assets and no model file — open it in the Model Factory to set the file, then bake.", MessageType.Warning);
         if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
         EditorGUILayout.HelpBox("Registry (source): " + ModelRegistry.SourcePath + "  ·  deploys to the BepInEx artifact on every Save", MessageType.None);
+    }
+
+    void DrawPreviewSection()
+    {
         // --- FIT PREVIEW (model + hand prop, glued as in-game; own camera => real zoom) ---
-        if (fitDraws != null)
+        DrawPreviewHeader();
+        // --- PLAY THE CLIP: pick a baked role clip and watch it run, TEXTURED, in this same view. The raw-model
+        // ▶ picker scrubs the SOURCE untextured (where a wheel's rotation is invisible — user report); this plays
+        // what was actually baked. Restored after a domain reload at Layout, when `cur` is loaded again.
+        var roles = FitRoles();
+        if (roles.Count > 0)
         {
-            EditorGUILayout.Space();
+            if (fitAnimInst == null && !string.IsNullOrEmpty(fitAnimRole) && Event.current.type == EventType.Layout)
+                BuildAnimPreview(fitAnimRole);
+            DrawClipPlayer(roles);
+        }
+        var rect = GUILayoutUtility.GetRect(200, 360, GUILayout.ExpandWidth(true));
+        DrawFitPreview(rect);
+    }
+
+    void DrawPreviewHeader()
+    {
+        EditorGUILayout.Space();
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            EditorGUILayout.LabelField(
+                (string.IsNullOrEmpty((cur.handPropGuid ?? "").Trim())
+                    ? "Model preview  (drag = orbit · middle/right-drag = pan · scroll = zoom"
+                    : "Fit preview — model + hand prop  (drag = orbit · middle/right-drag = pan · scroll = zoom")
+                + (fitGrounded ? " · arrow = forward)" : ")")
+                + (cur != null && cur.position != Vector3.zero ? "  · Position offset shown LIVE (runtime-applied, no bake needed)" : ""),
+                EditorStyles.miniBoldLabel);
+            bool skinOn = GUILayout.Toggle(fitSkin, new GUIContent("Skin",
+                "Wear the entry's skin PNG with its adjustments (brightness, desaturate, tint) - the retexture the plugin draws in game - instead of the bake atlas. " +
+                "Needs a Texture file on this entry and the PNG in the pack's skins/ folder; otherwise the atlas shows."), GUILayout.Width(48));
+            if (skinOn != fitSkin) { fitSkin = skinOn; ReloadPreviewsForSkin(); }
+            if (fitGrounded)
+            {
+                fitRefMan = GUILayout.Toggle(fitRefMan, new GUIContent("Ref man",
+                    $"Draw a human figure at in-game pawn height ({ModelFactoryWindow.HumanRefHeight:0.0}u) beside the model — the size reference (shared with the Factory preview)."), GUILayout.Width(66));
+                if (fitRefMan)
+                {
+                    fitRefManPos.x = EditorGUILayout.FloatField(fitRefManPos.x, GUILayout.Width(38));
+                    fitRefManPos.y = EditorGUILayout.FloatField(fitRefManPos.y, GUILayout.Width(38));
+                }
+            }
+            if (GUILayout.Button(new GUIContent("Center", "Re-center the view on the model (resets pan + zoom; keeps the orbit angle)"), GUILayout.Width(60)))
+            { fitPan = Vector2.zero; fitZoom = 1.4f; Repaint(); }
+        }
+        if (!string.IsNullOrEmpty(fitSkinNote)) EditorGUILayout.LabelField(fitSkinNote, EditorStyles.miniLabel);
+    }
+
+    // Two rows: the clip with its time and speed, and the elevation slider. Both with the narrow label width.
+    void DrawClipPlayer(List<(string label, string dir)> roles)
+    {
+        // THIS WINDOW RUNS A ~240px labelWidth (set once at the top for the settings columns). A Popup whose
+        // total Width is 240 then has NOTHING left for its field: it drew as an empty box with a bare arrow
+        // ("how do I play the clip?" — user, 2026-08-22). Narrow the label for these rows, restore it after.
+        float lwRow = EditorGUIUtility.labelWidth;
+        EditorGUIUtility.labelWidth = 96;
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            var labels = new List<string> { "Rest pose (no clip)" };
+            foreach (var r in roles) labels.Add("▶ " + r.label);
+            int idx = string.IsNullOrEmpty(fitAnimRole) ? 0 : roles.FindIndex(r => r.dir == fitAnimRole) + 1;
+            if (idx < 0) idx = 0;
+            // "Play in preview", not "Play clip": the Model-file row's ▶ Play clip button opens the RAW-source
+            // scrubber — two different things, and the shared name is half of why this one wasn't found.
+            int pick = EditorGUILayout.Popup(new GUIContent("Play in preview",
+                "Play a BAKED role clip here, textured and skinned — the honest preview of what the game will play " +
+                "(the Model-file row's ▶ Play clip scrubs the untextured RAW source, where a rolling wheel is invisible). " +
+                "Re-Bake to refresh after changing a clip range."), idx, labels.ToArray(), GUILayout.Width(300));
+            if (pick != idx) BuildAnimPreview(pick == 0 ? null : roles[pick - 1].dir);
+            using (new EditorGUI.DisabledScope(fitAnimInst == null || fitAnimClip == null || fitAnimClip.length <= 0.01f))
+            {
+                if (GUILayout.Button(new GUIContent(fitAnimPlaying ? "Pause" : "Play", "Freeze the clip to inspect a pose"), GUILayout.Width(52)))
+                { fitAnimPlaying = !fitAnimPlaying; fitAnimTick = EditorApplication.timeSinceStartup; Repaint(); }
+                float len = fitAnimClip != null ? Mathf.Max(fitAnimClip.length, 0.01f) : 1f;
+                float t = GUILayout.HorizontalSlider(Mathf.Clamp(fitAnimT, 0f, len), 0f, len, GUILayout.MinWidth(60));
+                if (!Mathf.Approximately(t, fitAnimT)) { fitAnimT = t; fitAnimPlaying = false; Repaint(); }   // scrubbing pauses — that's what scrubbing is for
+                GUILayout.Label(fitAnimClip != null ? $"{fitAnimT:0.00}/{len:0.00}s" : "—", GUILayout.Width(76));
+                float lw = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 42;
+                fitAnimSpeed = EditorGUILayout.Slider(new GUIContent("Speed", "Playback speed — slow a 0.5 s wheel loop down to judge the roll"), fitAnimSpeed, 0.1f, 2f, GUILayout.Width(130));
+                EditorGUIUtility.labelWidth = lw;
+            }
+        }
+        // THE ELEVATION SLIDER (2026-09-26): raise the gun here, from resting to the configured max, applied as the
+        // runtime applies it (bone, axis, negated angle) - the check for "is the elevation axis the right one?"
+        // that used to need a relaunch. Shown once an elevation is dialled; it loads the first baked role when
+        // no clip is in the preview, since the rest-pose draw list has no bones to turn.
+        if (cur != null && cur.gunElevMax != 0f)
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField(
-                    (string.IsNullOrEmpty((cur.handPropGuid ?? "").Trim())
-                        ? "Model preview  (drag = orbit · middle/right-drag = pan · scroll = zoom"
-                        : "Fit preview — model + hand prop  (drag = orbit · middle/right-drag = pan · scroll = zoom")
-                    + (fitGrounded ? " · arrow = forward)" : ")")
-                    + (cur != null && cur.position != Vector3.zero ? "  · Position offset shown LIVE (runtime-applied, no bake needed)" : ""),
-                    EditorStyles.miniBoldLabel);
-                bool skinOn = GUILayout.Toggle(fitSkin, new GUIContent("Skin",
-                    "Wear the entry's skin PNG with its adjustments (brightness, desaturate, tint) - the retexture the plugin draws in game - instead of the bake atlas. " +
-                    "Needs a Texture file on this entry and the PNG in the pack's skins/ folder; otherwise the atlas shows."), GUILayout.Width(48));
-                if (skinOn != fitSkin) { fitSkin = skinOn; ReloadPreviewsForSkin(); }
-                if (fitGrounded)
+                float was = fitElevFrac;
+                float lwE = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 96;
+                fitElevFrac = EditorGUILayout.Slider(new GUIContent("Elevation",
+                    "Raise the gun in this preview from resting (0) to 'Gun elevation — max' (the right end), on the bone " +
+                    "and the axis the game will use: the Turret bone if set, else the Gun bone, turned about the Elevation " +
+                    "axis by the runtime's angle (negated, so a positive max raises). If the barrel swings sideways, pick " +
+                    "another axis; if it dips, flip the sign of the max. Composed onto the playing clip, as in the game."),
+                    fitElevFrac, 0f, 1f, GUILayout.Width(300));
+                EditorGUIUtility.labelWidth = lwE;
+                if (!Mathf.Approximately(was, fitElevFrac))
                 {
-                    fitRefMan = GUILayout.Toggle(fitRefMan, new GUIContent("Ref man",
-                        $"Draw a human figure at in-game pawn height ({ModelFactoryWindow.HumanRefHeight:0.0}u) beside the model — the size reference (shared with the Factory preview)."), GUILayout.Width(66));
-                    if (fitRefMan)
-                    {
-                        fitRefManPos.x = EditorGUILayout.FloatField(fitRefManPos.x, GUILayout.Width(38));
-                        fitRefManPos.y = EditorGUILayout.FloatField(fitRefManPos.y, GUILayout.Width(38));
-                    }
+                    if (fitAnimInst == null && roles.Count > 0) BuildAnimPreview(roles[0].dir);   // the skinned instance is what turns
+                    Repaint();
                 }
-                if (GUILayout.Button(new GUIContent("Center", "Re-center the view on the model (resets pan + zoom; keeps the orbit angle)"), GUILayout.Width(60)))
-                { fitPan = Vector2.zero; fitZoom = 1.4f; Repaint(); }
+                string angle = FormattableString.Invariant($"{AnimationLabRules.ElevationAngle(cur.gunElevMax, fitElevFrac):0.#}° of {-cur.gunElevMax:0.#}°");
+                GUILayout.Label(fitAnimInst == null ? "(pick a clip, or move the slider, to see it)"
+                              : fitElevBone != null ? $"{angle} · {fitElevNote} · axis {cur.gunElevAxis} ({(cur.gunElevAxis == 1 ? "Y" : cur.gunElevAxis == 2 ? "Z" : "X")})"
+                              : "cannot elevate: " + fitElevNote, EditorStyles.miniLabel);
             }
-            if (!string.IsNullOrEmpty(fitSkinNote)) EditorGUILayout.LabelField(fitSkinNote, EditorStyles.miniLabel);
-            // --- PLAY THE CLIP: pick a baked role clip and watch it run, TEXTURED, in this same view. The raw-model
-            // ▶ picker scrubs the SOURCE untextured (where a wheel's rotation is invisible — user report); this plays
-            // what was actually baked. Restored after a domain reload at Layout, when `cur` is loaded again.
-            var roles = FitRoles();
-            if (roles.Count > 0)
-            {
-                if (fitAnimInst == null && !string.IsNullOrEmpty(fitAnimRole) && Event.current.type == EventType.Layout)
-                    BuildAnimPreview(fitAnimRole);
-                // THIS WINDOW RUNS A ~240px labelWidth (set once at the top for the settings columns). A Popup whose
-                // total Width is 240 then has NOTHING left for its field: it drew as an empty box with a bare arrow
-                // ("how do I play the clip?" — user, 2026-08-22). Narrow the label for this row, restore it after.
-                float lwRow = EditorGUIUtility.labelWidth;
-                EditorGUIUtility.labelWidth = 96;
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    var labels = new List<string> { "Rest pose (no clip)" };
-                    foreach (var r in roles) labels.Add("▶ " + r.label);
-                    int idx = string.IsNullOrEmpty(fitAnimRole) ? 0 : roles.FindIndex(r => r.dir == fitAnimRole) + 1;
-                    if (idx < 0) idx = 0;
-                    // "Play in preview", not "Play clip": the Model-file row's ▶ Play clip button opens the RAW-source
-                    // scrubber — two different things, and the shared name is half of why this one wasn't found.
-                    int pick = EditorGUILayout.Popup(new GUIContent("Play in preview",
-                        "Play a BAKED role clip here, textured and skinned — the honest preview of what the game will play " +
-                        "(the Model-file row's ▶ Play clip scrubs the untextured RAW source, where a rolling wheel is invisible). " +
-                        "Re-Bake to refresh after changing a clip range."), idx, labels.ToArray(), GUILayout.Width(300));
-                    if (pick != idx) BuildAnimPreview(pick == 0 ? null : roles[pick - 1].dir);
-                    using (new EditorGUI.DisabledScope(fitAnimInst == null || fitAnimClip == null || fitAnimClip.length <= 0.01f))
-                    {
-                        if (GUILayout.Button(new GUIContent(fitAnimPlaying ? "Pause" : "Play", "Freeze the clip to inspect a pose"), GUILayout.Width(52)))
-                        { fitAnimPlaying = !fitAnimPlaying; fitAnimTick = EditorApplication.timeSinceStartup; Repaint(); }
-                        float len = fitAnimClip != null ? Mathf.Max(fitAnimClip.length, 0.01f) : 1f;
-                        float t = GUILayout.HorizontalSlider(Mathf.Clamp(fitAnimT, 0f, len), 0f, len, GUILayout.MinWidth(60));
-                        if (!Mathf.Approximately(t, fitAnimT)) { fitAnimT = t; fitAnimPlaying = false; Repaint(); }   // scrubbing pauses — that's what scrubbing is for
-                        GUILayout.Label(fitAnimClip != null ? $"{fitAnimT:0.00}/{len:0.00}s" : "—", GUILayout.Width(76));
-                        float lw = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 42;
-                        fitAnimSpeed = EditorGUILayout.Slider(new GUIContent("Speed", "Playback speed — slow a 0.5 s wheel loop down to judge the roll"), fitAnimSpeed, 0.1f, 2f, GUILayout.Width(130));
-                        EditorGUIUtility.labelWidth = lw;
-                    }
-                }
-                // THE ELEVATION SLIDER (2026-09-26): raise the gun here, from resting to the configured max, applied as the
-                // runtime applies it (bone, axis, negated angle) - the check for "is the elevation axis the right one?"
-                // that used to need a relaunch. Shown once an elevation is dialled; it loads the first baked role when
-                // no clip is in the preview, since the rest-pose draw list has no bones to turn.
-                if (cur != null && cur.gunElevMax != 0f)
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        float was = fitElevFrac;
-                        float lwE = EditorGUIUtility.labelWidth; EditorGUIUtility.labelWidth = 96;
-                        fitElevFrac = EditorGUILayout.Slider(new GUIContent("Elevation",
-                            "Raise the gun in this preview from resting (0) to 'Gun elevation — max' (the right end), on the bone " +
-                            "and the axis the game will use: the Turret bone if set, else the Gun bone, turned about the Elevation " +
-                            "axis by the runtime's angle (negated, so a positive max raises). If the barrel swings sideways, pick " +
-                            "another axis; if it dips, flip the sign of the max. Composed onto the playing clip, as in the game."),
-                            fitElevFrac, 0f, 1f, GUILayout.Width(300));
-                        EditorGUIUtility.labelWidth = lwE;
-                        if (!Mathf.Approximately(was, fitElevFrac))
-                        {
-                            if (fitAnimInst == null && roles.Count > 0) BuildAnimPreview(roles[0].dir);   // the skinned instance is what turns
-                            Repaint();
-                        }
-                        string angle = FormattableString.Invariant($"{AnimationLabRules.ElevationAngle(cur.gunElevMax, fitElevFrac):0.#}° of {-cur.gunElevMax:0.#}°");
-                        GUILayout.Label(fitAnimInst == null ? "(pick a clip, or move the slider, to see it)"
-                                      : fitElevBone != null ? $"{angle} · {fitElevNote} · axis {cur.gunElevAxis} ({(cur.gunElevAxis == 1 ? "Y" : cur.gunElevAxis == 2 ? "Z" : "X")})"
-                                      : "cannot elevate: " + fitElevNote, EditorStyles.miniLabel);
-                    }
-                EditorGUIUtility.labelWidth = lwRow;
-            }
-            var rect = GUILayoutUtility.GetRect(200, 360, GUILayout.ExpandWidth(true));
-            DrawFitPreview(rect);
-        }
-        EditorGUILayout.EndScrollView();
+        EditorGUIUtility.labelWidth = lwRow;
     }
 
     // ENFORCED OWNERSHIP: a bake/save from this window rebases onto the FRESHEST registry entry and applies only the
