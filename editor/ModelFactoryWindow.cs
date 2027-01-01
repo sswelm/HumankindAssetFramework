@@ -893,6 +893,8 @@ public class ModelFactoryWindow : EditorWindow
         if (selected < 0) selected = 0;
     }
 
+    // The window from top to bottom: each row and section is a method of its own, most of them right below in the order they
+    // are drawn. Tests/ModelFactoryGuiTests.cs holds what the window draws as a list, and says how to change it.
     void OnGUI()
     {
         scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -906,6 +908,35 @@ public class ModelFactoryWindow : EditorWindow
         DrawSettings();
         EditorGUILayout.Space();
 
+        DrawEntryRow();
+        DrawRegistryNotices();
+        EditorGUILayout.Space();
+
+        DrawNameRows();
+        var saved = ModelRegistry.Load();
+        DrawCollisionWarnings(saved);
+        DrawModelFileRow();
+
+        DrawAnimationSection();
+        DrawTransformSection();
+        DrawSourceGeometrySection();
+        DrawShadingSection();
+        DrawSkinSettings();
+        DrawAtlasSettings(saved);
+        DrawRuntimeSection();
+        DrawFlightSection();
+        DrawImportSection();
+        DrawBakeRow();
+
+        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
+        DrawPreview();
+        DrawFooter();
+        EditorGUILayout.EndScrollView();
+    }
+
+    // Which entry the form holds: the list, Refresh, Clone, Remove and Undo remove.
+    void DrawEntryRow()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             int sel = EditorGUILayout.Popup("3D resource", selected, existing);
@@ -921,177 +952,15 @@ public class ModelFactoryWindow : EditorWindow
             // own bake) and the bake lock never travels (a clone is unbaked by definition).
             using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(cur.resourceName)))
                 if (GUILayout.Button(new GUIContent("Clone", "Copy the loaded entry into a NEW unsaved entry: same recipe, blank Pawn description, name + 'Clone', no baked assets, no bake lock. Nothing is written until you Bake or Save."), GUILayout.Width(60)))
-                {
-                    // STALE-FORM WARNING (2026-09-13, the LightCruisers clone): Clone copies THIS WINDOW'S FORM —
-                    // deliberately, so cloning work-in-progress is possible — but when another window (the
-                    // Animation Lab) has since saved different values for the same entry, the form is silently
-                    // outdated and the clone inherits stale settings (the swapped-reference steamer). Say so.
-                    string curJson = JsonUtility.ToJson(cur);
-                    var savedRow = !string.IsNullOrEmpty(loadedName) ? ModelRegistry.Load().FirstOrDefault(x => x.resourceName == loadedName) : null;
-                    bool formStale = savedRow != null && JsonUtility.ToJson(savedRow) != curJson;
-                    var clone = JsonUtility.FromJson<ModelDef>(curJson);
-                    clone.resourceName = "";     // name the clone yourself — and an unnamed clone can't Bake/Save, so the source can never be overwritten by accident
-                    clone.pawnDescription = "";
-                    clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.pageAtlas = new int[4]; clone.clip = new int[4];   // pageAtlas: four zeros name no texture (TexturePageRules.PageGuid), and the hand-list gate reads this line by its `new int[4]`
-                    clone.clipMove = new int[4]; clone.clipAfter = new int[4]; clone.clipAttack = new int[4]; clone.clipCombat = new int[4];
-                    // EVERY int[4] guid in ModelDef must be listed here — a clone owns no assets until its own bake,
-                    // and an inherited guid silently points the clone at the SOURCE's ClipCollection. clipIdleAlt2
-                    // was missing from this list (caught 2026-08-22 by asking "no hidden guids?" and counting the
-                    // fields rather than trusting the list). If you add a guid field to ModelDef, add it here too.
-                    clone.clipPreMove = new int[4]; clone.clipIdle = new int[4];
-                    clone.clipIdleAlt = new int[4]; clone.clipIdleAlt2 = new int[4];
-                    clone.bakedUtc = "";         // nor a bake date: the clone has no bake
-                    clone.bakedRev = "";         // nor the commit a bake was made with
-                    clone.bakeLocked = false; clone.disabled = false;
-                    cur = clone; selected = 0; sel = 0; GUI.FocusControl(null);   // sel too — else the popup-apply below reads the stale index as a "selection change" and reloads the source entry right over the clone
-                    formDiffersFromRegistry = false;   // the banner is about a SAVED entry's form; a clone is unsaved by definition (and the banner's Reload would wipe it)
-                    loadedName = "";                   // no registry identity until first Save/Bake
-                    status = formStale
-                        ? "Cloned — ⚠ this window's form DIFFERS from the saved entry (another window saved changes since it loaded): the clone copied the FORM as shown. If you wanted the saved recipe, discard this clone, reselect the source entry (reloads it), and Clone again."
-                        : "Cloned — set a Resource name and Pawn description, then Bake. Nothing saved yet.";
-                }
+                { CloneForm(); sel = 0; }   // sel too — else the popup-apply below reads the stale index as a "selection change" and reloads the source entry right over the clone
             // Remove the selected registry entry (disabled on <New>). Prompts, then drops it from haf_models.json.
             using (new EditorGUI.DisabledScope(selected <= 0))
                 if (GUILayout.Button("Remove", GUILayout.Width(70)))
-                {
-                    // E2: key on the SELECTED entry, NOT the (possibly edited) resource-name text field. Keying on the
-                    // text field meant editing the name then Remove would delete a DIFFERENT model — or nothing — while
-                    // still reporting "Removed". Also branch the status on Remove's actual result.
-                    var name = selected > 0 && selected < existing.Length ? existing[selected] : null;
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        // ONE dialog with the delete question built in (was two sequential modals — the second could be
-                        // missed, and once the entry was gone it could NEVER be re-triggered, leaving orphan baked assets
-                        // with no in-editor cleanup). DisplayDialogComplex → 0 = ok / 1 = cancel / 2 = alt.
-                        // A same-named district layers on this model's outputs (reads _Atlas, overwrites the atlas
-                        // trio with processed versions) — say so IN the dialog, before the decision, not in a
-                        // console line after it.
-                        string districtNote = "";
-                        try
-                        {
-                            var districts = DistrictRegistry.Load();
-                            if (DistrictRegistry.LastLoadFailed)   // not "no district uses it": it couldn't be checked
-                                districtNote = $"\n\nNOTE: it could not be checked whether a district builds on this model — the district registry {DistrictRegistry.LastLoadProblem}.";
-                            else if (districts.Any(d => string.Equals(d.resourceName, name, StringComparison.OrdinalIgnoreCase)))
-                                districtNote = $"\n\nNOTE: district '{name}' BUILDS ON this model's baked outputs — deleting the files breaks that district until it is re-baked.";
-                        }
-                        catch { /* advisory only — a corrupt district registry must not block Remove */ }
-                        int choice = EditorUtility.DisplayDialogComplex("Remove model",
-                            $"Remove '{name}' from the registry? The plugin will stop injecting it on next launch.{districtNote}\n\n" +
-                            "Also delete its BAKED assets (skeleton, atlas, clips, pose data, mesh, prefab) from " +
-                            "Assets/Resources? Only the baker's own outputs are deleted — unit portraits and other " +
-                            "unit-side files are never touched, and the FactorySource working folder is left alone.",
-                            "Remove + delete files",   // 0
-                            "Cancel",                  // 1
-                            "Remove, keep files");     // 2
-                        if (choice != 1)   // 0 or 2 = remove (1 = cancel)
-                        {
-                            // RECYCLE-BIN SNAPSHOT (2026-08-17 drill finding): Remove guarantees its OWN undo — the
-                            // entry's JSON + (when deleting files) the exact baked-output whitelist are copied to
-                            // <backup root>/_removed_<ts>_<name>/ BEFORE anything is touched. If the snapshot can't
-                            // be taken, the remove is ABORTED (never destroy what can't be restored).
-                            // The folder name is the resource name made safe as ONE segment (BackupRules, review of PR #102,
-                            // fourth round): the name comes straight from the registry's JSON, and one with separators or
-                            // `..` in it used to build a path outside the backup root - and then be deleted recursively.
-                            string backupRoot = EditorPrefs.GetString("HAF.Backup.Dest", "D:/HAF_Backups");
-                            // A NAME WITH PATH COMPONENTS IS NOT REMOVED AT ALL (sixth round): the output copy and sweep build
-                            // Assets/Resources paths from the name as it is, and `..\..\target` reached outside the backup
-                            // root. Such an entry is fixed by hand in pack.json, never touched by name here.
-                            if (!BackupRules.IsPlainName(name))
-                            {
-                                status = $"Remove ABORTED — '{name}' contains path characters, so its files can't be located safely. Edit the entry's resourceName in pack.json by hand, then retry. Nothing was removed.";
-                                GUIUtility.ExitGUI();
-                            }
-                            // …and a folder RESERVED for this click alone (fifth and sixth rounds): the stamp is to the second
-                            // and safe names can collide, and "exists, then create" let two editors pick the same free name -
-                            // then one's refused remove cleaned up the other's undo. TryReserveFolder is atomic: a private
-                            // temp folder renamed into place, and the rename fails when the name is taken.
-                            string undoDir = null;
-                            try
-                            {
-                                var defSnap = ModelRegistry.Load().FirstOrDefault(d => d.resourceName == name);
-                                if (ModelRegistry.LastLoadFailed) { status = $"Remove ABORTED — the registry {ModelRegistry.LastLoadProblem}. Nothing was removed."; GUIUtility.ExitGUI(); }
-                                if (defSnap == null) { status = $"Remove ABORTED — '{name}' not found in the registry (refresh and retry)."; GUIUtility.ExitGUI(); }
-                                undoDir = BackupRules.ReserveFolder(backupRoot, BackupRules.SnapshotFolderName(DateTime.Now.ToString("yyyy-MM-dd_HHmmss"), name), CheckedReplace.TryReserveFolder);
-                                // ATTEMPTED FIRST, REMOVED ONLY WHEN PROVEN: the snapshot carries a marker from the start, and only
-                                // a remove that happened takes it off. A refused save, an unsettled one, a crash half way, a
-                                // cleanup that fails - all leave the marker, and the Backup window shows such a snapshot as a
-                                // removal that did not happen rather than as a removed model with a one-click Restore.
-                                File.WriteAllText(Path.Combine(undoDir, BackupRules.AttemptedMarker),
-                                    $"The removal of '{name}' this snapshot was taken for is NOT proven to have happened.\n" +
-                                    "The entry and its baked files may still be live; restoring this copy over them would overwrite newer work.\n" +
-                                    "The Model Factory removes this file only after the registry save that dropped the entry went through.\n");
-                                File.WriteAllText(Path.Combine(undoDir, "entry.json"), JsonUtility.ToJson(defSnap, true));
-                                if (choice == 0) UniversalBaker.CopyAllOutputs(name, undoDir);
-                            }
-                            catch (ExitGUIException) { throw; }   // the ABORTED exits above, not a failed snapshot: keep their status
-                            catch (Exception ex)
-                            {
-                                // a folder this click reserved but could not fill is its own to delete: nothing was removed
-                                if (undoDir != null && BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)) { try { Directory.Delete(undoDir, true); } catch { } }
-                                status = $"Remove ABORTED — could not take the undo snapshot ({ex.Message}). Nothing was removed.";
-                                GUIUtility.ExitGUI();
-                            }
-                            var result = ModelRegistry.RemoveEntry(name);
-                            bool removed = result == RegistryRules.RemoveResult.Removed;
-                            // "Undo remove" is offered ONLY after a remove that happened (review of PR #102). Not after a
-                            // refused one - it would restore an entry never taken away. And not after an unsettled one
-                            // (third round): another writer's NEWER version may be the active one, and the undo overwrites
-                            // the baked files and upserts this older snapshot over it. That case is the user's to judge -
-                            // the status names the snapshot and the Backup window's manual Restore.
-                            bool unknown = result == RegistryRules.RemoveResult.Unknown;
-                            string cleanup = "";   // what became of the snapshot when that is not the obvious thing
-                            if (removed)
-                            {
-                                lastRemovedName = name; lastRemovedSnap = undoDir;
-                                // proven removed: the marker comes off, and the snapshot IS a removed model's now
-                                try { File.Delete(Path.Combine(undoDir, BackupRules.AttemptedMarker)); }
-                                catch (Exception ex) { cleanup = $" Its undo snapshot still carries the 'not proven removed' marker ({ex.Message}); the Backup window says so, and Restore checks the registry either way."; }
-                            }
-                            else if (!unknown)
-                            {
-                                // Certainly NOT removed: this click's own copy, and the entry and files are still live, so the
-                                // snapshot goes - but ONLY a folder that resolves to a snapshot directly inside the backup root
-                                // (BackupRules; a name built to escape the root resolved outside it), and if it can't go, it keeps
-                                // its marker and the status says where it is. After an unsettled remove it stays: it may be the
-                                // only copy of the entry.
-                                if (!BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir))
-                                    cleanup = $" Its snapshot '{Path.GetFileName(undoDir)}' was NOT deleted — it does not resolve to a snapshot inside the backup root; it keeps its 'not proven removed' marker.";
-                                else
-                                {
-                                    try { Directory.Delete(undoDir, true); }
-                                    catch (Exception ex)
-                                    {
-                                        cleanup = $" Its snapshot '{Path.GetFileName(undoDir)}' could not be deleted ({ex.Message}); it keeps its 'not proven removed' marker — " +
-                                                  "the Backup window shows it as a removal that did not happen, and Restore refuses to overwrite the live entry without asking.";
-                                    }
-                                }
-                            }
-                            // sel = 0 too: the popup-apply below reads a stale `sel` as a "selection change" and
-                            // reloads existing[sel] on the SHRUNKEN list. Everything else — form reset, preview
-                            // clear, coherence flag — is the FUNNEL's job (SelectEntry -> OnSelectResource): the
-                            // 08-16..18 stale-window family were each one of these surfaces forgotten at one site.
-                            sel = 0; RefreshList(); SelectEntry(0);
-                            status = removed ? $"Removed '{name}' from the registry."
-                                   : result == RegistryRules.RemoveResult.NotPresent ? $"'{name}' was not in the registry — nothing removed."
-                                   : unknown ? $"Remove could NOT be confirmed — the registry may or may not still hold '{name}' (see the Console). " +
-                                               "Its files were not deleted. Check the list once it refreshes: if the entry is gone and shouldn't be, its snapshot is " +
-                                               $"'{Path.GetFileName(undoDir)}' in Tools ▸ HAF ▸ Backup and Restore — compare before restoring, that Restore also copies the baked files back."
-                                   : $"Remove FAILED — nothing was removed and no files were deleted (see the Console).";
-                            status += cleanup;
-                            // Curated asset cleanup (2026-07-27, the lost-portrait lesson): delete the BAKED outputs via
-                            // the exact whitelist ONLY — never a name wildcard, because unit-side files share the prefix
-                            // (a manual 'rm <name>*' once deleted the AntiTank Halftrack's card portrait '<name>512.png'
-                            // — magenta unit card). Portraits/UI images are never touched.
-                            if (removed && choice == 0)
-                            {
-                                UniversalBaker.SweepAllOutputs(name);
-                                AssetDatabase.Refresh();
-                                status += " Baked assets deleted (whitelisted outputs only).";
-                            }
-                        }
-                    }
-                }
+                    // sel = 0 too: the popup-apply below reads a stale `sel` as a "selection change" and
+                    // reloads existing[sel] on the SHRUNKEN list. Everything else — form reset, preview
+                    // clear, coherence flag — is the FUNNEL's job (SelectEntry -> OnSelectResource): the
+                    // 08-16..18 stale-window family were each one of these surfaces forgotten at one site.
+                    if (RemoveSelectedEntry()) sel = 0;
             // UNDO REMOVE (2026-08-17 drill, user-designed placement: "a restore button where the deletion button
             // is"): visible only after a remove this session; restores the entry + its baked outputs from the
             // _removed_ snapshot the Remove took. Survives a domain reload ([SerializeField] fields).
@@ -1100,6 +969,183 @@ public class ModelFactoryWindow : EditorWindow
                 { UndoRemove(); GUIUtility.ExitGUI(); }
             if (sel != selected) SelectEntry(sel);
         }
+    }
+
+    void CloneForm()
+    {
+        // STALE-FORM WARNING (2026-09-13, the LightCruisers clone): Clone copies THIS WINDOW'S FORM —
+        // deliberately, so cloning work-in-progress is possible — but when another window (the
+        // Animation Lab) has since saved different values for the same entry, the form is silently
+        // outdated and the clone inherits stale settings (the swapped-reference steamer). Say so.
+        string curJson = JsonUtility.ToJson(cur);
+        var savedRow = !string.IsNullOrEmpty(loadedName) ? ModelRegistry.Load().FirstOrDefault(x => x.resourceName == loadedName) : null;
+        bool formStale = savedRow != null && JsonUtility.ToJson(savedRow) != curJson;
+        var clone = JsonUtility.FromJson<ModelDef>(curJson);
+        clone.resourceName = "";     // name the clone yourself — and an unnamed clone can't Bake/Save, so the source can never be overwritten by accident
+        clone.pawnDescription = "";
+        clone.skel = new int[4]; clone.atlas = new int[4]; clone.tintMask = new int[4]; clone.pageAtlas = new int[4]; clone.clip = new int[4];   // pageAtlas: four zeros name no texture (TexturePageRules.PageGuid), and the hand-list gate reads this line by its `new int[4]`
+        clone.clipMove = new int[4]; clone.clipAfter = new int[4]; clone.clipAttack = new int[4]; clone.clipCombat = new int[4];
+        // EVERY int[4] guid in ModelDef must be listed here — a clone owns no assets until its own bake,
+        // and an inherited guid silently points the clone at the SOURCE's ClipCollection. clipIdleAlt2
+        // was missing from this list (caught 2026-08-22 by asking "no hidden guids?" and counting the
+        // fields rather than trusting the list). If you add a guid field to ModelDef, add it here too.
+        clone.clipPreMove = new int[4]; clone.clipIdle = new int[4];
+        clone.clipIdleAlt = new int[4]; clone.clipIdleAlt2 = new int[4];
+        clone.bakedUtc = "";         // nor a bake date: the clone has no bake
+        clone.bakedRev = "";         // nor the commit a bake was made with
+        clone.bakeLocked = false; clone.disabled = false;
+        cur = clone; selected = 0; GUI.FocusControl(null);
+        formDiffersFromRegistry = false;   // the banner is about a SAVED entry's form; a clone is unsaved by definition (and the banner's Reload would wipe it)
+        loadedName = "";                   // no registry identity until first Save/Bake
+        status = formStale
+            ? "Cloned — ⚠ this window's form DIFFERS from the saved entry (another window saved changes since it loaded): the clone copied the FORM as shown. If you wanted the saved recipe, discard this clone, reselect the source entry (reloads it), and Clone again."
+            : "Cloned — set a Resource name and Pawn description, then Bake. Nothing saved yet.";
+    }
+
+    // True when it asked the registry and put the window back on <New> (`status` says whether the entry is gone); false when
+    // the person cancelled or nothing was selected. A removal called off before that ends the pass (ExitGUI).
+    bool RemoveSelectedEntry()
+    {
+        // E2: key on the SELECTED entry, NOT the (possibly edited) resource-name text field. Keying on the
+        // text field meant editing the name then Remove would delete a DIFFERENT model — or nothing — while
+        // still reporting "Removed". Also branch the status on Remove's actual result.
+        var name = selected > 0 && selected < existing.Length ? existing[selected] : null;
+        if (!string.IsNullOrEmpty(name))
+        {
+            // ONE dialog with the delete question built in (was two sequential modals — the second could be
+            // missed, and once the entry was gone it could NEVER be re-triggered, leaving orphan baked assets
+            // with no in-editor cleanup). DisplayDialogComplex → 0 = ok / 1 = cancel / 2 = alt.
+            // A same-named district layers on this model's outputs (reads _Atlas, overwrites the atlas
+            // trio with processed versions) — say so IN the dialog, before the decision, not in a
+            // console line after it.
+            string districtNote = "";
+            try
+            {
+                var districts = DistrictRegistry.Load();
+                if (DistrictRegistry.LastLoadFailed)   // not "no district uses it": it couldn't be checked
+                    districtNote = $"\n\nNOTE: it could not be checked whether a district builds on this model — the district registry {DistrictRegistry.LastLoadProblem}.";
+                else if (districts.Any(d => string.Equals(d.resourceName, name, StringComparison.OrdinalIgnoreCase)))
+                    districtNote = $"\n\nNOTE: district '{name}' BUILDS ON this model's baked outputs — deleting the files breaks that district until it is re-baked.";
+            }
+            catch { /* advisory only — a corrupt district registry must not block Remove */ }
+            int choice = EditorUtility.DisplayDialogComplex("Remove model",
+                $"Remove '{name}' from the registry? The plugin will stop injecting it on next launch.{districtNote}\n\n" +
+                "Also delete its BAKED assets (skeleton, atlas, clips, pose data, mesh, prefab) from " +
+                "Assets/Resources? Only the baker's own outputs are deleted — unit portraits and other " +
+                "unit-side files are never touched, and the FactorySource working folder is left alone.",
+                "Remove + delete files",   // 0
+                "Cancel",                  // 1
+                "Remove, keep files");     // 2
+            if (choice != 1)   // 0 or 2 = remove (1 = cancel)
+            {
+                // RECYCLE-BIN SNAPSHOT (2026-08-17 drill finding): Remove guarantees its OWN undo — the
+                // entry's JSON + (when deleting files) the exact baked-output whitelist are copied to
+                // <backup root>/_removed_<ts>_<name>/ BEFORE anything is touched. If the snapshot can't
+                // be taken, the remove is ABORTED (never destroy what can't be restored).
+                // The folder name is the resource name made safe as ONE segment (BackupRules, review of PR #102,
+                // fourth round): the name comes straight from the registry's JSON, and one with separators or
+                // `..` in it used to build a path outside the backup root - and then be deleted recursively.
+                string backupRoot = EditorPrefs.GetString("HAF.Backup.Dest", "D:/HAF_Backups");
+                // A NAME WITH PATH COMPONENTS IS NOT REMOVED AT ALL (sixth round): the output copy and sweep build
+                // Assets/Resources paths from the name as it is, and `..\..\target` reached outside the backup
+                // root. Such an entry is fixed by hand in pack.json, never touched by name here.
+                if (!BackupRules.IsPlainName(name))
+                {
+                    status = $"Remove ABORTED — '{name}' contains path characters, so its files can't be located safely. Edit the entry's resourceName in pack.json by hand, then retry. Nothing was removed.";
+                    GUIUtility.ExitGUI();
+                }
+                // …and a folder RESERVED for this click alone (fifth and sixth rounds): the stamp is to the second
+                // and safe names can collide, and "exists, then create" let two editors pick the same free name -
+                // then one's refused remove cleaned up the other's undo. TryReserveFolder is atomic: a private
+                // temp folder renamed into place, and the rename fails when the name is taken.
+                string undoDir = null;
+                try
+                {
+                    var defSnap = ModelRegistry.Load().FirstOrDefault(d => d.resourceName == name);
+                    if (ModelRegistry.LastLoadFailed) { status = $"Remove ABORTED — the registry {ModelRegistry.LastLoadProblem}. Nothing was removed."; GUIUtility.ExitGUI(); }
+                    if (defSnap == null) { status = $"Remove ABORTED — '{name}' not found in the registry (refresh and retry)."; GUIUtility.ExitGUI(); }
+                    undoDir = BackupRules.ReserveFolder(backupRoot, BackupRules.SnapshotFolderName(DateTime.Now.ToString("yyyy-MM-dd_HHmmss"), name), CheckedReplace.TryReserveFolder);
+                    // ATTEMPTED FIRST, REMOVED ONLY WHEN PROVEN: the snapshot carries a marker from the start, and only
+                    // a remove that happened takes it off. A refused save, an unsettled one, a crash half way, a
+                    // cleanup that fails - all leave the marker, and the Backup window shows such a snapshot as a
+                    // removal that did not happen rather than as a removed model with a one-click Restore.
+                    File.WriteAllText(Path.Combine(undoDir, BackupRules.AttemptedMarker),
+                        $"The removal of '{name}' this snapshot was taken for is NOT proven to have happened.\n" +
+                        "The entry and its baked files may still be live; restoring this copy over them would overwrite newer work.\n" +
+                        "The Model Factory removes this file only after the registry save that dropped the entry went through.\n");
+                    File.WriteAllText(Path.Combine(undoDir, "entry.json"), JsonUtility.ToJson(defSnap, true));
+                    if (choice == 0) UniversalBaker.CopyAllOutputs(name, undoDir);
+                }
+                catch (ExitGUIException) { throw; }   // the ABORTED exits above, not a failed snapshot: keep their status
+                catch (Exception ex)
+                {
+                    // a folder this click reserved but could not fill is its own to delete: nothing was removed
+                    if (undoDir != null && BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)) { try { Directory.Delete(undoDir, true); } catch { } }
+                    status = $"Remove ABORTED — could not take the undo snapshot ({ex.Message}). Nothing was removed.";
+                    GUIUtility.ExitGUI();
+                }
+                var result = ModelRegistry.RemoveEntry(name);
+                bool removed = result == RegistryRules.RemoveResult.Removed;
+                // "Undo remove" is offered ONLY after a remove that happened (review of PR #102). Not after a
+                // refused one - it would restore an entry never taken away. And not after an unsettled one
+                // (third round): another writer's NEWER version may be the active one, and the undo overwrites
+                // the baked files and upserts this older snapshot over it. That case is the user's to judge -
+                // the status names the snapshot and the Backup window's manual Restore.
+                bool unknown = result == RegistryRules.RemoveResult.Unknown;
+                string cleanup = "";   // what became of the snapshot when that is not the obvious thing
+                if (removed)
+                {
+                    lastRemovedName = name; lastRemovedSnap = undoDir;
+                    // proven removed: the marker comes off, and the snapshot IS a removed model's now
+                    try { File.Delete(Path.Combine(undoDir, BackupRules.AttemptedMarker)); }
+                    catch (Exception ex) { cleanup = $" Its undo snapshot still carries the 'not proven removed' marker ({ex.Message}); the Backup window says so, and Restore checks the registry either way."; }
+                }
+                else if (!unknown)
+                {
+                    // Certainly NOT removed: this click's own copy, and the entry and files are still live, so the
+                    // snapshot goes - but ONLY a folder that resolves to a snapshot directly inside the backup root
+                    // (BackupRules; a name built to escape the root resolved outside it), and if it can't go, it keeps
+                    // its marker and the status says where it is. After an unsettled remove it stays: it may be the
+                    // only copy of the entry.
+                    if (!BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir))
+                        cleanup = $" Its snapshot '{Path.GetFileName(undoDir)}' was NOT deleted — it does not resolve to a snapshot inside the backup root; it keeps its 'not proven removed' marker.";
+                    else
+                    {
+                        try { Directory.Delete(undoDir, true); }
+                        catch (Exception ex)
+                        {
+                            cleanup = $" Its snapshot '{Path.GetFileName(undoDir)}' could not be deleted ({ex.Message}); it keeps its 'not proven removed' marker — " +
+                                      "the Backup window shows it as a removal that did not happen, and Restore refuses to overwrite the live entry without asking.";
+                        }
+                    }
+                }
+                RefreshList(); SelectEntry(0);
+                status = removed ? $"Removed '{name}' from the registry."
+                       : result == RegistryRules.RemoveResult.NotPresent ? $"'{name}' was not in the registry — nothing removed."
+                       : unknown ? $"Remove could NOT be confirmed — the registry may or may not still hold '{name}' (see the Console). " +
+                                   "Its files were not deleted. Check the list once it refreshes: if the entry is gone and shouldn't be, its snapshot is " +
+                                   $"'{Path.GetFileName(undoDir)}' in Tools ▸ HAF ▸ Backup and Restore — compare before restoring, that Restore also copies the baked files back."
+                       : $"Remove FAILED — nothing was removed and no files were deleted (see the Console).";
+                status += cleanup;
+                // Curated asset cleanup (2026-07-27, the lost-portrait lesson): delete the BAKED outputs via
+                // the exact whitelist ONLY — never a name wildcard, because unit-side files share the prefix
+                // (a manual 'rm <name>*' once deleted the AntiTank Halftrack's card portrait '<name>512.png'
+                // — magenta unit card). Portraits/UI images are never touched.
+                if (removed && choice == 0)
+                {
+                    UniversalBaker.SweepAllOutputs(name);
+                    AssetDatabase.Refresh();
+                    status += " Baked assets deleted (whitelisted outputs only).";
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // What is wrong with the registry, this form or the last bake: nothing is drawn when nothing is.
+    void DrawRegistryNotices()
+    {
         // CORRUPT-SOURCE RECOVERY banner (2026-08-19, user design): a hand-edit broke the registry source — the
         // fault is PINPOINTED (line/column via Newtonsoft) and recovery is ONE CLICK, each path validated before
         // it writes and the broken file already preserved timestamped. Save stays locked until recovered.
@@ -1140,8 +1186,10 @@ public class ModelFactoryWindow : EditorWindow
             EditorGUILayout.HelpBox("Baked, but NOT in the mod build yet — this bake is newer than the last mod build, so " +
                 "the game still loads the previous assets (the boot pre-flight will warn about unresolved GUIDs). " +
                 "Run the mod build, then relaunch the game. Tools ▸ HAF ▸ Ship Status lists all entries in this state.", MessageType.Info);
-        EditorGUILayout.Space();
+    }
 
+    void DrawNameRows()
+    {
         cur.resourceName = EditorGUILayout.TextField("Resource name", cur.resourceName);
         using (new EditorGUILayout.HorizontalScope())
         {
@@ -1158,30 +1206,35 @@ public class ModelFactoryWindow : EditorWindow
                 }).Show(r);
             }
         }
-        // COLLISION WARNINGS (2026-08-22). Upsert is a blind `RemoveAll(name) + Add` — no duplicate check anywhere —
-        // so a form whose Resource name matches a SAVED entry REPLACES it on Save, without a word, even while the
-        // dropdown still reads <New>. The near-miss that prompted this: a cloned entry saved fine, the form was then
-        // left on <New> holding the same name and an EMPTY model file, and one more Save would have overwritten the
-        // working entry with a model-less one and orphaned its baked assets.
-        var saved = ModelRegistry.Load();
-        {
-            string formName = (cur.resourceName ?? "").Trim();
-            string formPawn = (cur.pawnDescription ?? "").Trim();
-            nameCollides = formName.Length > 0
-                             && !formName.Equals((loadedName ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
-                             && saved.Any(m => string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase));
-            if (nameCollides)
-                EditorGUILayout.HelpBox($"Not allowed: the key '{formName}' already exists in this mod. " +
-                    "Remove that entry first, or use a different name.", MessageType.Error);
-            // TWO ENTRIES ON ONE PAWN is decided by longest-match at runtime and is near-impossible to spot by eye.
-            var pawnClash = formPawn.Length == 0 ? null : saved.FirstOrDefault(m =>
-                string.Equals(m.pawnDescription, formPawn, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase));
-            if (pawnClash != null)
-                EditorGUILayout.HelpBox($"'{pawnClash.resourceName}' already targets this pawn. Which of the two " +
-                    "renders is decided by longest pawn-description match — remove or repoint the other entry.",
-                    MessageType.Warning);
-        }
+    }
+
+    // COLLISION WARNINGS (2026-08-22). Upsert is a blind `RemoveAll(name) + Add` — no duplicate check anywhere —
+    // so a form whose Resource name matches a SAVED entry REPLACES it on Save, without a word, even while the
+    // dropdown still reads <New>. The near-miss that prompted this: a cloned entry saved fine, the form was then
+    // left on <New> holding the same name and an EMPTY model file, and one more Save would have overwritten the
+    // working entry with a model-less one and orphaned its baked assets.
+    void DrawCollisionWarnings(List<ModelDef> saved)
+    {
+        string formName = (cur.resourceName ?? "").Trim();
+        string formPawn = (cur.pawnDescription ?? "").Trim();
+        nameCollides = formName.Length > 0
+                         && !formName.Equals((loadedName ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                         && saved.Any(m => string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase));
+        if (nameCollides)
+            EditorGUILayout.HelpBox($"Not allowed: the key '{formName}' already exists in this mod. " +
+                "Remove that entry first, or use a different name.", MessageType.Error);
+        // TWO ENTRIES ON ONE PAWN is decided by longest-match at runtime and is near-impossible to spot by eye.
+        var pawnClash = formPawn.Length == 0 ? null : saved.FirstOrDefault(m =>
+            string.Equals(m.pawnDescription, formPawn, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase));
+        if (pawnClash != null)
+            EditorGUILayout.HelpBox($"'{pawnClash.resourceName}' already targets this pawn. Which of the two " +
+                "renders is decided by longest pawn-description match — remove or repoint the other entry.",
+                MessageType.Warning);
+    }
+
+    void DrawModelFileRow()
+    {
         using (new EditorGUILayout.HorizontalScope())
         {
             cur.modelFile = EditorGUILayout.TextField("Model file", cur.modelFile);
@@ -1219,10 +1272,13 @@ public class ModelFactoryWindow : EditorWindow
                 "\nThe source was moved or renamed — fix it with Browse (or reload the entry if the registry was already corrected).", MessageType.Warning);
         if ((cur.modelFile ?? "").ToLowerInvariant().EndsWith(".blend") && !UniversalBaker.BlenderAvailable())
             EditorGUILayout.HelpBox(".blend import needs Blender installed (auto-detected). Install it, or set EditorPrefs 'HAF.BlenderPath' to blender.exe.", MessageType.Warning);
+    }
 
-        // --- Animation: SUMMARY ONLY. The settings themselves (clip, bones, behaviors) are edited exclusively in the
-        //     Animation Lab — mutually exclusive settings, working together: this window shows what's configured and
-        //     jumps there; Bake here still uses the saved animation config, so baking works from either window.
+    // --- Animation: SUMMARY ONLY. The settings themselves (clip, bones, behaviors) are edited exclusively in the
+    //     Animation Lab — mutually exclusive settings, working together: this window shows what's configured and
+    //     jumps there; Bake here still uses the saved animation config, so baking works from either window.
+    void DrawAnimationSection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Animation", EditorStyles.miniBoldLabel);
         EnsureAnimProbe(cur.modelFile);
@@ -1275,7 +1331,10 @@ public class ModelFactoryWindow : EditorWindow
                         AnimationLabWindow.OpenFor(cur.resourceName, cur.modelFile, cur.pawnDescription, cur);
             }
         }
+    }
 
+    void DrawTransformSection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Transform", EditorStyles.miniBoldLabel);
         // wideMode: a custom EditorWindow defaults it to false, which makes Vector3Field wrap the XYZ onto a second
@@ -1302,7 +1361,10 @@ public class ModelFactoryWindow : EditorWindow
             cur.size = EditorGUILayout.FloatField(new GUIContent("Size (units)", "Length of the model's longest axis, in world units"), cur.size, GUILayout.Width(EditorGUIUtility.labelWidth + 90f));
             GUILayout.FlexibleSpace();
         }
+    }
 
+    void DrawSourceGeometrySection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Source geometry — pre-bake (Blender)", EditorStyles.miniBoldLabel);
         // Sequential transforms on YOUR model BEFORE the bake, in the order the baker runs them: strip → reduce → convert.
@@ -1387,7 +1449,10 @@ public class ModelFactoryWindow : EditorWindow
             EditorGUILayout.HelpBox("Reduce-to-tris uses Blender (quadric decimation) — Blender wasn't found, so Bake will " +
                 "fail. Either set this to 0, use 'Weld & simplify' (Blender-free GLB decimation), or install Blender / " +
                 "set its path in Settings above.", MessageType.Warning);
+    }
 
+    void DrawShadingSection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Shading / normals — bake-time", EditorStyles.miniBoldLabel);
         // Parameters read when the final mesh is built (import/bake) — NOT sequential steps, so order among them is
@@ -1424,10 +1489,14 @@ public class ModelFactoryWindow : EditorWindow
             // The static-path doubling code and the `doubleSided` field remain, so any existing entry still bakes as
             // saved; there's just no UI to set it here. Winding fix (above) stays as the light single-sided repair.
         }
-        // Albedo tone (baked into the atlas). The injection path ships a FLAT albedo — the donor's PBR normal/metallic/
-        // roughness maps are neutralized so its camo can't bleed onto our model — so a skin that relied on shiny metal,
-        // or a dark/washed-out texture, reads muddy in-game. These lift it at bake time (1.0 = unchanged). Slider ranges
-        // are generous headroom; the number box takes exact values. No re-import needed — tweak + re-bake to preview.
+    }
+
+    // Albedo tone (baked into the atlas). The injection path ships a FLAT albedo — the donor's PBR normal/metallic/
+    // roughness maps are neutralized so its camo can't bleed onto our model — so a skin that relied on shiny metal,
+    // or a dark/washed-out texture, reads muddy in-game. These lift it at bake time (1.0 = unchanged). Slider ranges
+    // are generous headroom; the number box takes exact values. No re-import needed — tweak + re-bake to preview.
+    void DrawSkinSettings()
+    {
         cur.albedoBrightness = EditorGUILayout.Slider(new GUIContent("Albedo brightness",
             "Multiply the baked atlas RGB. 1 = unchanged; >1 lifts a dark skin (the in-game look is flat albedo with the " +
             "donor's PBR neutralized, so shiny/dark models come out muddy). Baked into the atlas — re-bake to apply."), cur.albedoBrightness <= 0f ? 1f : cur.albedoBrightness, 0.5f, 2f);
@@ -1483,6 +1552,10 @@ public class ModelFactoryWindow : EditorWindow
             cur.sheenStrength = EditorGUILayout.Slider(new GUIContent("Metal sheen", "Where the metal map says shiny bare metal (tank tracks, gun barrels), the colour is pulled toward a light silver grey - the reflection a viewer draws on steel. 0 = off."), cur.sheenStrength, 0f, 1f);
             EditorGUI.indentLevel--;
         }
+    }
+
+    void DrawAtlasSettings(List<ModelDef> saved)
+    {
         if (cur.atlasMaxDim <= 0) cur.atlasMaxDim = 512;   // default / migrate old registries
         cur.atlasMaxDim = EditorGUILayout.IntPopup(AtlasSizeLabel, cur.atlasMaxDim, AtlasSizeLabels, AtlasSizes);
         // Bake rebases animation settings from the registry. A Lab save can enable this control while the Factory form is still open.
@@ -1513,7 +1586,10 @@ public class ModelFactoryWindow : EditorWindow
             "or would lose a correctly drawn triangle or add an unexpected face. The bake is refused if the SDK's quad indices " +
             "differ from the prediction. The bake log says what each piece gained. Body pieces only (not the flag piece); on an " +
             "animated model only the fragments of a Multi-fragment split. Re-bake to apply; untick and re-bake to go back."), cur.packMesh);
+    }
 
+    void DrawRuntimeSection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Runtime — applied on load, no re-bake", EditorStyles.miniBoldLabel);
         // DISABLE IN GAME (2026-12-24, user request): the registry's `disabled` switch, until now only in the Animation
@@ -1592,10 +1668,13 @@ public class ModelFactoryWindow : EditorWindow
                 "Runtime-only — no re-bake, just rebuild the mod."),
                 cur.useDonorClip, GUILayout.Width(175));
         }
+    }
 
-        // FLIGHT CHARACTER: the family of knobs that decide how a unit CARRIES ITSELF while moving — whose
-        // animation plays (donor clip, above), how it changes heading (turn ease), how it holds altitude
-        // (terrain hug). Grouped so they read as one idea instead of four unrelated sliders.
+    // FLIGHT CHARACTER: the family of knobs that decide how a unit CARRIES ITSELF while moving — whose
+    // animation plays (donor clip, above), how it changes heading (turn ease), how it holds altitude
+    // (terrain hug). Grouped so they read as one idea instead of four unrelated sliders.
+    void DrawFlightSection()
+    {
         EditorGUILayout.LabelField("Flight character — how the unit carries itself", EditorStyles.miniBoldLabel);
         cur.turnRate = EditorGUILayout.Slider(new GUIContent("Turn ease — rate (deg/s)",
             "Smooth the engine's instant facing SNAP when a move order OR AN ATTACK changes heading: the model TURNS " +
@@ -1627,7 +1706,10 @@ public class ModelFactoryWindow : EditorWindow
             "ways. Negative submerges — a submarine at around -0.5 fights submerged and resurfaces afterwards; " +
             "positive lifts (a drone climbing to combat altitude). 0 = off. Works for static and animated models. " +
             "Runtime-only — no re-bake (but relaunch to apply)."), cur.combatZ, -3f, 3f);
+    }
 
+    void DrawImportSection()
+    {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Texture / import", EditorStyles.miniBoldLabel);
         cur.reuseExtracted = EditorGUILayout.Toggle(new GUIContent("Keep extracted texture (hand-edits)",
@@ -1636,7 +1718,10 @@ public class ModelFactoryWindow : EditorWindow
             "whenever a relevant setting changes (rotation, tris, clip, bones, material, model file), so rotation etc. " +
             "always respond. STATIC models: also reuses the extracted OBJ for fast iteration, but re-extracts " +
             "automatically when the source file, converter, or a convert arg (grid/strip/reduce/double-sided) changes."), cur.reuseExtracted);
+    }
 
+    void DrawBakeRow()
+    {
         EditorGUILayout.Space();
         // A brand-new resource (<New>) has nothing to re-bake, so it also needs a model file; an existing one may leave
         // Model file empty to re-bake with new settings. Missing either target field greys Bake out with a reason.
@@ -1680,9 +1765,10 @@ public class ModelFactoryWindow : EditorWindow
                     ? $"Resource name can't contain '{(badChar == ' ' ? "space" : badChar.ToString())}'. Use letters, digits, '_' or '-' only — e.g. 'AttackHelicopter'."
                 : isNew ? "New resource: set Resource name, Pawn description and a Model file to bake."
                         : "Set Resource name and Pawn description to bake.", MessageType.Warning);
+    }
 
-        if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
-        DrawPreview();
+    void DrawFooter()
+    {
         EditorGUILayout.HelpBox(
             "Bake imports the model, bakes a skeleton + atlas, and writes the JSON registry the in-game plugin reads.\n" +
             "• Formats: GLB / glTF / OBJ / FBX, and .blend (auto-converted via installed Blender).\n" +
@@ -1700,7 +1786,6 @@ public class ModelFactoryWindow : EditorWindow
                 ValidatePack();
             GUILayout.Label("↑ haf_models.json + the plugin .cfg", EditorStyles.miniLabel);
         }
-        EditorGUILayout.EndScrollView();
     }
 
     // Game-path settings: auto-detected Humankind BepInEx/config, with a manual override for odd install layouts.

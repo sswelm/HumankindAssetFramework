@@ -140,6 +140,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
+  `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is
+  a private method, and so is what a click on Clone or Remove does. Tests came first: everything the window draws is
+  kept as a list that is made from the source and is the same before and after the split, but for the lines about the
+  dropdown's choice that moved. New is also a test of Remove's order: undo copy, registry, then the files. See
+  [Testing.md](docs/Testing.md), "The Model Factory window in named sections".
 - **The rig's action stage in named stages (2026-12-30; no change in behaviour meant, none found).** `RunStage4`, the
   810-line method that writes a vehicle's clips (Spin, Furl, Deploy, Recoil), is the class `BlenderVehicleRig.Stage4Run`
   in the same file: 19 stage methods run in the old order, its 14 local functions as methods, 37 shared locals as

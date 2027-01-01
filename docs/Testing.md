@@ -9156,6 +9156,96 @@ numbers here are from that second comparison.
   so those results are excluded from the animated-bake comparison. The Tier 2 row that exercises the animated
   pipeline was not run. No checks ran in the author's editor on screen or in the game.
 
+### The Model Factory window in named sections
+
+The Model Factory's window was drawn by one method of 809 lines, `OnGUI` in `editor/ModelFactoryWindow.cs`; 38 commits
+since 2026-10-31 changed lines in it. Since 2026-12-31 it is 38 lines that name the window's rows and sections from
+top to bottom. Each is a private method of the same class, 16 new ones beside `DrawSettings` and `DrawPreview`, which
+were methods already. What a click on Clone and on Remove does is a method too (`CloneForm`, `RemoveSelectedEntry`).
+The longest of the new ones is `RemoveSelectedEntry`, 138 lines, then `DrawSourceGeometrySection`, about 85. No change
+was meant in what the window draws or does, and none was found.
+
+**The tests came first.** `Tests/WindowOutline.cs` reads a window's source as C# syntax and writes down what `OnGUI`
+draws, in order: every control with its caption, the setting it shows and sets and its limits, the conditions and
+greyed groups it stands in, and under a button what a click does. It follows a call to any method of the window that
+draws, also inside a `switch` or a loop, and fails on a statement it cannot look into, so the list is the same whether
+the window is one method or many. The list of this window is kept in `Tests/ModelFactoryWindow.outline.txt`, about 455
+lines. It was made from the window before the split and committed
+with it; the split changes six lines of it, all about one variable. Clone and Remove both put the dropdown back on
+`<New>` by `sel = 0`. `sel` is a local of the row, so that line now stands behind the click's method, and
+`RemoveSelectedEntry` answers whether it is due.
+
+**Changing the window.** Change it and run `ModelFactoryGuiTests`. The first test shows every line that differs
+and names two files: if all of them are changes you meant, copy the new list over the old. A new section is any private
+method that draws and returns nothing, called as a statement of its own; it needs no entry in the tests. The code of
+one click, cut out into a method of its own, does: add its name to `Clicks`, or the list holds only the call.
+
+**What the seven tests hold** (`Tests/ModelFactoryGuiTests.cs`):
+
+1. The window draws its list.
+2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
+   a new list does not switch this off. A result that goes through a local first is not seen here, only in the list.
+3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
+   it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
+   removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
+   is thrown away only when the entry is certainly still there. No test held any of this before.
+4. Clone and Remove leave the dropdown on `<New>`.
+5. What draws is called where the list can follow it: not from a lambda or another method, not under `#if`.
+6. The reader itself: one method and many give the same list.
+7. The report of the first test names every line that differs, not only the first.
+
+**What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-factory-ongui`):
+
+- *Line for line:* two old lines are changed, the two with `sel = 0`; every other line of the old file is in the new
+  one. New are 18 method heads with their braces, the 18 calls, two `return` lines and six comment lines.
+- *What every name means:* old and new file compiled with the other 210 editor sources; 1,528 names, each bound to
+  the same field, method, type or local, with `sel = 0` and the two answers set aside.
+- *Planted faults:* 63 of 63 fail a test by name (one of them, an `#if UNITY_EDITOR` round a call, changes nothing in an
+  editor window but is refused all the same); 15 harmless edits and the unchanged window pass.
+- *The real window, before and after:* a temporary Unity 2021.3 editor on an empty project, with the registry, the
+  game's config folder and the backup folder all copies of its own, drew the window in 20 states: new, ten saved
+  entries, and what no saved entry brings (a taken name, a taken pawn, a name with a space, a missing file, a registry
+  that is broken or held open by another program). Then it clicked in the window's own row: Refresh; Clone, from a form
+  in step with the registry and from one that was not; Remove answered with Cancel, with keep files and with delete
+  files, Undo after both; and four removals that have to be called off (registry held open, no undo folder possible, a
+  name with a path, an entry that is gone). Old against new: 58 pictures (27 distinct) and 32 texts (the window's
+  fields, its status line, the files on disk), all 90 the same. Delete files took the two baked files and left the
+  portrait; Undo brought both back. The old window drawn a second time: 84 of the 90 the same; six texts differ only
+  in the undo folder, which gets `-2` when two removals fall in the same second. A copy that ignores the answer of
+  `RemoveSelectedEntry` was caught too, by its status line and not by a picture: after the first confirmed removal
+  the window did not say `Removed`, and the run stopped there, with the 70 files up to that point the same.
+- *Every control, clicked:* the same editor pressed a grid of points over every page in six states (settings open, a
+  static entry, an animated one, a new one, a form that differs from the registry, a broken registry), at most a few
+  times a control, and typed a 7 and Enter where the keyboard went. After each press it compared the form, the window's
+  fields, the registry, the backup folder and what was asked or opened, then put all back. Bake, the Animation Lab's
+  opening, file pickers, dialogs, popups and pick lists were stand-ins that note how they are called; Save settings, Make
+  static, Reset, Validate pack and the two registry recoveries ran for real on the copies. 1,023 presses changed
+  something, in all 42 settings; old and new gave the same 1,023 records. A copy with three mistakes in clicks (the note
+  that Disable was touched, the entry that Reload takes, the guess after Browse) differed in 28 of them. Not told by
+  it: what Center does (the view already stood there), and a recovery from git that succeeds (the copy has no git).
+- *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: that
+  version shortened a click to the calls it made, left out `DrawSettings` and `DrawPreview`, and followed only methods
+  named in a table. Fifteen of the planted faults are from that review or its kind. A second reader, on the finished
+  pull request, found no change in behaviour either, and more holes in the tests: a section called in a `switch`
+  vanished from the list, a control under the 3D picture and a `when` on a `catch` were not noticed, and the report
+  stopped at the first difference. A third reader read the tests as they were then and found two faults they let
+  through: a row cut out with `sel` as a plain parameter, which puts only its own copy back on `<New>`, and a text that
+  lost its `$` and shows `{name}`. The reader of the window now refuses the first and marks the second. The tests as
+  described above are the answer to all three.
+
+**Limits.**
+
+- The list leaves out tooltips, widths and heights, and a text after its first 48 characters; of a text joined from
+  pieces it holds the first piece, whether a later one has values in it, and what is no text. Of the preview it holds
+  the row of controls, and of the mouse and
+  the 3D picture under it only what draws or leaves the method, with the conditions it stands under.
+- It is made by syntax. A control drawn by a helper of another class (`MaxImport.TypedPathGui`) is one line with its
+  call, and a method that a click calls (`DoBake`, `SaveOnly`, `UndoRemove`) is named, not followed.
+- Renaming a local that the list shows changes a line of it.
+- Nothing was run in the author's own editor on screen. The answers of the Remove dialog were given by the drill, in its
+  place. Not clicked: the buttons whose lines did not change (Pick, Browse, Bake, Save settings, Reset, the Animation Lab,
+  Validate pack), and no setting was changed by mouse. The temporary project has no models, so the preview stayed empty.
+
 ### A tiled cell holds the picture's own range
 
 A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly
