@@ -1747,16 +1747,20 @@ public static partial class GlbDisconnectedParts
 
     /// <summary>cornerNormals: the Fuser's "Fix corners lit from behind" box ("a corner's normal follows its own face"). Off, the
     /// fuse writes the file it always wrote and only reports the corners.</summary>
-    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers, bool cornerNormals)
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers, bool cornerNormals) => FuseNodes(source, nodeIndices, weldFraction, fusedName, checkMirrored, liftLayers, cornerNormals, false);
+
+    /// <summary>turnDoubleWalls: the Fuser's "Turn double walls stored inside out" box (FuseRun.ShowsOnlyItsBacks). Off, the fuse
+    /// writes the file it always wrote and only reports the sheets.</summary>
+    public static Result FuseNodes(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool liftLayers, bool cornerNormals, bool turnDoubleWalls)
     {
         FusePlan plan;
-        try { plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers, cornerNormals); }
+        try { plan = PlanFuse(source, nodeIndices, weldFraction, fusedName, checkMirrored, null, null, liftLayers, cornerNormals, turnDoubleWalls); }
         catch (SkinnedPartRefusal)
         {
             // a skinned part: the plan reads the file's posed twin, the shell is written into the file itself (GlbDisconnectedParts.Skin.cs)
             PosedSkins posed = PoseSkins(source, new HashSet<int>(nodeIndices));
             var posedCache = new OccluderCache(posed.Bytes, nodeIndices, posed.Nodes);
-            plan = PlanFuse(posed.Bytes, nodeIndices, weldFraction, fusedName, checkMirrored, null, posedCache, liftLayers, cornerNormals);
+            plan = PlanFuse(posed.Bytes, nodeIndices, weldFraction, fusedName, checkMirrored, null, posedCache, liftLayers, cornerNormals, turnDoubleWalls);
             DescribePosed(posed, plan, true);
         }
         if (plan.Empty) return plan.Result;
@@ -1776,7 +1780,7 @@ public static partial class GlbDisconnectedParts
     }
 
     /// <summary>One group of a multi-group fuse: the node indices and the fused part's name (null = "&lt;first part&gt;_Fused").</summary>
-    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; public bool LiftLayers; public bool CornerNormals; }
+    public sealed class FuseJob { public IList<int> NodeIndices; public string Name; public bool CheckMirrored; public bool LiftLayers; public bool CornerNormals; public bool TurnDoubleWalls; }
 
     /// <summary>
     /// PARITY REPAIR (2026-09-23, SMS Wespe). The parity walk gives every face of a sheet a colour by the first path
@@ -1901,7 +1905,7 @@ public static partial class GlbDisconnectedParts
             if (poll) onTick?.Invoke(done);
             foreach (int at in indices.OrderBy(k => k)) if (failed[at] != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed[at]).Throw();
         }
-        FusePlan First(int at) => PlanFuse(read, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers, jobs[at].CornerNormals);
+        FusePlan First(int at) => PlanFuse(read, jobs[at].NodeIndices, weldFraction, jobs[at].Name, jobs[at].CheckMirrored, null, shared, jobs[at].LiftLayers, jobs[at].CornerNormals, jobs[at].TurnDoubleWalls);
         // A GROUP HOLDS A SKINNED PART (2026-12-27): every group is planned on the file's posed twin - every skinned part
         // of the FILE a static part in the pose its skeleton holds it, so a group and the parts round it are read in one
         // pose - and the shells are written into the file itself below (GlbDisconnectedParts.Skin.cs). A file without
@@ -1940,7 +1944,7 @@ public static partial class GlbDisconnectedParts
                 if (again.Count > 0)
                 {
                     var previous = plans.ToArray();   // the re-plans read the first plans' names and nodes, never what a re-plan wrote
-                    RunScheduled(again, at => PlanFuse(read, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared, previous[at].LiftLayers, previous[at].CornerNormals), false);
+                    RunScheduled(again, at => PlanFuse(read, previous[at].NodeIndices, weldFraction, previous[at].FusedName, true, true, shared, previous[at].LiftLayers, previous[at].CornerNormals, previous[at].TurnDoubleWalls), false);
                 }
             }
         }
@@ -2039,7 +2043,7 @@ public static partial class GlbDisconnectedParts
         public int MirroredJudgedUndo, MirroredJudgedKeep, MirroredParts;   // this group's evidence, pooled across the run by FuseGroups
         public int MirroredStillParts, MirroredStillFaces;   // option off: mirrored parts (and their faces) the gather reversed and no winding pass turned back
         public bool NoPlainPart;   // the FILE has mesh parts and every one of them is mirrored: no seam can judge, each part's own normals answer (3b)
-        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers, CornerNormals;   // enough to re-plan the group once the run's verdict is known
+        public IList<int> NodeIndices; public string FusedName; public bool CheckMirrored, LiftLayers, CornerNormals, TurnDoubleWalls;   // enough to re-plan the group once the run's verdict is known
         public string LayersLine;   // what the z-fighting pass found and lifted, or that it found nothing or did not look (null with the box off)
         public bool Empty;   // no triangles: nothing to append, the sources keep their meshes, Result.Changed stays false
     }
@@ -2275,21 +2279,21 @@ public static partial class GlbDisconnectedParts
     // `runVerdict`: the whole fuse run's answer to "does this FILE store its mirrored parts already facing outward",
     // pooled by FuseGroups from every group's evidence and handed back to the groups that had none of their own.
     // null = decide from this group alone (a single-group fuse, where the group IS the run).
-    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null, bool liftLayers = false, bool cornerNormals = false)
+    static FusePlan PlanFuse(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, OccluderCache shared = null, bool liftLayers = false, bool cornerNormals = false, bool turnDoubleWalls = false)
     {
         // The native column index pins the occluder and face corners (a quarter of a gigabyte on a 3.6-million-triangle ship)
         // and holds the C++ ladder: released when the plan ends, on every exit, not left to a finalizer (review of PR #202).
         var native = new List<IDisposable>();
-        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers, cornerNormals); }
+        try { return PlanFuseCore(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers, cornerNormals, turnDoubleWalls); }
         finally { foreach (var owned in native) owned.Dispose(); }
     }
 
     // `shared`: the file's occluders read once for every group of a FuseGroups run (GlbDisconnectedParts.Occluders.cs); null
     // for a single plan, which then reads them for itself.
-    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers = false, bool cornerNormals = false)
+    static FusePlan PlanFuseCore(byte[] source, IList<int> nodeIndices, double weldFraction, string fusedName, bool checkMirrored, bool? runVerdict, List<IDisposable> native, OccluderCache shared, bool liftLayers = false, bool cornerNormals = false, bool turnDoubleWalls = false)
     {
         // the stages, and everything they share: GlbDisconnectedParts.FuseRun.cs
-        return new FuseRun(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers, cornerNormals).Run();
+        return new FuseRun(source, nodeIndices, weldFraction, fusedName, checkMirrored, runVerdict, native, shared, liftLayers, cornerNormals, turnDoubleWalls).Run();
     }
 
     // 8) the fused mesh on a new root node; the source nodes keep transforms and children, lose their mesh — appended to

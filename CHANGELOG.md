@@ -16,6 +16,25 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   skeleton alone and stores its meshes when its unit first appears; the log gives the milliseconds that costs. Leaving out the
   game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. See
   [Vertex-Budget](docs/Vertex-Budget.md#load-a-model-when-its-unit-first-appears-loadonfirstuse).
+- **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
+  secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
+  under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329
+  faces, 116 twins in front / 65 behind) under the rule of 2026-09-24 that an undecided double wall is left as authored.
+  That rule stays. With **Turn double walls stored inside out** ticked (off by default) the fuse first asks what the sheet
+  shows the game's cameras, and from below and level from the four sides. Backs and next to no fronts: turned. Unticked,
+  the fuse writes what it always wrote and the report counts such sheets. On the Rodina 2,420 sheets; from ten directions 1,069 see-through cells closed and
+  none opened. A first cut that asked straight views only was refused by a review before it was pushed: it turned right
+  floors under a roof and right inner skins of gun tubs. A second review found three faults with the box ticked, fixed before the merge: a turn the report promised and a
+  narrow brim took back, faces turned into the plane of another part's front, and a lower deck turned for what it shows from below. See docs/Testing.md,
+  *A double wall stored inside out*.
+- **A detector can fail, or detect double (2026-12-31; not yet seen in the game).** `"criticalDetection"` in
+  `haf_naval_stealth.json` has four numbers: the chance of a critical failure and what the detection is multiplied by then
+  (example: 0.1 and 0), and the same for a critical success (0.1 and 2). Every unit, aircraft on patrol and district rolls for
+  itself once a turn, when the game takes the stealth, and again for each air strike; infrastructure does not roll. What rolls is what a
+  `stealthThreshold` left. A hidden unit whose detectors all failed loses nothing that turn and regains nothing; an air strike
+  whose detectors all failed is anonymous. The screens keep showing the values without the roll. The rolls follow from the map's seed,
+  the turn and the detector, so nothing is saved, a loaded save rolls the same and so does every player's game. A file without it means what
+  it meant. See [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#criticaldetection-can-a-detector-fail).
 - **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
   yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,
   and the report says "Anonymous". Before, a bomber stayed anonymous until its stealth was worn down to 0. Being found still costs it that
