@@ -263,6 +263,7 @@ namespace HumankindAssetFramework
         internal static Type PawnBoneRotation   => CachedDerived("PawnBoneRotation",   () => FieldOrPropType(PawnEntry, "BoneRotation0"));
         internal static Type SkeletonAsset      => CachedDerived("SkeletonAsset",      () => FieldOrPropType(PresentationPawnDefinitionAddOn, "Skeleton"));
         internal static Type SkeletonBoneInfo   => CachedDerived("SkeletonBoneInfo",   () => ElementType(FieldOrPropType(SkeletonAsset, "BoneInfos")));
+        internal static Type ArtilleryStrikeProjectileData => CachedDerived("ArtilleryStrikeProjectileData", () => FieldOrPropType(PresentationArtilleryStrike, "projectileData"));
         internal static Type PresentationArmy   => CachedDerived("PresentationArmy",   () => ElementType(FieldOrPropType(PresentationEntityFactoryController, "PresentationArmyEntities")));
         internal static Type BattleReportController => CachedDerived("BattleReportController", () => FieldOrPropType(Presentation, "PresentationBattleReportController"));
         internal static Type PresentationBattle => CachedDerived("PresentationBattle", () => ElementType(FieldOrPropType(BattleReportController, "Battles")));
@@ -566,7 +567,7 @@ namespace HumankindAssetFramework
             new Dep(PresentationLevelBuildComponent, nameof(PresentationLevelBuildComponent), "FxManager"),
             new Dep(FxEvolverMaterialLevelBuildElement, nameof(FxEvolverMaterialLevelBuildElement), "ResolveDependencies"),
             // audio
-            new Dep(PresentationSubPawn, nameof(PresentationSubPawn), "AudioEmitter", "Transform", "PresentationPawnDescription", "GetBoneTRS", "PresentationPawnDefinition", "pawnEntry", "FreeEventHashes"),   // pawnEntry: the cached struct the ghost-rotor source fix repairs
+            new Dep(PresentationSubPawn, nameof(PresentationSubPawn), "AudioEmitter", "Transform", "PresentationPawnDescription", "GetBoneTRS", "PresentationPawnDefinition", "pawnEntry", "FreeEventHashes", "projectile", "secondProjectile", "SimpleAttackMecanimEvent"),   // pawnEntry: the cached struct the ghost-rotor source fix repairs
             new Dep(AudioEmitter, nameof(AudioEmitter), "AudioEntityGUID", "PostEvent", "EntityName"),
             new Dep(AudioManager, nameof(AudioManager), "PostEvent"),
             new Dep(LoadingScreen, nameof(LoadingScreen), "VisibilityChanged"),
@@ -579,6 +580,7 @@ namespace HumankindAssetFramework
             new Dep(PawnActionRangedStartAttack, nameof(PawnActionRangedStartAttack), "OnReadyToStart", "isReadyToStart", "pawn", "creationTime"),   // creationTime: base PresentationChoreographyAction (base-chain walk)
             new Dep(AttackAnimationStateMachine, nameof(AttackAnimationStateMachine), "TeleportToSimpleAttack"),
             new Dep(AbstractAnimationStateMachine, nameof(AbstractAnimationStateMachine), "StepWaitingDelay", "ownerPawn"),
+            new Dep(ArtilleryStrikeProjectileData, nameof(ArtilleryStrikeProjectileData), "Projectile"),   // the launch data a strike keeps: no shell in it = not launched
             new Dep(PresentationArtilleryStrikeController, nameof(PresentationArtilleryStrikeController), "ScheduleArtilleryStrikeProjectileLaunch", "ScheduleArtilleryStrikeHit"),
             new Dep(PresentationArtilleryStrike, nameof(PresentationArtilleryStrike), "TriggerArtilleryStrikeVisuals", "TriggerArtilleryStrikeFX", "PrepareArtilleryStrikeFX", "projectileData", "TargetTileIndex", "AttackerArmyGUID"),
             new Dep(UnitActionRangedFightSequence, nameof(UnitActionRangedFightSequence), "AddPawnRangedFightSequence"),
@@ -599,7 +601,7 @@ namespace HumankindAssetFramework
                 "MaxRotationDegTheorical", "resetRotationToDo", "resetRotationToDoVelocity", "theoricalCameraEulerAngles",
                 "theoricalCameraPosition", "GetUnityWorldPositionUnderScreenPosition"),   // camera rotation and cinematic pivot, on the mover's abstract base
             new Dep(PresentationEntityFactoryController, nameof(PresentationEntityFactoryController), "PresentationArmyEntities", "presentationSquadronEntities"),   // the next hops off that root — the army array every walk enumerates, and the AIR units (squadrons) beside it
-            new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit",
+            new Dep(PresentationPawn, nameof(PresentationPawn), "Transform", "PresentationUnit", "MainSubPawn",
                 "SubPawns", "SubPawnCount", "IsTurning", "PlayAnimationState", "TriggerDeath", "InstantiatePawn", "rotationTransformInfos", "Dummy"),   // + battle hold-fire replay, death cue, pawn-spawn hook, turret census
             new Dep(PresentationUnit, nameof(PresentationUnit), "UnitDefinition", "GUID", "Pawns", "Formation",
                 "PresentationUnitDefinition", "IsLoaded", "IsNaval", "IsAnyPawnMoving",
@@ -640,7 +642,7 @@ namespace HumankindAssetFramework
                 "characterPalette"),   // the F8 empire tint test: the definition's palette (declared on its abstract base)
             new Dep(CharacterPaletteColorEntries, nameof(CharacterPaletteColorEntries), "Loaded", "PixelIndex"),
             new Dep(CharacterPaletteManagerAsset, nameof(CharacterPaletteManagerAsset), "instance", "PaletteTexture"),   // `instance`: the field behind the lazy-loading Instance getter
-            new Dep(ProjectileAsset, nameof(ProjectileAsset)),
+            new Dep(ProjectileAsset, nameof(ProjectileAsset), "Speed"),   // the shell of a map bombardment (StrikeShellPatch.cs)
             // district scoped-visual — the mesh strategic footprint (render-feature gate, B&W, flatten) + composed foliage
             new Dep(FxEvolverMaterialLevelBuildElement, nameof(FxEvolverMaterialLevelBuildElement), "renderFeatureSelector", "size", "outputLayer", "fxMesh", "WriteToGPUData",
                 "meshIndex", "outputLayerIndex", "materialIndex", "textureIndex", "loadingStatus", "Load", "LoadIFN", "Name", "FxEvolverDescriptor", "OnEditionChange"),
@@ -767,7 +769,7 @@ namespace HumankindAssetFramework
             new Dep(PawnBoneRotation, nameof(PawnBoneRotation), "Angle", "SkeletonBoneIndex", "AxisIndex"),
             new Dep(SkeletonAsset, nameof(SkeletonAsset), "BoneInfos", "SkeletonId", "skinnedMeshInfos", "GetFxMeshIndex", "GetBoneIndex", "LoadIFN", "loadingStatus", "BBoxMin", "BBoxMax"),
             new Dep(SkeletonBoneInfo, nameof(SkeletonBoneInfo), "Name", "Local", "BindPose", "ParentIndex"),
-            new Dep(PresentationArmy, nameof(PresentationArmy), "PresentationUnit", "ArmyInfo", "IsLockedByBattle",
+            new Dep(PresentationArmy, nameof(PresentationArmy), "PresentationUnit", "SimulationEntityGuid", "ArmyInfo", "IsLockedByBattle",
                 "UpdateWaitForReadyToMove", "doMoveWhenReady", "positionHistory", "currentIndexInHistory"),   // + pivot-in-place move-start hold (Hk_PivotMoveHold / ShouldHoldArmyMove)
             new Dep(AStarResults, nameof(AStarResults), "Steps", "StepCount"),   // the army's positionHistory: next-tile bearing for the pivot hold
             new Dep(AstarStep, nameof(AstarStep), "TileIndex"),

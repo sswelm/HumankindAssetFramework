@@ -10,6 +10,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A unit without a second shell bombards with its normal one (2027-01-01, user, on ENC's mortar; not yet seen in the game).**
+  A pawn definition has one shell for a battle and a second one for a bombardment on the map, and there is a definition per culture. ENC
+  gave the mortar the Bombard ability and the second shell on one definition only. The game then launched nothing and threw a
+  `NullReferenceException` about thirty times a second from that shot on. HAF now lends such a unit its normal shell while the game
+  prepares the strike, and a strike without any shell is not launched. Units that have a second shell are untouched. See
+  [Projectiles](docs/Projectiles.md#two-shells-a-battle-and-a-map-bombardment).
 - **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
   secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
   under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329

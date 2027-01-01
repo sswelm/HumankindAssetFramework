@@ -50,6 +50,21 @@ registration is needed**. It's pure asset authoring.
 **`speed` is consumed** (`presentationSubPawn.Projectile.Speed → GetProjectileSpeed()`, `*= battle timescale`), so drop
 it (15 → 1–4) to actually *see* a short-range munition; watch at normal battle timescale.
 
+### Two shells: a battle and a map bombardment
+
+A `PresentationPawnDefinition` names two: **`Projectile`**, fired in a battle, and **`SecondProjectile`**, fired when the
+unit bombards on the map (aircraft drop it as their bomb). Give a unit the Bombard ability and it needs the second one
+too, and **on every pawn definition it can appear with**: the game keeps one per culture (`Era4_Asian_Common_Mortars_01`
+beside `Era4_Common_Mortars_01`), with the same model and another crew. In the unmodded game no mortar has one, because no mortar bombards.
+
+Left empty, the unmodded game launches a shell that is nothing. The hit counts at once, nothing is seen flying, and
+`PresentationProjectileManager.AddTrailParticles` throws a `NullReferenceException` every frame until the game is closed.
+
+With HAF (2027-01-01; not yet seen in the game) such a unit **bombards with its normal `Projectile`**: same launch point and flight as the
+game computes for any other, at that shell's own speed. Nothing to set, and a `SecondProjectile` you did fill in is used as it
+is. The log names the unit once: `[Strike] LandUnit_… has no second shell in its pawn definition: it bombards with its normal one`.
+A unit with neither shell launches nothing, and the hit still counts.
+
 ---
 
 ## The donor-clone recipe (why we don't author from scratch)
