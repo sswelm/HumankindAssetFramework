@@ -9251,7 +9251,7 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 
 1. The window draws its list.
 2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
-   a new list does not switch this off. A result that goes through a local first is not seen here, only in the list.
+   a new list does not switch this off. A result that goes through a local first is followed (since 2027-01-01).
 3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
    it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
    removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
@@ -9302,7 +9302,8 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 
 **Limits.**
 
-- The list leaves out tooltips, widths and heights, and a text after its first 48 characters; of a text joined from
+- The list leaves out tooltips, widths and heights, and a text after its first 48 characters but for the values in it
+  (since 2027-01-01); of a text joined from
   pieces it holds the first piece, whether a later one has values in it, and what is no text. Of the preview it holds
   the row of controls, and of the mouse and
   the 3D picture under it only what draws or leaves the method, with the conditions it stands under.
@@ -9312,6 +9313,58 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 - Nothing was run in the author's own editor on screen. The answers of the Remove dialog were given by the drill, in its
   place. Not clicked: the buttons whose lines did not change (Pick, Browse, Bake, Save settings, Reset, the Animation Lab,
   Validate pack), and no setting was changed by mouse. The temporary project has no models, so the preview stayed empty.
+
+### The Model Workshop window in named sections
+
+The Model Cutter and the Model Fuser are one window class, `ModelWorkshopWindow`, and its `Fusing` says which of the two
+it is. `OnGUI` in `editor/ModelWorkshopWindow.cs` drew both in one method of 660 lines; 67 commits since 2026-10-31
+changed the file. Since 2027-01-01 it is a dozen lines that name the sections from top to bottom. Each is a private
+method of the same class, and so are three functions that stood inside `OnGUI` (`Centre`, `PassesFilters`,
+`AdvanceIfHidden`): 30 new methods. The longest is `DrawPlaneCut`, 69 lines, then `HandleMarkKeys`, 63. No change was
+meant in what the two windows draw or do, and none was found.
+
+**The tests came first**, as for the Model Factory (the section above says how the list is made and how to change a
+window that has one). The list is `Tests/ModelWorkshopWindow.outline.txt`, made from the window before the split. The
+split changed it in one way: the three functions are methods now, which stand at its end and are handed the rows and the
+side axis they used to see.
+
+**What the six tests hold** (`Tests/ModelWorkshopGuiTests.cs`):
+
+1. The window draws its list. After the drawing it holds, line by line, the methods that draw nothing but decide what is
+   shown or what a mark changes (`Helpers`: the filters, the group names, where the highlight goes).
+2. Every setting is set from its own value.
+3. What draws is a private method, called as a statement where the list can follow it.
+4. What writes a model by the rows first asks whether the rows still describe the file (`RowsDescribeTheFile`): Split,
+   Fuse, Cut, Save marks, Save groups, Load groups and the tiny-parts button. *Load marks* does not ask, and never did.
+5. The rows change only on a click or on the Layout pass, so that the controls IMGUI counted are the ones it draws.
+6. `ModelFuserWindow` and `ModelSplitterWindow` only say which they are and open themselves.
+
+Tests 1 to 3 share their rules with the Model Factory's (`Tests/WindowRules.cs`).
+
+**What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-workshop-ongui`):
+
+- *Line for line:* the only old lines that are gone are those that had to change: the `if` round a section that is now
+  the first line of its method, and the calls of the three functions.
+- *What every name means:* old and new file compiled with the other 210 editor sources; 2,099 names, each bound to the
+  same field, method, type or local. Three `if` lines are now joined with their call.
+- *Planted faults:* 60 of 60 fail a test by name. Of 11 harmless edits ten pass and one (two halves of a
+  condition swapped) only changes a line of the list; the unchanged window passes.
+- *Both windows, clicked:* a temporary Unity 2021.3 editor opened the Cutter and the Fuser on a small model of nine parts
+  in 21 states (nothing open, a `.max` and an `.fbx` path typed, probed, marked, filtered, cutting in three ways, a
+  file rewritten since, and so on). In each it pressed a grid of points over the whole window, every key of the list,
+  and dragged and zoomed in the preview; after each press it compared the settings, the rows, the preview, the files and
+  what was asked, then put all back. Probing, splitting, cutting, fusing and the marks files were real. 2,157 presses
+  changed something, among them every setting in the window's own sections; old and new gave the same records but for
+  the fuse's report in four of them, which holds the milliseconds each step took and differs between two presses in the
+  old window as well. All 154 pictures are the same to the byte. A copy with four mistakes differed in 14 records (the
+  report set aside) and 68 pictures.
+- *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: a row's
+  label was cut before the numbers in it, three helpers were in no list, a subclass could have replaced a section, and a
+  method could take a field by value, so that what a click sets is lost. All are closed, and ten of the planted faults
+  are from that review.
+
+**Limits.** Those of the Model Factory's list, and: nothing was run in the author's own editor, and the converters (`.fbx`
+and `.max`) and file pickers were stand-ins.
 
 ### A tiled cell holds the picture's own range
 
