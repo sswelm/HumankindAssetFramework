@@ -256,6 +256,7 @@ namespace HumankindAssetFramework
                 string dropped = b.Dropped > 0 ? $" | DROPPED {b.Dropped} mesh(es): {string.Join(", ", b.DroppedNames.Take(5))}{(b.Dropped > 5 ? ", ..." : "")}" : "";
                 lines.Add($"  L{i} '{b.Name}': verts {b.Verts:n0}/{b.VertsMax:n0} ({Pct(b.Verts, b.VertsMax)}%) | idx {Pct(b.Idx, b.IdxMax)}% | meshes {b.Meshes}/{b.MeshesMax} | maxTris/mesh {(b.MaxTris == 0 ? "unlimited" : b.MaxTris.ToString("n0"))}{dropped}{tag}");
             }
+            if (LazyMeshes.HeldCount > 0) lines.Add($"  LoadOnFirstUse: {LazyMeshes.HeldCount} model(s) not stored yet - their unit has not appeared");
             if (err != null) lines.Add(err);
             return lines;
         }

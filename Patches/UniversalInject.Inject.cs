@@ -37,6 +37,7 @@ namespace HumankindAssetFramework
                 var reg = AccessTools.Method(animMgr.GetType(), "RegisterMeshCollection");
                 if (reg == null) { Plugin.Log.LogError("[Uni] RegisterMeshCollection not found"); return; }
                 int n = 0;
+                bool onFirstUse = Plugin.LoadOnFirstUse?.Value ?? false;
                 foreach (var e in entries)
                 {
                     // isolate each entry: a single bad model (missing asset, reflection miss) must not abort the whole
@@ -52,6 +53,7 @@ namespace HumankindAssetFramework
                         var sf = AccessTools.Field(e.skeleton.GetType(), "loadingStatus");
                         if (sf != null) sf.SetValue(e.skeleton, Enum.ToObject(sf.FieldType, 0)); // NotLoaded
                         SetMember(e.skeleton, "SkeletonId", -1);
+                        LazyMeshes.Registering(e.skeleton, onFirstUse);   // [Buffers] LoadOnFirstUse: number it, store its meshes when its unit appears
                         reg.Invoke(animMgr, new[] { e.skeleton });
                         n++;
                     }
@@ -84,6 +86,7 @@ namespace HumankindAssetFramework
                     }
                 }
                 registered = true;
+                if (onFirstUse) Plugin.Log.LogInfo($"[Buffers] LoadOnFirstUse: {LazyMeshes.HeldCount} of {n} registered model(s) wait for their unit before their meshes are stored");
                 Plugin.Diag($"[Uni] registered {n} skeleton(s) + re-Apply'd; " + string.Join(", ", entries.Select(x => $"{x.resourceName}(skel {x.skeletonId}, anim {x.animId})")));
             }
             catch (Exception e) { NoteInjectionError("register"); Plugin.Log.LogError("[Uni] register: " + e); }
@@ -306,19 +309,24 @@ namespace HumankindAssetFramework
             return skel;
         }
 
-        static void EnsureUploaded(ModelEntry e, object animMgr)
+        internal static void EnsureUploaded(ModelEntry e, object animMgr)
         {
             try
             {
+                bool first = LazyMeshes.Release(e.skeleton);   // before any return: from here on every load of this skeleton stores its meshes
                 var smi = AccessTools.Field(e.skeleton.GetType(), "skinnedMeshInfos")?.GetValue(e.skeleton) as Array;
-                if (smi != null && smi.Length > 0 && Convert.ToInt32(GetMember(smi.GetValue(0), "MeshIndex")) != 0) return;
+                if (!first && smi != null && smi.Length > 0 && Convert.ToInt32(GetMember(smi.GetValue(0), "MeshIndex")) != 0) return;
                 var fxMgr = GetMember(animMgr, "FxComponentMeshContentManager");
                 if (fxMgr == null) return;
                 var sf = AccessTools.Field(e.skeleton.GetType(), "loadingStatus");
                 if (sf != null) sf.SetValue(e.skeleton, Enum.ToObject(sf.FieldType, 0));
                 var layerIdx = GetMember(animMgr, "FXMeshLayerIndex");
                 int slot = GetMember(e.skeleton, "SkeletonId") is int s ? s : 0;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
                 AccessTools.Method(e.skeleton.GetType(), "LoadIFN")?.Invoke(e.skeleton, new object[] { fxMgr, layerIdx, slot });
+                if (!first) return;
+                if (GetMember(fxMgr, "Layers") is Array layers && layerIdx is int li && li >= 0 && li < layers.Length) LazyMeshes.AwaitUpload(layers.GetValue(li));
+                Plugin.Log.LogInfo(Plugin.Inv($"[Buffers] '{e.resourceName}' loaded on first use: {smi?.Length ?? 0} mesh(es) in {watch.Elapsed.TotalMilliseconds:0.0} ms; {LazyMeshes.HeldCount} model(s) still waiting"));
             }
             catch (Exception ex) { Plugin.Log.LogError("[Uni] upload: " + ex); }
         }
