@@ -36,7 +36,7 @@
   },
 
   "airDetection": {
-    "comment": "Who gives air detection, in the same four ways. Hidden aircraft lose it once a turn where they are based, and at every strike where they strike. Any air detection there above 0 also tells the victim whose strike it was; without it the strike is anonymous. To let a stealth bomber pass a radar unseen, give the bomber a stealthThreshold as high as the radar.",
+    "comment": "Who gives air detection, in the same four ways. Hidden aircraft lose it once a turn where they are based, and at every strike where they strike. Any air detection there above 0 also tells the victim whose strike it was, unless the detectors fail (criticalDetection); without it the strike is anonymous. To let a stealth bomber pass a radar unseen, give the bomber a stealthThreshold as high as the radar.",
     "shareOfRegular": {
       "land": 0,
       "sea": 0,
@@ -104,7 +104,7 @@
   },
 
   "criticalDetection": {
-    "comment": "Can a detector fail? Every turn each unit, aircraft on patrol and district rolls for itself: with failureChance (0.1 = 10%) its detection is multiplied by failureMultiplier (0 = it detects nothing), with successChance by successMultiplier (2 = double), else it is what it always is. A stealthThreshold is taken off first. They roll when hidden units lose their stealth, at the start of a turn, and again when hidden aircraft strike. The numbers on the screens are without the roll. Both chances 0 = nobody rolls, the game's own rule. Infrastructure does not roll.",
+    "comment": "Can a detector fail? Every turn each unit, aircraft on patrol and district rolls for itself: with failureChance (0.1 = 10%) its detection is multiplied by failureMultiplier (0 = it detects nothing), with successChance by successMultiplier (2 = double), else it is what it always is. A stealthThreshold is taken off first. They roll when hidden units lose their stealth, at the start of a turn, and again for every strike by hidden aircraft. The numbers on the screens are without the roll. Both chances 0 = nobody rolls, the game's own rule. Infrastructure does not roll.",
     "failureChance": 0.1,
     "failureMultiplier": 0,
     "successChance": 0.1,

@@ -618,7 +618,7 @@ namespace HumankindAssetFramework
                 if (!rolls || normal <= 0) return normal;   // a roll makes nothing out of nothing
                 against = BestAgainst(b, cfg, observer, territory, hidden, new R.Dice(cfg, b.Seed(), b.Turn(), 0));
                 int rolled = R.Against(hidden.Kind, against.Land, against.Naval, against.Air, against.Security);
-                if (rolled != normal) SayRolled(b, rolled, normal);
+                if (rolled != normal && b.StealthLeft(collection) > 0) SayRolled(b, rolled, normal);   // a unit that is found already has nothing to lose
                 return rolled;
             }
             catch (Exception ex)
@@ -934,6 +934,7 @@ namespace HumankindAssetFramework
         {
             public readonly MethodBase Attackers;                   // AirStrike.IncludeAttackerParticipant: its last step sets IsInvisible
             public readonly FieldInfo Hidden, Target;               // the strike's "is hidden", and the tile it goes to
+            public readonly Func<object, object> Id;                // the strike's own id, given to it before its attackers are
             public readonly Func<object, object> Strikers;          // the group's entities: the units that strike, not the whole squadron
             public readonly Func<object, int> UnitStealth;
             public readonly Action<object, object> SetUnitStealth;  // through the game's own setter: it also tells the engine that the squadron's value is due
@@ -950,6 +951,7 @@ namespace HumankindAssetFramework
                 var takes = Attackers.GetParameters();
                 if (takes.Length != 3 || takes[0].ParameterType != squadron || takes[2].ParameterType != group)
                     throw new InvalidOperationException("AirStrike.IncludeAttackerParticipant no longer takes a squadron, unit ids and a group");
+                Id = ReadValue(strike, "GUID");
                 Hidden = NavalField(strike, "IsInvisible");
                 Target = NavalField(strike, "PositionTileIndex");
                 Strikers = ReadValue(group, "Entities");
@@ -978,8 +980,8 @@ namespace HumankindAssetFramework
         /// target finds ONE of the aircraft that take part and can be found by the air value. How much stealth they have
         /// left has no say in it. Being found costs them stealth as everywhere, in the game's own three steps (each unit, a
         /// refresh, the status).
-        /// Each strike has rolls of its own, by the squadron: a detector that fails has not found it, and two squadrons at
-        /// one place are not seen or missed together.
+        /// Each strike has rolls of its own, by the strike's id: a detector that fails has not found it, and what happened to one
+        /// strike of a turn says nothing about the next, not of the same squadron either (missiles leave one by one).
         /// Nobody finds them: the strike stays anonymous, in its report too when anti-air or a patrol fired (Report below).
         /// A NUCLEAR strike is announced to every empire with its sender, so it is left alone.
         /// ABOARD A SHIP THAT IS HIDDEN ITSELF nothing is taken: the game strips a ship of its stealth when the squadron
@@ -993,7 +995,7 @@ namespace HumankindAssetFramework
             if (owner == null || !b.MajorEmpire.IsInstanceOfType(owner) || (bool)s.Nuclear.Invoke(strike, null)) return;
             int index = s.TerritoryOf(strike);
             object territory = TerritoryAt(b, index);
-            var dice = cfg.RollsDice ? new R.Dice(cfg, b.Seed(), b.Turn(), Convert.ToUInt64(b.Id(squadron))) : default(R.Dice);
+            var dice = cfg.RollsDice ? new R.Dice(cfg, b.Seed(), b.Turn(), Convert.ToUInt64(s.Id(strike))) : default(R.Dice);
             int plain = territory == null ? 0 : BestAgainst(b, cfg, owner, territory, default, dice).Air;
             if (plain <= 0) return;
 
@@ -1024,7 +1026,7 @@ namespace HumankindAssetFramework
                 s.Status.Invoke(null, new object[] { squadron, true });
             }
             int normal = cfg.RollsDice ? BestAgainst(b, cfg, owner, territory, R.Hidden.Of(R.Kind.Air, threshold), default).Air : air;
-            Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {R.Shown(air)} there{(threshold > 0 ? $" past its threshold of {R.Shown(threshold)}" : "")}{(air != normal ? $" (critical roll, normally {R.Shown(normal)})" : "")} - the strike by empire {b.EmpireIndex(owner)} is seen; " +
+            Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {(air != normal ? R.Number(air) : R.Shown(air))} there{(threshold > 0 ? $" past its threshold of {R.Shown(threshold)}" : "")}{(air != normal ? $" (critical roll, normally {R.Number(normal)})" : "")} - the strike by empire {b.EmpireIndex(owner)} is seen; " +
                                (apart ? "aboard a hidden ship, so nothing is taken from either" : $"its stealth goes from {R.Shown(had)} to {R.Shown(b.StealthLeft(squadron))}"));
         }
 

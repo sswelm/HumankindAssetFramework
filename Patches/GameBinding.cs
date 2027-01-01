@@ -715,7 +715,7 @@ namespace HumankindAssetFramework
             new Dep(SimSettlementReference, nameof(SimSettlementReference), "Entity"),
             new Dep(SimImprovementList, nameof(SimImprovementList), "Data", "Length"),
             new Dep(SimImprovementRow, nameof(SimImprovementRow), "BuiltImprovements"),
-            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup", "Begin", "BombardmentAftermathIndex", "AirStrikeState"),
+            new Dep(AirStrike, nameof(AirStrike), "IncludeAttackerParticipant", "IsNuclearStrike", "IsInvisible", "PositionTileIndex", "AttackerGroup", "Begin", "BombardmentAftermathIndex", "AirStrikeState", "GUID"),
             new Dep(AirStrikeGroup, nameof(AirStrikeGroup), "Entities"),
             new Dep(AirStrikeState, nameof(AirStrikeState), "DogfightResolution"),
             new Dep(AftermathManager, nameof(AftermathManager), "BombardmentAftermathInfo"),

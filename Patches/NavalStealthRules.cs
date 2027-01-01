@@ -530,7 +530,7 @@ namespace HumankindAssetFramework
             readonly ulong start; readonly int failure, success, failed, critical;
             /// <summary>True when there is something to roll.</summary>
             public bool Any => failure > 0 || success > 0;
-            /// <summary><paramref name="what"/> is 0 for the turn's own pass, or the id of the squadron that strikes.</summary>
+            /// <summary><paramref name="what"/> is 0 for the turn's own pass, or the id of an air strike.</summary>
             public Dice(Config cfg, int seed, int turn, ulong what)
             {
                 failure = cfg.FailureChance; success = cfg.SuccessChance; failed = cfg.FailureMultiplier; critical = cfg.SuccessMultiplier;
@@ -688,7 +688,7 @@ namespace HumankindAssetFramework
                 sb.Append('\n').Append(v == NavalValue ? NavalColour : v == AirValue ? AirColour : SecurityColour).Append(ValueNames[v + 1]).Append(ColourEnd)
                   .Append(givers == null ? " detection is given by nothing." : " comes from " + givers + ".");
                 Finds(sb, cfg, KindOf(v));
-                if (v == AirValue && givers != null && AnySeenStriking(cfg)) sb.Append(" Hidden aircraft it finds striking here are named, and lose ").Append(AnyAirThreshold(cfg) ? "up to " : "").Append("that much stealth.");
+                if (v == AirValue && StrikesAreWatched(cfg)) sb.Append(" Hidden aircraft it finds striking here are named, and lose ").Append(AnyAirThreshold(cfg) ? "up to " : "").Append("that much stealth.");
             }
             for (int c = 0; c < ClassNames.Length; c++)   // a class found by more than one value
             {
@@ -719,7 +719,7 @@ namespace HumankindAssetFramework
         static void Rolls(System.Text.StringBuilder sb, Config cfg)
         {
             if (!cfg.RollsDice) return;
-            sb.Append("\nEvery turn each unit, aircraft and district has ");
+            sb.Append(StrikesAreWatched(cfg) ? "\nEvery turn and at every air strike, each" : "\nEvery turn each").Append(" unit, aircraft and district has ");
             if (cfg.FailureChance > 0) sb.Append(Chance(cfg.FailureChance)).Append(TimesWord(cfg.FailureMultiplier));
             if (cfg.FailureChance > 0 && cfg.SuccessChance > 0) sb.Append(" and ");
             if (cfg.SuccessChance > 0) sb.Append(Chance(cfg.SuccessChance)).Append(TimesWord(cfg.SuccessMultiplier));
@@ -810,6 +810,7 @@ namespace HumankindAssetFramework
             var units = UnitsFoundBy(cfg, kind);
             if (units.Count > 0) sb.Append(" It alone finds hidden ").Append(Listed(units)).Append('.');
         }
+        static bool StrikesAreWatched(Config cfg) => GiversOf(cfg.Air) != null && AnySeenStriking(cfg);
         static bool AnySeenStriking(Config cfg)
         {
             foreach (var kind in cfg.UnitRevealedBy.Values) if (SeenStriking(kind)) return true;

@@ -39,7 +39,7 @@ EXPECT_NOFILE=20
 EXPECT_QUANTITY=49
 EXPECT_SECURITY=31
 EXPECT_THRESHOLD=41
-EXPECT_CRITICAL=42
+EXPECT_CRITICAL=46
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the naval stealth hooks were NOT drilled)"; exit 3; }

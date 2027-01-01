@@ -201,7 +201,8 @@ too, each for less than the one before. The units are sorted by what they give, 
 - The strongest is found for each value apart, so a unit's naval detection and its land detection each have their own place.
 
 **A blockade.** In ENC a nuclear submarine has 24 stealth and a destroyer gives 3 naval detection. With 0.5, one destroyer
-finds it in 8 turns, two in 6 and four in 5: destroyers alone never do it in fewer than 5. A sonar buoy (2) and
+finds it in 8 turns, two in 6 and four in 5: destroyers alone never do it in fewer than 5 (without
+[critical rolls](#criticaldetection-can-a-detector-fail), which make it sooner or later). A sonar buoy (2) and
 aircraft with a naval value of their own come on top in full. With 0.8, four destroyers need 3 turns and ten need 2. The
 game takes the stealth **once a turn, where the submarine stands when the new turn begins**: one that is through the
 territory within its own turn has lost nothing there. To close a strait, hold the territories on both sides as well.
@@ -257,16 +258,18 @@ In the game a detector does the same every turn. With `criticalDetection` each o
 - **Who rolls:** every unit, every aircraft on patrol and every working district (a radar station or a sonar buoy too), each for
   itself. Infrastructure does not roll: it is the reliable part.
 - **When:** once a turn, when the game takes the stealth. One roll holds for everything the detector looks at that turn,
-  land, naval, air and security. At an [air strike](#an-air-strike) the detectors roll again, for each striking squadron apart.
+  land, naval, air and security. At an [air strike](#an-air-strike) the detectors roll again, for every strike apart: what
+  happened to the first missile of a turn says nothing about the second.
 - **The threshold first, then the roll, then the sum.** What is multiplied is what the [threshold](#stealththreshold-outdated-detectors)
   left: an outdated detector has nothing to double. Then, with [`unitQuantity`](#unitquantity-do-more-units-detect-more), the
   units are sorted by what they rolled. If the strongest fails, the next takes its place. So a group covers a failure, and a lone detector does not.
 - **A hidden unit that every detector failed to find loses nothing that turn, and regains nothing either:** it is still being looked for.
-- **The screens show the values without the roll.** The game's counts of turns ("4 turns left") are therefore what
-  to expect, not a promise. When a roll changes what a hidden unit loses, `BepInEx/LogOutput.log` says so with the two
+- **The screens show the values without the roll.** The game's counts of turns ("4 turns left") are therefore no
+  promise. Under one detector they are right on average; under several that add up, a hidden unit is found a little sooner (the table below). When a roll changes what a hidden unit loses, `BepInEx/LogOutput.log` says so with the two
   numbers, not whose unit it is or where, for the first two hundred times.
 - **Loading a save does not roll again.** The rolls follow from the map, the turn and the detector, like the game's own chance events: a
-  loaded save rolls the same, and in multiplayer every player's game does.
+  loaded save rolls the same, and in multiplayer every player's game does. An air strike rolls by its own number in the game, so after
+  loading the same orders in the same order give the same result.
 
 What it does to destroyers of 3 with factor 0.5 and the table above, on average over many turns:
 
@@ -328,7 +331,7 @@ none left is found at its base too, and strikes in the open everywhere until it 
 stealth bomber has 25 and regains 5 a turn. One strike a turn against a radar station of 10 leaves it 15, 10, 5 and nothing.
 
 **To let a stealth bomber strike unseen where there is a radar**, give it a threshold: with 10 for the bomber, a radar station
-of 10 does not find it, and one of 12 does. Without a threshold any air detection above 0 at the target finds it.
+of 10 does not find it, and one of 12 does. Without a threshold any air detection above 0 at the target finds it, unless the detectors [fail](#criticaldetection-can-a-detector-fail).
 
 - The strike itself goes on as before. Who can shoot at it, and what it does, never depended on stealth.
 - **Anti-air that fires gives no name away.** In the unmodded game, when an anti-air unit or district or a
@@ -489,7 +492,7 @@ update changes one of them, every screen shows the game's own empire and number,
 
 With `criticalDetection` the two reads by which the game's turn takes the stealth ask for the rolled value, and all the
 others for the one without a roll. A roll is worked out from the map's seed, the turn and the detector's own id (for a strike the
-squadron's too), in whole numbers. Nothing is kept, so nothing is saved.
+strike's id too), in whole numbers. Nothing is kept, so nothing is saved.
 
 An air strike has one more hook, behind the step of the game that notes whether the striking squadron is hidden
 (`AirStrike.IncludeAttackerParticipant`). It lowers the units through the game's own setter, refreshes the property

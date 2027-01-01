@@ -1091,8 +1091,17 @@ namespace HumankindAssetFramework.Tests
         [InlineData(@"""failureChance"": 0.018", "a 1.8% chance to detect nothing.")]
         public void ThePopupSaysHowOftenADetectorFails(string settings, string said)
         {
-            Assert.Equal(R.Explain(Read("{}")) + "\nEvery turn each unit, aircraft and district has " + said + " The numbers shown here do not include that.",
+            Assert.Equal(R.Explain(Read("{}")) + "\nEvery turn and at every air strike, each unit, aircraft and district has " + said + " The numbers shown here do not include that.",
                          R.Explain(Read("{ \"criticalDetection\": { " + settings + " } }")));
+        }
+
+        [Fact]
+        public void ThePopupSpeaksOfAirStrikesOnlyWhereTheyAreLookedAt()
+        {
+            const string rolls = @", ""criticalDetection"": { ""failureChance"": 0.1 } }", each = "\nEvery turn each unit, aircraft and district has a 10% chance to detect nothing.";
+            Assert.Contains(each, R.Explain(Read(@"{ ""revealedBy"": { ""air"": ""land"" }" + rolls)));                       // no aircraft is found by air detection
+            Assert.Contains(each, R.Explain(Read(@"{ ""airDetection"": { ""shareOfRegular"": { ""air"": 0 } }" + rolls)));   // nothing gives it
+            Assert.DoesNotContain(each, R.Explain(Read(@"{ ""version"": 1" + rolls)));
         }
     }
 }

@@ -514,11 +514,14 @@ static class NavalStealthGameDrill
         foreach (var part in new[] { "ReportDogfightDamages", "ReportAirStrikeReturn" })
             h.Patch(T(SIM + "AirStrike").GetMethod(part, ALL), prefix: Stub(nameof(Skip)));
     }
+    static ulong strikeId;   // 0 = the next free id, as in the game
     static object StrikeOf(object squadron, int tile, int n, int first)
     {
         var tStrike = T(SIM + "AirStrike");
         object strike = Activator.CreateInstance(tStrike, true);
         Set(strike, "PositionTileIndex", tile);
+        var fId = Field(tStrike, "GUID");   // the sandbox gives a strike its id before the attackers are in it
+        fId.SetValue(strike, Activator.CreateInstance(fId.FieldType, new object[] { strikeId != 0 ? strikeId : nextId++ }));
         var fGroup = Field(tStrike, "AttackerGroup");
         object group = Activator.CreateInstance(fGroup.FieldType, Enum.Parse(T("Amplitude.Mercury.Interop.BattleGroupRoleType"), "Attacker"));
         fGroup.SetValue(strike, group);
@@ -1622,7 +1625,7 @@ static class NavalStealthGameDrill
         Check("... and of a loss that no roll changed it says nothing", !log.Any(l => { var m = System.Text.RegularExpressions.Regex.Match(l, "worn down by (\\S+) instead of (\\S+)$"); return m.Success && m.Groups[1].Value == m.Groups[2].Value; }), log.FirstOrDefault(l => l.Contains("critical roll")));
 
         var again = Losses(11, farSpy, subArmy);
-        Check("the same map and turns again: the same rolls, so a loaded save and another player's game agree", again[0].SequenceEqual(lost[0]) && again[1].SequenceEqual(lost[1]));
+        Check("the same map and turns again: the same rolls (nothing is remembered from one pass to the next)", again[0].SequenceEqual(lost[0]) && again[1].SequenceEqual(lost[1]));
         again = Losses(12, farSpy);
         Check("another map: other rolls", !again[0].SequenceEqual(lost[0]) && About(again[0], 0, 0.25), Often(again[0]));
 
@@ -1649,7 +1652,7 @@ static class NavalStealthGameDrill
         string normal = quantity ? "7500" : "6000";
         Check("what the screens, the hint, the warnings and an infiltration read never rolls: one and the same for thirty turns", shown.Count == 1 && shown.First() == $"-{normal} -7000 3 True True 3 {normal} {normal} of 1 7000 8000 5 5 turns {normal} of 1, own 0, all 0 {normal} 1000", string.Join(" // ", shown));
         Popup(0, 0);
-        Check("the popup says that the numbers are without it", about.EndsWith("\nEvery turn each unit, aircraft and district has a 25% chance to detect nothing and a 25% chance to detect 3 times as much. The numbers shown here do not include that."), about);
+        Check("the popup says that the numbers are without it", about.EndsWith("\nEvery turn and at every air strike, each unit, aircraft and district has a 25% chance to detect nothing and a 25% chance to detect 3 times as much. The numbers shown here do not include that."), about);
 
         // a strike where one scout (air 3) watches
         Func<object, string[]> strikes = squadron => Enumerable.Range(0, 200).Select(turn => { SetTurn(turn); ResetStealth(); return Strike(squadron, 1); }).ToArray();
@@ -1658,6 +1661,11 @@ static class NavalStealthGameDrill
         Check("AN AIR STRIKE meets a detector that rolls too: one that fails has not found it and the strike stays anonymous, else it is seen and costs 3 or 9", ghosts.Distinct().OrderBy(x => x).SequenceEqual(new[] { "hidden 21", "seen 12", "seen 18" }) && ghosts.Count(x => x == "seen 18") > 75 && ghosts.Count(x => x == "seen 18") < 125, said);
         int same = Enumerable.Range(0, 200).Count(i => ghosts[i] == phantoms[i]);
         Check("two squadrons that strike the same place in the same turn are not seen or missed together", same > 40 && same < 110, same.ToString());
+        SetTurn(7);
+        Func<ulong, string> sameTurn = id => { strikeId = id; ResetStealth(); string what = Strike(ghost, 1); strikeId = 0; return what; };
+        var row = Enumerable.Range(0, 200).Select(i => sameTurn((ulong)(500000 + i))).ToArray();
+        Check("THE SAME SQUADRON STRIKING AGAIN IN THE SAME TURN is not seen or missed as the time before: all three outcomes, about as often", row.Distinct().Count() == 3 && row.Count(x => x == "seen 18") > 75 && row.Count(x => x == "seen 18") < 125, string.Join(", ", row.GroupBy(x => x).Select(g => g.Key + " x" + g.Count())));
+        Check("... and a strike with the same id in the same turn has the same rolls", row.SequenceEqual(Enumerable.Range(0, 200).Select(i => sameTurn((ulong)(500000 + i)))));
         Check("... and the log has both numbers when they differ, one when they do not", log.Any(l => l.Contains("strike territory 2: air detection 9 there (critical roll, normally 3) - the strike by empire 0 is seen; its stealth goes from 21 to 12"))
               && log.Any(l => l.Contains("strike territory 2: air detection 3 there - the strike")), log.LastOrDefault(l => l.Contains("strike territory")));
 
@@ -1697,6 +1705,14 @@ static class NavalStealthGameDrill
         lost = Losses(11, spyArmy);
         var security = Totals(0, new[] { 4000 }, r, new[] { 2000 }, r);
         Check("the security value rolls too: a scout's 4 and a buoy's 2 apart", Exactly(lost[0], security), Often(lost[0]) + Of(security));
+
+        // units that are found already: they have nothing to lose, and the log does not speak of them
+        with("", "");   // and the count of the lines starts again
+        int before = log.Count(l => l.Contains("critical roll - "));
+        for (int turn = 0; turn < 40; turn++) { SetTurn(turn); SetStealth(0); Turn(); }
+        Check("a unit that is found already loses nothing, and the log says nothing", log.Count(l => l.Contains("critical roll - ")) == before, log.LastOrDefault(l => l.Contains("critical roll - ")));
+        for (int turn = 0; turn < 40; turn++) { SetTurn(turn); ResetStealth(); Turn(); }
+        Check("... and the same turns with stealth left do give lines", log.Count(l => l.Contains("critical roll - ")) > before + 20);
 
         // the third empire's hunter (naval 9) rolls as well, and whoever is best THEN leads
         with("", "");
