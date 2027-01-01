@@ -211,8 +211,8 @@ A prop collection named in the plugin's `PropCollectionGuids` loads whatever the
 LoadOnFirstUse = true
 ```
 
-Off by default. Read when the models are registered: restart the game after changing it. First run in the game on 2027-01-01
-(one late save, half a minute on the map): all units looked right. Not seen yet: a unit type that first appears during
+Off by default. Read when the models are registered: restart the game after changing it. Two runs in the game on 2027-01-01
+(one late save, a short look at the map each time): in the first all units looked right, in the second F8 was read. Not seen yet: a unit type that first appears during
 play, and a second save in one run.
 
 At start the plugin stores every model of the pack in the pawn layer, whether a game has the unit or not. Measured on
@@ -228,8 +228,8 @@ the ENC pack of 2026-12-31 (baked skeletons, four indices a quad, every mesh pad
 
 With the setting on, a model is registered with its skeleton only. Its meshes are stored when a pawn definition that uses
 it is loaded, which is when the unit first appears. By the numbers above that game would have filled about 41 % of the
-index buffer instead of about 90 %. In the run of 2027-01-01 the same 33 models were stored and 45 kept waiting; the log's
-warning that starts at 85 % was gone (on the same save without the setting it reported 91 %). The exact fill was not read.
+index buffer instead of about 90 %. In both runs of 2027-01-01 33 models were stored and 45 kept waiting. In the second F8 read
+42 % of the indices and 43 % of the vertices (on the same save without the setting the log reported 91 % of the indices).
 
 What to know before switching it on:
 
@@ -238,8 +238,8 @@ What to know before switching it on:
 - **A new unit type may cause a short hitch.** The layer sends its whole content to the GPU again after a mesh was added (up to
   373 MB at the maximum sizes). The log says what it cost: `[Buffers] '<model>' loaded on first use: ... ms` for
   storing the meshes, and `the pawn layer was sent to the GPU again ... ms on the main thread` for the upload. Units that
-  are on the map when a save is loaded cost their time behind the loading screen: in the run of 2027-01-01 0.8 to 172 ms
-  a model, 1.6 s for all 33, and one upload of 77 ms.
+  are on the map when a save is loaded cost their time behind the loading screen: in the two runs of 2027-01-01 at most 172 ms
+  a model, 1.6 and 1.3 s for all 33, and one upload of 77 and 94 ms.
 - **A full buffer shows later.** A model that no longer fits is reported (`[Buffers][DROPPED]`) when its unit appears, not at
   start.
 - It covers the unit models of the registry. Props, projectiles, districts and the game's own units load as before.
