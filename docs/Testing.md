@@ -9324,7 +9324,8 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 
 1. The window draws its list.
 2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
-   a new list does not switch this off. A result that goes through a local first is followed (since 2027-01-01).
+   a new list does not switch this off. A result that goes through a local first is followed
+   (since 2027-01-01), but not one that is worked on in between (a rounded or clamped value): that is in the list only.
 3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
    it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
    removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
@@ -9390,54 +9391,66 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 ### The Model Workshop window in named sections
 
 The Model Cutter and the Model Fuser are one window class, `ModelWorkshopWindow`, and its `Fusing` says which of the two
-it is. `OnGUI` in `editor/ModelWorkshopWindow.cs` drew both in one method of 660 lines; 67 commits since 2026-10-31
+it is. `OnGUI` in `editor/ModelWorkshopWindow.cs` drew both in one method of 668 lines; 67 commits since 2026-10-31
 changed the file. Since 2027-01-01 it is a dozen lines that name the sections from top to bottom. Each is a private
 method of the same class, and so are three functions that stood inside `OnGUI` (`Centre`, `PassesFilters`,
-`AdvanceIfHidden`): 30 new methods. The longest is `DrawPlaneCut`, 69 lines, then `HandleMarkKeys`, 63. No change was
+`AdvanceIfHidden`): 31 new methods. The longest is `DrawPlaneCut`, 69 lines, then `HandleMarkKeys`, 63. No change was
 meant in what the two windows draw or do, and none was found.
 
 **The tests came first**, as for the Model Factory (the section above says how the list is made and how to change a
-window that has one). The list is `Tests/ModelWorkshopWindow.outline.txt`, made from the window before the split. The
-split changed it in one way: the three functions are methods now, which stand at its end and are handed the rows and the
-side axis they used to see.
+window that has one). The list is `Tests/ModelWorkshopWindow.outline.txt`, made from the window before the split. What
+the split changed in it: the three functions are methods now, which stand at its end and are handed the rows and the
+side axis they used to see, and the local that holds which row lost its place is made after the keys instead of before.
 
-**What the six tests hold** (`Tests/ModelWorkshopGuiTests.cs`):
+**What the seven tests hold** (`Tests/ModelWorkshopGuiTests.cs`):
 
 1. The window draws its list. After the drawing it holds, line by line, the methods that draw nothing but decide what is
-   shown or what a mark changes (`Helpers`: the filters, the group names, where the highlight goes).
-2. Every setting is set from its own value.
-3. What draws is a private method, called as a statement where the list can follow it.
-4. What writes a model by the rows first asks whether the rows still describe the file (`RowsDescribeTheFile`): Split,
-   Fuse, Cut, Save marks, Save groups, Load groups and the tiny-parts button. *Load marks* does not ask, and never did.
-5. The rows change only on a click or on the Layout pass, so that the controls IMGUI counted are the ones it draws.
-6. `ModelFuserWindow` and `ModelSplitterWindow` only say which they are and open themselves.
+   shown, what a mark changes or whether the rows still describe the file (`Helpers`).
+2. What the list names and does not show is named in the test (`OnlyNamed`: what a button sets going, the marks files,
+   the picture). A new method that decides what is drawn fails until somebody puts it in one table or the other.
+3. Every setting is set from its own value.
+4. What draws is a private method, called as a statement where the list can follow it.
+5. Each place that writes by the rows today first asks whether the rows still describe the file
+   (`RowsDescribeTheFile`): Split, Fuse, Cut, Save marks, Save groups, Load groups and the tiny-parts button. *Load
+   marks* does not ask, and never did. A new method that writes a file fails until it is named in the test.
+6. The rows change only on a click, on the Layout pass or after the pass, so that the controls IMGUI counted are the
+   ones it draws.
+7. `ModelFuserWindow` and `ModelSplitterWindow` only say which they are, and each opens itself from its own menu line.
 
-Tests 1 to 3 share their rules with the Model Factory's (`Tests/WindowRules.cs`).
+Tests 1, 3 and 4 share their rules with the Model Factory's (`Tests/WindowRules.cs`).
 
 **What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-workshop-ongui`):
 
-- *Line for line:* the only old lines that are gone are those that had to change: the `if` round a section that is now
-  the first line of its method, and the calls of the three functions.
+- *Line for line:* the only old lines that are gone are those that had to change: eight `if`s that stood round a section
+  and now stand before its call, the three functions with their calls, and a comment that named a place.
 - *What every name means:* old and new file compiled with the other 210 editor sources; 2,099 names, each bound to the
-  same field, method, type or local. Three `if` lines are now joined with their call.
-- *Planted faults:* 60 of 60 fail a test by name. Of 11 harmless edits ten pass and one (two halves of a
-  condition swapped) only changes a line of the list; the unchanged window passes.
+  same field, method, type or local. The eight `if`s and the three functions were compared by eye.
+- *Planted faults:* 60 of 60 fail a test by name, and 20 of 21 from the second review (the last under Limits). Of 11
+  harmless edits ten pass and one (two halves of a condition swapped) only changes a line of the list; the unchanged
+  window passes.
 - *Both windows, clicked:* a temporary Unity 2021.3 editor opened the Cutter and the Fuser on a small model of nine parts
   in 21 states (nothing open, a `.max` and an `.fbx` path typed, probed, marked, filtered, cutting in three ways, a
   file rewritten since, and so on). In each it pressed a grid of points over the whole window, every key of the list,
   and dragged and zoomed in the preview; after each press it compared the settings, the rows, the preview, the files and
-  what was asked, then put all back. Probing, splitting, cutting, fusing and the marks files were real. 2,157 presses
+  what was asked, then put all back. Probing, splitting, cutting, fusing and the marks files were real. Stand-ins that
+  note how they are called: the converters, file pickers, progress bars and every dialog (answered with its first
+  button); the popups were buttons that step to the next choice, and the editor's preferences a copy. 2,157 presses
   changed something, among them every setting in the window's own sections; old and new gave the same records but for
   the fuse's report in four of them, which holds the milliseconds each step took and differs between two presses in the
   old window as well. All 154 pictures are the same to the byte. A copy with four mistakes differed in 14 records (the
   report set aside) and 68 pictures.
-- *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: a row's
-  label was cut before the numbers in it, three helpers were in no list, a subclass could have replaced a section, and a
-  method could take a field by value, so that what a click sets is lost. All are closed, and ten of the planted faults
-  are from that review.
+- *Review:* two independent readers found no change in behaviour, and holes in the tests. The first: a row's label was
+  cut before the numbers in it, three helpers were in no list, a subclass could have replaced a section, and a method
+  could take a field by value, so that what a click sets is lost. The second, on the open pull request: the question
+  `RowsDescribeTheFile` was asked everywhere and held nowhere, so that it could have answered yes to all; more helpers
+  were in no list; what each window opens was not held; and these notes said several things wrongly. The tests and the
+  notes as they are here are the answer to both.
 
-**Limits.** Those of the Model Factory's list, and: nothing was run in the author's own editor, and the converters (`.fbx`
-and `.max`) and file pickers were stand-ins.
+**Limits.** Those of the Model Factory's list, and:
+
+- The value a setting starts with is in no list and no test: a box that should be off by default can be turned on.
+- Most faults are held by the list alone. Who copies a new list over the old accepts every line of it, so read them.
+- Nothing was run in the author's own editor, and no real popup or dialog was opened.
 
 ### A tiled cell holds the picture's own range
 
