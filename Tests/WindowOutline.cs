@@ -17,7 +17,8 @@ using Xunit;
 // change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees, or that takes a
 // field of the window under its own name (a copy, which stays as it was when a click changes the field).
 // A function inside a method is listed where it stands, line by line; the methods named in `helpers` (they decide what is
-// drawn and draw nothing) the same way, after the drawing.
+// drawn and draw nothing; a property as well) the same way, after the drawing. `OnlyNamed` says which of the window's own
+// methods the list names without showing what is in them.
 // A text with values in it begins with $. Last come the window's own constants the lines name (choices of a popup,
 // limits, captions), each with its value.
 // Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters and
@@ -82,11 +83,32 @@ sealed class WindowOutline
         return named[0];
     }
 
+    // a property that is one expression (`bool Cutting => part != null;`)
+    PropertyDeclarationSyntax Property(string name) => window.Members.OfType<PropertyDeclarationSyntax>().SingleOrDefault(property => property.Identifier.ValueText == name && property.ExpressionBody != null);
+
+    /// <summary>A method or a property of the window, by its name.</summary>
+    public MemberDeclarationSyntax Member(string name) => (MemberDeclarationSyntax)Property(name) ?? Method(name);
+
+    /// <summary>The window's own methods and properties that the list names and shows nothing of.</summary>
+    public string[] OnlyNamed()
+    {
+        var own = new HashSet<string>(window.Members.Select(member => member is MethodDeclarationSyntax method ? method.Identifier.ValueText : member is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "").Where(name => name != ""));
+        var listed = new HashSet<string>(followed.Concat(helpers));
+        return listed.SelectMany(name => Member(name).DescendantNodes()).OfType<SimpleNameSyntax>()
+            .Where(word => !(word.Parent is MemberAccessExpressionSyntax of && of.Name == word && !(of.Expression is ThisExpressionSyntax)) && !(word.Parent is NameColonSyntax) && !(word.Parent is QualifiedNameSyntax))
+            .Select(word => word.Identifier.ValueText).Where(name => own.Contains(name) && !listed.Contains(name)).Distinct().OrderBy(name => name, StringComparer.Ordinal).ToArray();
+    }
+
     public string[] Of(string method)
     {
         lines.Clear();
         Follow(method, 0);
-        foreach (string helper in helpers) { var one = Method(helper); Function(helper, one.ParameterList, one.Body, one.ExpressionBody, 0); }
+        foreach (string helper in helpers)
+        {
+            if (Property(helper) is PropertyDeclarationSyntax value) { Line(0, "value " + helper); inside.Push(helper); Expression(value.ExpressionBody.Expression, 1); inside.Pop(); continue; }
+            var one = Method(helper);
+            Function(helper, one.ParameterList, one.Body, one.ExpressionBody, 0);
+        }
         // a constant can name another one: once more until nothing is added. A word in a caption names nothing.
         var constants = window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
             .SelectMany(field => field.Declaration.Variables).Where(one => one.Initializer != null).ToList();
@@ -235,13 +257,14 @@ sealed class WindowOutline
         }
     }
 
-    // `void Panel(int count)` called as `Panel(count)` with the window's own `count`: the lines are the same, and a click in
-    // Panel that changes the field leaves the copy as it was.
+    // `void Panel(int count)` called as `Panel(count)` with the window's own `count`, a field or a property: the lines are
+    // the same, and a click in Panel that changes it leaves the copy as it was.
     void TakesNoFieldUnderItsName(MethodDeclarationSyntax method)
     {
-        var fields = window.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(field => field.Identifier.ValueText);
+        var fields = window.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(field => field.Identifier.ValueText)
+            .Concat(window.Members.OfType<PropertyDeclarationSyntax>().Select(property => property.Identifier.ValueText));
         string both = method.ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText).Intersect(fields).FirstOrDefault();
-        Assert.True(both == null, method.Identifier.ValueText + " takes `" + both + "`, which is also a field of the window: it would read a copy. Read the field itself, or give the parameter a name of its own");
+        Assert.True(both == null, method.Identifier.ValueText + " takes `" + both + "`, which is also a field or a property of the window: it would read a copy. Read the window's own, or give the parameter a name of its own");
     }
 
     // A call to a followed method, shown by its lines; what it is handed under another name than its own is said first.
