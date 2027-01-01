@@ -1734,6 +1734,25 @@ public partial class GlbFuseTests
         foreach (var (c, n) in shell) Assert.True(Outward(c, n) > 0, "the shell at " + string.Join(",", c) + " still faces in");
     }
 
+    [Theory]
+    [InlineData(false, 2.0)]
+    [InlineData(true, 2.0)]
+    [InlineData(false, 0.02)]
+    [InlineData(true, 0.02)]
+    public void Fittings_crossing_a_double_wall_do_not_keep_it_facing_inward(bool sameGroup, double rise)
+    {
+        // A small sloped fitting crosses the roof at each triangle's centroid. Only its intersection is in the roof plane.
+        Part Fitting(double x, double z) => Patch("Fitting", D(x - 1, 40 - rise / 2, z - 1), D(2, rise, 0), D(0, 0, 2), D(0, 1, 0), 1, 1);
+        byte[] glb = LinedTurret(true, Fitting(40.0 / 3, 80.0 / 3), Fitting(80.0 / 3, 40.0 / 3));
+        int[] nodes = sameGroup ? TurretNodes.Concat(new[] { 7, 8 }).ToArray() : TurretNodes;
+
+        var r = FuseTurning(glb, nodes);
+
+        var roof = FusedFaces(r, "Turret_Fused").Where(f => Math.Abs(f.c[1] - 40) < 1e-3).ToList();
+        Assert.Equal(2, roof.Count);
+        Assert.All(roof, f => Assert.True(f.n[1] > 0, "the roof still faces down"));
+    }
+
     [Fact]
     public void The_same_double_wall_wound_the_right_way_is_left_as_authored()
     {

@@ -7109,6 +7109,11 @@ breaks of that wiring were planted, each refused. Fifteen cases came with the se
 Six breaks of its fixes were planted and refused; a seventh, the broadside veto asked again, passes every test: that
 veto needs fronts seen from the side, which the rule does not allow, so no fixture reaches it.
 
+A follow-up regression test puts a sloped fitting across the center of each roof triangle. The short ray hit each
+fitting and left the roof facing inward. The double-wall check now requires an aligned front with all three corners
+within the plane tolerance. The roof turns in the four test cases, covering steep and shallow slopes both inside
+and outside the fuse group.
+
 Measured once (one-off, `C:/tmp/haf-build/rodina`: `cmpdir.py` casts one grid from ten directions, the four slanted ones
 from above; a cell is see-through when no face at its first hit faces the ray; the grid is a 300th of the model):
 

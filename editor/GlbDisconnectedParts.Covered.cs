@@ -189,7 +189,8 @@ public static partial class GlbDisconnectedParts
         //   degrees, one of them over 168 pixels; with fronts only, all seven of that face's points get out.
         //   `eitherSide` stops on both (2026-12-31, ShowsOnlyItsBacks): there the winding is what is in question, so a
         //   triangle may not be read as see-through for the way it is wound.
-        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz, double maxDistance, bool eitherSide)
+        static bool Hits(double[] seg, int o, double ox, double oy, double oz, double dx, double dy, double dz,
+            double maxDistance, bool eitherSide, bool coplanarFront)
         {
             double e1x = seg[o + 3] - seg[o], e1y = seg[o + 4] - seg[o + 1], e1z = seg[o + 5] - seg[o + 2];
             double e2x = seg[o + 6] - seg[o], e2y = seg[o + 7] - seg[o + 1], e2z = seg[o + 8] - seg[o + 2];
@@ -202,14 +203,27 @@ public static partial class GlbDisconnectedParts
             double qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
             double v = (dx * qx + dy * qy + dz * qz) * inv; if (v < -1e-9 || u + v > 1 + 1e-9) return false;
             double distance = (e2x * qx + e2y * qy + e2z * qz) * inv;
-            return distance > 0 && distance <= maxDistance;
+            if (!(distance > 0 && distance <= maxDistance)) return false;
+            if (!coplanarFront) return true;
+
+            // A short ray can also hit a fitting that crosses the face at its centroid. A covering front must
+            // face nearly along the unit ray and all its corners must lie within the thin slab the ray spans.
+            double nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+            const double minFacing = 0.999;
+            if (-det < minFacing * Math.Sqrt(nx * nx + ny * ny + nz * nz)) return false;
+            double a = -(tx * dx + ty * dy + tz * dz);
+            double b = a + e1x * dx + e1y * dy + e1z * dz;
+            double c = a + e2x * dx + e2y * dy + e2z * dz;
+            return Math.Min(a, Math.Min(b, c)) >= 0 && Math.Max(a, Math.Max(b, c)) <= maxDistance;
         }
 
         /// <summary>Does anything stop a ray from `o` along `d` - a triangle it meets that faces the way it goes (see Hits)?
         /// `skipSeg` leaves whole segments out (per segment),
         /// `skipTri` triangles of the FIRST segment (per triangle); null = none. `maxDistance` limits the ray parameter
-        /// (a world-space distance for a unit direction); infinity preserves the unbounded visibility query.</summary>
-        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri, double maxDistance = double.PositiveInfinity, bool eitherSide = false)
+        /// (a world-space distance for a unit direction); infinity preserves the unbounded visibility query.
+        /// `coplanarFront` limits hits to nearly parallel fronts fully inside the ray's depth range.</summary>
+        public bool Blocked(double ox, double oy, double oz, double dx, double dy, double dz, bool[] skipSeg, bool[] skipTri,
+            double maxDistance = double.PositiveInfinity, bool eitherSide = false, bool coplanarFront = false)
         {
             if (Empty) return false;
             int[] st = Stack(); int sp = 0; st[sp++] = 0;
@@ -232,7 +246,7 @@ public static partial class GlbDisconnectedParts
                 {
                     int s = RefSeg[i], t = RefTri[i];
                     if ((skipSeg != null && skipSeg[s]) || (skipTri != null && s == 0 && skipTri[t])) continue;
-                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz, maxDistance, eitherSide)) return true;
+                    if (Hits(segs[s], t * 9, ox, oy, oz, dx, dy, dz, maxDistance, eitherSide, coplanarFront)) return true;
                 }
             }
             return false;
