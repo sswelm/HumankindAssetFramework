@@ -531,7 +531,8 @@ public static partial class UniversalBaker
                 foreach (string line in PointSwatches(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray())) Debug.Log($"[Factory] {name} point-UV material {line}");
                 bool srcHasAlpha = SourceHasAlpha(albs, cfg.opaqueAlbedo);
                 // Height-based UVs sample the whole atlas in a new coordinate frame. Keep the legacy packed images.
-                foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray(), preserveSourceMapping: !cfg.heightUV))
+                foreach (string line in PreTileAlbedos(albs, tileSpans, flatSwatch, matList.Select(mm => mm != null ? mm.name : "?").ToArray(), preserveSourceMapping: !cfg.heightUV,
+                    foldFaces: nationCells.Select(nation => !cfg.heightUV && !nation).ToArray()))   // a nation flag's mapping is carried whole (nationOwnMapping), never folded
                     Debug.Log($"[Factory] {name} tiled material {line}");
                 packedAtlas = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name + "_Atlas" };
                 // A cell of its own for every material a later step reads by its cell: a flat swatch (pinned to its centre), a

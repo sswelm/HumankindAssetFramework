@@ -43,6 +43,17 @@ public static class AtlasFoldRules
         return lo > hi ? 0.0 : Math.Floor(lo + (hi - lo) * 0.5);
     }
 
+    /// <summary>How far a triangle runs past the tile it is folded by (`Tile`), along one axis: 0 for a face inside
+    /// its tile. `Place` holds that much of it at the cell's border.</summary>
+    public static double PastEdge(float a, float b, float c)
+    {
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        Widen(a, ref lo, ref hi); Widen(b, ref lo, ref hi); Widen(c, ref lo, ref hi);
+        if (lo > hi) return 0.0;
+        double tile = Tile(a, b, c);
+        return Math.Max(0.0, Math.Max(tile - lo, hi - tile - 1.0));
+    }
+
     static void Widen(float u, ref double lo, ref double hi)
     {
         if (float.IsNaN(u) || float.IsInfinity(u)) return;

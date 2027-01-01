@@ -18,7 +18,12 @@
 // its own). A run too long for the picture (a tile
 // of it would get fewer than `minRepeatPx` of the picture's pixels: 105 tiles of deck grain on a 769 px picture; a run
 // of up to four tiles may go down to 16 px a tile) keeps the capped whole repeats, as before: there the picture cannot be kept and a continuous grain is the best a cell can
-// do. (The half-track's figures are from its rigged file and a one-off bake drill: Testing.md, "A tiled cell holds the
+// do.
+// (2026-12-31, the Iowa's railings: one picture holds ONE wire, a stripe across it, and every rail reads its own
+// strip of it. The rails are stacked over 8 tiles of V on a 128 px picture, too long for a window, so the cell got two
+// repeats squeezed under 8 tiles and most wires read the clear part: cut away, in the preview and in game. No face of
+// it needs more than its own tile, so such an axis is FOLDED face by face, as an untiled one is: `FoldFaces`.)
+// (The half-track's figures are from its rigged file and a one-off bake drill: Testing.md, "A tiled cell holds the
 // picture's own range".)
 //
 // No Unity in this file: the tests run it.
@@ -46,6 +51,19 @@ public static class AtlasTileRules
         int cap = Math.Max(1, texPixels / Math.Max(1, minRepeatPx));
         return span <= cap || (span <= ShortRunTiles && span * ShortRunMinPx <= texPixels);
     }
+
+    /// <summary>How far a face may run past its own tile's edge on an axis that is folded instead of tiled: that much
+    /// of the face is held at the cell's border.</summary>
+    public const double FoldEdgeSlack = 0.05;
+
+    /// <summary>Is a tiled axis folded face by face after all? When its cell cannot hold the run's window and no face
+    /// needs more than its own tile (`pastEdge`: the furthest any counted face runs past it, AtlasFoldRules.PastEdge).
+    /// The run is then only parts laid out on different tiles, and the picture once, unsqueezed, serves them all.</summary>
+    public static bool FoldFaces(bool tiled, bool window, double pastEdge) => tiled && !window && pastEdge <= FoldEdgeSlack;
+
+    /// <summary>The Console line of an axis folded that way, after "tiled material ".</summary>
+    public static string FoldLine(string label, string axis, float span) => string.Format(CultureInfo.InvariantCulture,
+        "'{0}': UVs run over {1:0.#} tiles along {2}, but every face lies inside one -> folded face by face, its cell holds the picture once along {2}", label, span, axis);
 
     /// <summary>The picture's pixel that a cell pixel shows along one axis. With a window: the pixel under the cell
     /// pixel's centre, the picture wrapping as the source viewer wrapped it. Without: `repeats` whole repeats from the

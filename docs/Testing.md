@@ -9289,6 +9289,42 @@ picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRule
 for every tiled run: that file is held by the Blender parity stamp, and two comment lines were not worth a parity
 run.
 
+### Parts stacked on different tiles of a picture are folded face by face
+
+The Iowa (unit `Battleships`, a static bake, 2026-12-31) lost its railings in the bake. Its material 0 is a 128 x 128
+picture, 12.5 % of it opaque: one wire, a stripe across it. Its 7,320 triangles lie over 7.98 tiles of V, but none
+runs more than 0.045 past its own tile. Eight tiles are too many for a window on 128 px, so the cell got two repeats
+under the whole run and most wires read see-through texels, which the game's 50 % cut removes. `AtlasTileRules.FoldFaces`
+now folds such an axis (no window, and no counted face more than `FoldEdgeSlack` = 0.05 past its tile) face by face,
+with the picture once in the cell. Static bakes only; not with height-based UVs, and not for nation flag cells. On the
+Iowa it applies to V of materials 0, 18 and 43.
+
+**The Iowa, old code against new** (a one-off outside the repository, `C:/tmp/haf-build/iowa-rails`; old = master
+`4ffaca86`; stand-ins for the game's SDK types, so with Pack mesh off; the entry is otherwise the user's). Each face
+that reads a see-through texel was sampled at several points:
+
+| | old | new |
+|---|---|---|
+| faces that read a see-through texel | 10,154 | 10,154 |
+| of them, with no sample above the 50 % cut | 6,492 | 153 |
+
+The 153 were not looked into one by one. In the drawn views the posts stood without wires before, and all three wires
+are there after. One other thing changed: material 18, soft smudges that are mostly see-through in the middle, was
+drawn as solid blobs and now keeps only its rim, which is what the source picture gives at a 50 % cut. With the real
+SDK and Pack mesh on, as the user bakes it, the new code's bake succeeds and the SDK's quads match the prediction on
+all 8 pieces. Not seen in game.
+
+**The Unity rows** (`BakeFeatureTest`): `parts stacked on different tiles of a picture each show their own place in it
+(along V)` and `(along U)`: eight strips, each on its own tile. With the stand-in SDK four other rows fail on every
+code, as in the section above:
+
+| code | pass | fail | the new rows |
+|---|---|---|---|
+| the fix | 46 | 4 | both PASS |
+| the fix with `FoldFaces` answering no | 44 | 6 | both FAIL: `strip 0 at band 1 shows (200, 40, 40), 160 off` |
+
+With the real SDK's assemblies in a temporary project, all 50 feature rows pass on the fix.
+
 ### The naval stealth hooks against the game's own code
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
