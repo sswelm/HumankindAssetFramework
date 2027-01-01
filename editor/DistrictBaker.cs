@@ -165,9 +165,12 @@ public static class DistrictBaker
             for (int i = 0; i < 8; i++)
             {
                 nv.Add(Rinv * dc[i]);
-                if (hasN) { var nrm = dc[i] - center; nrm.y *= 0.15f; nn.Add((Rinv * nrm).normalized); }
+                var nrm = dc[i] - center; nrm.y *= 0.15f;
+                if (hasN) nn.Add((Rinv * nrm).normalized);
                 if (hasU) nu.Add(foundationUV);
-                if (hasT) nt.Add(new Vector4(1, 0, 0, 1));
+                // level and at right angles to the normal, which points out over the corner: with one fixed tangent for all
+                // eight the game logged "a normal and its tangent have an incorrect angle" for each at every start
+                if (hasT) { var tan = Rinv * Vector3.Cross(Vector3.up, nrm).normalized; nt.Add(new Vector4(tan.x, tan.y, tan.z, 1)); }
                 if (hasC) ncol.Add(Color.white);
             }
             // 4 side walls + floor (top cap omitted — hidden under the building). Wound so each face's front normal

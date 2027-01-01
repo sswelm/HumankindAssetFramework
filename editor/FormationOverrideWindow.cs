@@ -376,8 +376,7 @@ public class FormationOverrideWindow : EditorWindow
             EditorGUILayout.LabelField($"Low-spec fallback: {(string.IsNullOrEmpty(cur.lowSpec) ? "Formation_1 (default)" : cur.lowSpec)}");
             if (error == null && cur.dummies.Count > 10)
                 EditorGUILayout.HelpBox($"{cur.dummies.Count} dummies exceeds the vanilla Formation3D dummy pool (vanilla's biggest formation has 10). " +
-                                        "The plugin grows the pool automatically before it is cloned — just make sure you run a plugin build that has the " +
-                                        "Formation axis (check the log for '[Formation] Formation3DPrefab dummy pool extended').", MessageType.Info);
+                                        "The plugin gives each unit with this formation the extra places it needs; there is nothing to set.", MessageType.Info);
         }
         else if (!string.IsNullOrEmpty(cur.formation))
         {

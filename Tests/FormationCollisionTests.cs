@@ -197,5 +197,48 @@ namespace HumankindAssetFramework.Tests
             }), LogLevel.Error);
             Assert.Single(errors);
         }
+
+        // ---- what a write over a formation that is in the database already says ----
+
+        class FakeReference { public string XmlSerializableElementName { get; set; } }
+        class FakeFormation
+        {
+            public struct DummyData { public Vector3 Position; public Vector2Int[] CoordinatePerDirection; }
+            public DummyData[] Dummies = new DummyData[0];
+            public int[] ColumnsCountPerRow0, ColumnsCountPerRow1, ColumnsCountPerRow2, ColumnsCountPerRow3, ColumnsCountPerRow4, ColumnsCountPerRow5;
+            public FakeReference LowSpecFormationDefinition = new FakeReference { XmlSerializableElementName = "Formation_1" };
+        }
+
+        static string Written(Entry e) { var f = new FakeFormation(); FormationOverride.FillFormationFields(f, typeof(FakeFormation), e); return FormationOverride.LayoutOf(f); }
+
+        [Fact]
+        public void The_layout_of_a_formation_tells_every_part_that_is_written_apart()
+        {
+            Vector3 a = new Vector3(1, 0, 0), b = new Vector3(2, 0, 0);
+            string plain = Written(E("u", "F", a, b));
+            Assert.NotNull(plain);
+            Assert.Equal(plain, Written(E("another", "F", a, b)));
+            Assert.NotEqual(plain, Written(E("u", "F", a)));
+            Assert.NotEqual(plain, Written(E("u", "F", a, new Vector3(2, 0, 0.5f))));
+            var turned = E("u", "F", a, b); turned.dummies[1].coords[5] = new Cell { x = 1, y = 0 };
+            Assert.NotEqual(plain, Written(turned));
+            var rows = E("u", "F", a, b); rows.columns[5] = new[] { 1, 1 };
+            Assert.NotEqual(plain, Written(rows));
+            var low = E("u", "F", a, b); low.lowSpec = "Formation_3";
+            Assert.NotEqual(plain, Written(low));
+            Assert.Null(FormationOverride.LayoutOf(new object()));       // not as expected: then the write counts as a change
+        }
+
+        [Fact]
+        public void Only_a_link_for_one_unit_that_changes_a_shared_formation_is_a_warning()
+        {
+            Entry unit = E("Unit_A", "Formation_Wedge_3", Vector3.zero), everybody = E("", "Formation_Wedge_3", Vector3.zero);
+            List<string> Said(Entry e, bool changed, LogLevel level) => Capture(() => FormationOverride.SayWritten(e, changed), level);
+            Assert.Contains("Unit_A", Assert.Single(Said(unit, true, LogLevel.Warning)));
+            Assert.Empty(Said(unit, false, LogLevel.Warning));
+            Assert.Empty(Said(everybody, false, LogLevel.Warning));
+            Assert.Empty(Said(everybody, true, LogLevel.Warning));
+            Assert.Contains("Formation_Wedge_3", Assert.Single(Said(everybody, true, LogLevel.Info)));
+        }
     }
 }

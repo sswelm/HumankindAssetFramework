@@ -21,8 +21,9 @@
 //
 // The dummy-pool ceiling IS enforced: every pooled Formation3D is cloned from Formation3DPrefab, whose fixed set of
 // dummy children caps DummyCount (BuildDummiesGrid indexes Dummies[k] beyond it = IndexOutOfRange during load). A
-// prefix on PresentationGameObjectPoolController.DoStart (the pool's construction site) grows the prefab's Dummies
-// by cloning its last dummy child until the registry's biggest formation fits — before the first pool clone exists.
+// prefix on FormationHelper.InitializeFormation3DForDefinition gives a unit's own Formation3D the extra dummies its
+// formation needs, as its own children, before the game lays the formation onto it. The prefab is left alone: it is an
+// asset, and Unity refuses an asset as the parent of a new object.
 // If the unit name or formation data is wrong nothing breaks: the entry logs and is dropped for the session.
 
 using System;
@@ -484,20 +485,21 @@ namespace HumankindAssetFramework
                 // wearing the _12 name = "9 pawns in a scatter layout"). The registry is the source of truth: overwrite
                 // the existing element's data IN PLACE — every reference (even an already-cached one) points at the
                 // patched object. Deliberate consequence: reusing a VANILLA formation name rewrites that formation for
-                // every unit referencing it (usable as a macro override; the log is loud so it's never a surprise).
+                // every unit referencing it (usable as a macro override; SayWritten reports it).
                 var fdT = existing.GetType();
+                string before = LayoutOf(existing);
                 FillFormationFields(existing, fdT, e);
+                bool changed = before == null || before != LayoutOf(existing);
                 // The WRITE is unconditional and unchanged — only what we SAY about it depends on whether this name
-                // has been written before. The first overwrite of a name is the real macro-replacement event and
-                // still warns. A repeat with identical data is noise (the shipped pack emitted the same alarming
-                // line twice for `Formation_1`); a repeat with DIFFERENT data is the clobber actually happening,
+                // has been written before. The first overwrite of a name is reported by SayWritten: a warning only
+                // when a unit link changes a formation that others use. A repeat with identical data is noise (the shipped
+                // pack emitted the same alarming line twice for `Formation_1`); a repeat with DIFFERENT data is the clobber actually happening,
                 // and it is an error, not a warning — the earlier link's units silently inherit this layout.
                 string sig = FormationSignature(e);
                 if (!overwrittenSig.TryGetValue(e.formation, out var prevSig))
                 {
                     overwrittenSig[e.formation] = sig;
-                    Plugin.Log.LogWarning($"[Formation] '{e.formation}' already existed in the database — its data was OVERWRITTEN in place " +
-                                          $"from the registry ({e.dummies.Count} dummies). If that name is a vanilla formation, every unit using it is affected.");
+                    SayWritten(e, changed);
                 }
                 else if (prevSig == sig)
                     Plugin.Diag($"[Formation] '{e.formation}' re-written with identical data (link '{(e.unit.Length == 0 ? "(macro)" : e.unit)}') — no change.");
@@ -575,7 +577,41 @@ namespace HumankindAssetFramework
             return 0;
         }
 
-        static void FillFormationFields(object so, Type fdType, Entry e)
+        /// <summary>What the first write of a formation that was in the database already is worth in the log.</summary>
+        internal static void SayWritten(Entry e, bool changed)
+        {
+            // Three cases, and only one of them can surprise anybody (2027-01-01): the same layout again (the mod's own
+            // bundle has it, or the link is to a vanilla formation as it is), a replacement that was asked for, and a
+            // link for ONE unit that changes a formation others use as well.
+            if (!changed) Plugin.Diag($"[Formation] '{e.formation}' is in the database with the same layout as in the registry ({e.dummies.Count} dummies) — nothing changed.");
+            else if (e.unit.Length == 0) Plugin.Log.LogInfo($"[Formation] '{e.formation}' has the layout of the registry now ({e.dummies.Count} dummies), for every unit that uses it — a replacement, as set in the Formation Override window.");
+            else Plugin.Log.LogWarning($"[Formation] '{e.formation}' already existed in the database — its data was OVERWRITTEN in place " +
+                                       $"from the registry ({e.dummies.Count} dummies), for '{e.unit}'. If that name is a vanilla formation, every unit using it is affected.");
+        }
+
+        /// <summary>The layout a formation of the game has: everything <see cref="FillFormationFields"/> writes. Null when it cannot be read.</summary>
+        internal static string LayoutOf(object formation)
+        {
+            try
+            {
+                var type = formation.GetType();
+                object Of(string name) => AccessTools.Field(type, name).GetValue(formation);
+                var sb = new System.Text.StringBuilder();
+                foreach (object dummy in (Array)Of("Dummies"))
+                {
+                    var p = (Vector3)AccessTools.Field(dummy.GetType(), "Position").GetValue(dummy);
+                    sb.Append(Plugin.Inv($"{p.x:0.####},{p.y:0.####},{p.z:0.####}")).Append(':');
+                    foreach (var c in (Vector2Int[])AccessTools.Field(dummy.GetType(), "CoordinatePerDirection").GetValue(dummy) ?? new Vector2Int[0]) sb.Append(c.x).Append('/').Append(c.y).Append(',');
+                    sb.Append(';');
+                }
+                for (int i = 0; i < 6; i++) sb.Append('|').Append(string.Join(",", (int[])Of("ColumnsCountPerRow" + i) ?? new int[0]));
+                object low = Of("LowSpecFormationDefinition");
+                return sb.Append("|low=").Append(low.GetType().GetProperty("XmlSerializableElementName").GetValue(low)).ToString();
+            }
+            catch { return null; }
+        }
+
+        internal static void FillFormationFields(object so, Type fdType, Entry e)
         {
             var dummyType = fdType.GetNestedType("DummyData");
             var arr = Array.CreateInstance(dummyType, e.dummies.Count);
@@ -1001,34 +1037,11 @@ namespace HumankindAssetFramework
             return null;
         }
 
-        // ---- Formation3D prefab dummy-pool extension (called by Hk_FormationPrefabExtend, pre-pool-creation) ----
+        // ---- Formation3D dummy extension (called by Hk_FormationInstanceExtend) ----
 
-        internal static void ExtendFormationPrefab()
-        {
-            try
-            {
-                if (Plugin.FormationOverrideOn == null || !Plugin.FormationOverrideOn.Value) return;
-                EnsureConfig();
-                int need = 0;
-                foreach (var e in entries) if (e.dummies.Count > need) need = e.dummies.Count;
-                if (need == 0) return;
-
-                var st = GameBinding.EntityFactoryControllerSettings;
-                var inst = st != null ? AccessTools.Property(st, "Instance")?.GetValue(null) : null;
-                var prefab = inst != null ? AccessTools.Field(st, "Formation3DPrefab")?.GetValue(inst) as Component : null;
-                if (prefab == null) { Plugin.Log.LogWarning("[Formation] Formation3DPrefab not reachable — big formations may exceed the dummy pool."); return; }
-
-                int have = ExtendDummies(prefab, need, out int grew);
-                if (grew > 0)
-                    Plugin.Diag($"[Formation] Formation3DPrefab dummy pool extended {have - grew} -> {have} (before Formation3DPool creation).");
-                else
-                    Plugin.Diag($"[Formation] Formation3DPrefab dummy pool: {have} (biggest custom formation needs {need}) — no extension needed.");
-            }
-            catch (Exception ex) { Plugin.Log.LogError("[Formation] prefab extension: " + ex); }
-        }
-
-        // Grow a Formation3D's Dummies array (prefab OR live pooled instance) to `need` by cloning its last dummy
-        // child. Returns the resulting length; `grew` = how many were added (0 = already big enough / can't extend).
+        // Grow a live Formation3D's Dummies array to `need` by cloning its last dummy child. Never call it on the prefab:
+        // the clones of an asset's child stay without a parent, at the world origin. Returns the resulting length; `grew`
+        // = how many were added (0 = already big enough / can't extend).
         // Instantiate remaps intra-clone refs, but the component's Transform/GameObject fields are stamped explicitly.
         internal static int ExtendDummies(Component formation3d, int need, out int grew)
         {
@@ -1059,9 +1072,9 @@ namespace HumankindAssetFramework
             return need;
         }
 
-        // Belt-and-braces for the prefab surgery: right before the game lays a definition onto a POOLED Formation3D
-        // instance, top the instance itself up if the definition needs more dummies than the instance carries (covers
-        // pool clones that predate the prefab extension, and any Unity oddity around parenting clones into an asset).
+        // Right before the game lays a definition onto a POOLED Formation3D instance, top the instance up if the
+        // definition needs more dummies than it carries. This is the whole of the >9 support: the pool's instances carry
+        // the prefab's own 9 or 10. Safe on an instance that is in use too: the game hangs nothing under a dummy.
         // DIAGNOSTIC while the axis is unverified: also log WHICH definition lands on WHICH unit — once per
         // definition name for vanilla, every time for formations named in our registry (they're the ones under test).
         [ProcessLived("diagnostic once-per-defName log dedup")] static readonly HashSet<string> initSeen = new HashSet<string>(StringComparer.Ordinal);
@@ -1091,62 +1104,9 @@ namespace HumankindAssetFramework
                 int have = ExtendDummies(f3d, need, out int grew);
                 if (grew > 0)
                     Plugin.Diag($"[Formation] live Formation3D instance topped up {have - grew} -> {have} dummies for '{defName}'.");
-
-                // THE >9 FIX: replace any dummy that isn't parented under THIS instance. When the prefab is grown past the
-                // vanilla 9/10, the pooled clones carry a 12-entry Dummies array whose extra entries still REFERENCE the
-                // PREFAB's dummies (a runtime-added child isn't remapped on pool-clone the way native children are). Those
-                // prefab dummies live at world origin, so the game's `Dummies[i].Transform.localPosition = def.Position`
-                // moves a prefab dummy and the instance's pawn is stranded at (~0,0,0) — the "3 warriors lost in the east"
-                // (their dummyLocal is right, but the unit's world offset is never applied because the dummy isn't a child
-                // of the unit's formation). Fix: clone a genuine instance-child dummy as a fresh child and repoint the slot.
-                // Runs as a prefix, BEFORE the positioning loop. No-op when every slot is already a real instance child.
-                var arr2 = AccessTools.Field(f3d.GetType(), "Dummies")?.GetValue(f3d) as Array;
-                if (arr2 != null && arr2.Length > 0)
-                {
-                    var elemT = arr2.GetType().GetElementType();
-                    var fT = AccessTools.Field(elemT, "Transform");
-                    var fG = AccessTools.Field(elemT, "GameObject");
-                    var formTf = f3d.transform;
-                    Component tmpl = null;                               // a real instance-child dummy to clone from
-                    for (int i = 0; i < arr2.Length; i++)
-                    {
-                        var c = arr2.GetValue(i) as Component;
-                        if (c != null && c.transform.IsChildOf(formTf)) { tmpl = c; break; }
-                    }
-                    int fixedCount = 0;
-                    if (tmpl != null)
-                        for (int i = 0; i < arr2.Length; i++)
-                        {
-                            var comp = arr2.GetValue(i) as Component;
-                            if (comp != null && comp.transform.IsChildOf(formTf)) continue;   // genuine instance child — leave it
-                            var clone = UnityEngine.Object.Instantiate(tmpl.gameObject, tmpl.transform.parent);   // fresh child under the instance
-                            clone.name = $"Dummy [HAF-inst {i}]";
-                            var cc = clone.GetComponent(elemT) as Component;
-                            fT?.SetValue(cc, cc.transform);
-                            fG?.SetValue(cc, cc.gameObject);
-                            arr2.SetValue(cc, i);                        // repoint the slot at the instance-owned dummy
-                            fixedCount++;
-                        }
-                    if (fixedCount > 0)
-                        Plugin.Diag($"[Formation] replaced {fixedCount} prefab-bound dummy slot(s) with fresh instance children for '{defName}' (fixes pawns stranded at world origin).");
-                }
             }
             catch (Exception ex) { Plugin.Log.LogError("[Formation] instance capacity: " + ex); }
         }
-    }
-
-    // Prefix on PresentationGameObjectPoolController.DoStart — the exact site that news GameObjectPool<Formation3D>
-    // from the prefab (per presentation session). Runs before the coroutine body, so the prefab grows before the
-    // first clone. REMEMBER: this class must be in Plugin.cs's explicit hook list or it is silently skipped.
-    [HarmonyPatch]
-    internal static class Hk_FormationPrefabExtend
-    {
-        static System.Reflection.MethodBase TargetMethod()
-        {
-            var t = GameBinding.GameObjectPoolController;
-            return t != null ? AccessTools.Method(t, "DoStart") : null;
-        }
-        static void Prefix() => FormationOverride.ExtendFormationPrefab();
     }
 
     // Prefix on FormationHelper.InitializeFormation3DForDefinition(formation, parent, definition) — the game laying a

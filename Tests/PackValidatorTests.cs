@@ -158,5 +158,19 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains(PackValidator.ValidateEntry(e, null), i => i.Field == "pawnDescription" && i.Severity == ValidationSeverity.Warning && i.Message.Contains("_NN"));
             Assert.DoesNotContain(PackValidator.ValidateEntry(Valid(), null), i => i.Field == "pawnDescription");   // the convention itself passes silently
         }
+
+        [Theory]
+        [InlineData("Era2_Common_Lembos", false)]                 // a mod's own definition, without a number: it works in the game
+        [InlineData("Era6_Common_TankDestroyers", false)]         // the game's name without its number: found inside the longer name
+        [InlineData("Era6_Common_TankDestroyers_12", false)]
+        [InlineData("Era6_Common_Flak_88_Battery_01", false)]     // a number in the middle as well
+        [InlineData("Era6_Common_TankDestroyers_01x", true)]
+        [InlineData("Era6_Common_TankDestroyers_001", true)]
+        [InlineData("Era6_Common_TankDestroyers_1", true)]
+        public void Only_a_name_that_goes_on_after_its_number_or_has_half_a_number_is_suspect(string pawn, bool warned)
+        {
+            var e = Valid(); e.pawnDescription = pawn;
+            Assert.Equal(warned, PackValidator.ValidateEntry(e, null).Any(i => i.Field == "pawnDescription"));
+        }
     }
 }

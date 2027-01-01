@@ -10,7 +10,8 @@
 // angles on the stored vertices): it must stand 1 tall on its 4x2 footprint, floor on the tile, centred; Facing 90 turns
 // it about the vertical; a legacy roll about the baker's up turns it the same way. Composition also checks a separate
 // asymmetric part and its golden-angle copy: their geometry, normals and tangents must stand in the same frame, with
-// their own yaw/placement independent of the base's Facing and legacy angles. Throwaway assets under
+// their own yaw/placement independent of the base's Facing and legacy angles. A foundation's eight corners need a normal
+// and a tangent at right angles: the game logs an error for each that is not, at every start (2027-01-01). Throwaway assets under
 // BakeSmokeTest.PREFIX, removed afterwards. SKIP without the SDK's FxMesh type (a project without the game's assemblies).
 using System;
 using System.Linq;
@@ -39,6 +40,8 @@ public static class DistrictFrameHeadlessTest
             Case(s, body, box, name, 0f, Vector3.zero, new Vector3(4f, 1f, 2f), "Rotation 0, Facing 0: stands 1 tall on its 4x2 footprint");
             Case(s, body, box, name, 90f, Vector3.zero, new Vector3(2f, 1f, 4f), "Facing 90: turned about the vertical, still 1 tall");
             Case(s, body, box, name, 0f, new Vector3(0f, 0f, 90f), new Vector3(2f, 1f, 4f), "a legacy roll about the baker's up (import angles 0,0,90) is a turn, not a tip");
+            FoundationCase(s, body, box, name, 0f, Vector3.zero);
+            FoundationCase(s, body, box, name, 37f, new Vector3(15f, 20f, 10f));
         }
         finally
         {
@@ -131,6 +134,31 @@ public static class DistrictFrameHeadlessTest
             if (Mathf.Abs(min.y) > Tol) { s.fail++; body.AppendLine($"FAIL: {label}: the floor is not on the tile - {drawn}"); return; }
             if (Mathf.Abs(centre.x) > Tol || Mathf.Abs(centre.z) > Tol) { s.fail++; body.AppendLine($"FAIL: {label}: the footprint is not centred - {drawn}"); return; }
             s.pass++; body.AppendLine($"PASS: {label} - {drawn}; import angles {ia}");
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { s.fail++; body.AppendLine($"FAIL: {label}: {ex.GetBaseException().GetType().Name}: {ex.GetBaseException().Message}"); }
+    }
+
+    // The game checks |dot| > 0.1 when it reads an FxMesh (Amplitude.Graphics, FxMeshContent.InitFrom) and logs an error.
+    static void FoundationCase(BakeTestSection s, System.Text.StringBuilder body, Mesh box, string name, float facing, Vector3 importAngles)
+    {
+        BakeTestRunnerWindow.Progress.ThrowIfCancelled();
+        string label = $"a foundation under Facing {facing:0}, import angles {importAngles}";
+        try
+        {
+            string guid = DistrictBaker.BakeFxMesh(box, name, DistrictBaker.DrawAngles(facing, importAngles), out string path, levelOnGround: true, foundationDepth: 0.5f);
+            var mesh = guid == null ? null : AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/" + name + "_DistrictMesh.asset");
+            if (mesh == null) { s.fail++; body.AppendLine($"FAIL: {label}: BakeFxMesh wrote no mesh (see the console)"); return; }
+            var ns = mesh.normals; var ts = mesh.tangents; int first = box.vertexCount;
+            if (mesh.vertexCount != first + 8 || ns.Length != first + 8 || ts.Length != first + 8)
+            { s.fail++; body.AppendLine($"FAIL: {label}: expected the box and 8 corners, got {mesh.vertexCount} vertices, {ns.Length} normals, {ts.Length} tangents"); return; }
+            for (int i = first; i < ns.Length; i++)
+            {
+                var t = new Vector3(ts[i].x, ts[i].y, ts[i].z);
+                if (Mathf.Abs(t.magnitude - 1f) > Tol || Mathf.Abs(ns[i].magnitude - 1f) > Tol || Mathf.Abs(Vector3.Dot(ns[i], t)) > Tol)
+                { s.fail++; body.AppendLine($"FAIL: {label}: corner {i - first} has its normal and tangent at {Vector3.Angle(ns[i], t):0.#} degrees, not 90"); return; }
+            }
+            s.pass++; body.AppendLine($"PASS: {label} - the normal and tangent of its 8 corners are at right angles");
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { s.fail++; body.AppendLine($"FAIL: {label}: {ex.GetBaseException().GetType().Name}: {ex.GetBaseException().Message}"); }

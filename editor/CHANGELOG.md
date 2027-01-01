@@ -5,6 +5,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **District Factory: a foundation no longer makes the game log eight errors at every start** (*a normal and its
+  tangent have an incorrect angle*, one for each corner of the block). Bake the district again and rebuild the mod to be rid of
+  them; nothing changes in how it looks (2027-01-01).
 - **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first
   conversion asks where the textures are** (2026-12-29, a bought Sd.Kfz. 251 half-track that opened flat grey: "the
   editor should support opening this kind of fbx file", "when opening the first time and don't know where the

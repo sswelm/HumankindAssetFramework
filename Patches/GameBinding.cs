@@ -154,7 +154,6 @@ namespace HumankindAssetFramework
         internal static Type PresentationFormationDefinition => Cached("Amplitude.Mercury.Data.PresentationFormationDefinition", "Amplitude.Mercury.Data.World.PresentationFormationDefinition", "PresentationFormationDefinition");
         internal static Type FormationHelper     => Cached("Amplitude.Mercury.Data.World.FormationHelper", "FormationHelper");
         internal static Type EntityFactoryControllerSettings => Cached("PresentationEntityFactoryControllerSettings");
-        internal static Type GameObjectPoolController        => Cached("PresentationGameObjectPoolController");
         // ---- world state ----
         internal static Type Sandbox             => Cached("Amplitude.Mercury.Sandbox.Sandbox");
         internal static Type SandboxManager      => Cached("Amplitude.Mercury.Sandbox.SandboxManager");
@@ -311,7 +310,7 @@ namespace HumankindAssetFramework
         internal static Type PresentationFormation  => CachedDerived("PresentationFormation",  () => FieldOrPropType(PresentationUnit, "Formation"));
         internal static Type FormationDummyData     => CachedDerived("FormationDummyData",     () => ElementType(FieldOrPropType(PresentationFormationDefinition, "Dummies")));   // the nested DummyData struct
         internal static Type PresentationEntityHolder => CachedDerived("PresentationEntityHolder", () => FieldOrPropType(PresentationUnit, "PresentationEntityHolder"));
-        internal static Type Formation3D            => CachedDerived("Formation3D",            () => FieldOrPropType(EntityFactoryControllerSettings, "Formation3DPrefab"));   // the dummy-pool prefab we extend
+        internal static Type Formation3D            => CachedDerived("Formation3D",            () => FieldOrPropType(EntityFactoryControllerSettings, "Formation3DPrefab"));   // the template of the pool whose instances we extend
         internal static Type Formation3DDummy       => CachedDerived("Formation3DDummy",       () => ElementType(FieldOrPropType(Formation3D, "Dummies")));
         internal static Type ArmyInfo               => CachedDerived("ArmyInfo",               () => FieldOrPropType(PresentationArmy, "ArmyInfo"));   // facing persistence keys on its SimulationEntityGUID
         internal static Type PresentationSquadron   => CachedDerived("PresentationSquadron",   () => ElementType(FieldOrPropType(PresentationEntityFactoryController, "presentationSquadronEntities")));   // AIR units (the sub-pawn walk)
@@ -615,7 +614,7 @@ namespace HumankindAssetFramework
             // the empire record below; the record's faction name is the nation whose flag the unit shows.
             new Dep(InteropSnapshots, nameof(InteropSnapshots), "GameSnapshot", "StealthCursorSnapshot", "Synchronize"),
             new Dep(GameSnapshot, nameof(GameSnapshot), "PresentationData"),
-            new Dep(GameSnapshotData, nameof(GameSnapshotData), "EmpireInfo"),
+            new Dep(GameSnapshotData, nameof(GameSnapshotData), "EmpireInfo", "NumberOfMajorEmpires"),
             new Dep(InteropEmpireInfo, nameof(InteropEmpireInfo), "PrimaryColor", "SecondaryColor", "TertiaryColor", "CurrentFactionDefinitionName"),
             new Dep(AnimationManager, nameof(AnimationManager), "Instance", "instance", "skeletonBufferSize", "FxComponentRenderer", "FxComponentMeshContentManager", "FXMeshLayerIndex",
                 "AnimationLoad", "RegisterMeshCollection", "Apply", "loadedAnimationClipCollections", "GetAnimationId", "GetAnimationDuration", "GetPoseTRS",
@@ -662,12 +661,11 @@ namespace HumankindAssetFramework
             // mis-homed first version of this Dep as "2 members NOT FOUND" in red — the gate doing its job)
             new Dep(TerrainRendererTechnicalSettings, nameof(TerrainRendererTechnicalSettings),
                 "VisibleHexagonsBufferSize", "DrawCommandBufferSize"),
-            // formation (EntityFactoryControllerSettings / GameObjectPoolController resolve by SIMPLE name — see ResolveType)
+            // formation (EntityFactoryControllerSettings resolves by SIMPLE name — see ResolveType)
             // The builder writes all six per-row grids through a bounded computed-name loop.
             new Dep(PresentationFormationDefinition, nameof(PresentationFormationDefinition), "Dummies", "ColumnsCountPerRow0", "ColumnsCountPerRow1", "ColumnsCountPerRow2", "ColumnsCountPerRow3", "ColumnsCountPerRow4", "ColumnsCountPerRow5", "Initialize", "LowSpecFormationDefinition"),
             new Dep(FormationHelper, nameof(FormationHelper), "InitializeFormation3DForDefinition"),
-            new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Instance", "Formation3DPrefab"),
-            new Dep(GameObjectPoolController, nameof(GameObjectPoolController), "DoStart"),
+            new Dep(EntityFactoryControllerSettings, nameof(EntityFactoryControllerSettings), "Formation3DPrefab"),
             // world
             new Dep(Sandbox, nameof(Sandbox), "MajorEmpires", "NumberOfMajorEmpires", "Timeline", "LastAutoSave", "StealthAncillary", "Frame", "World", "BombardmentAftermathManager", "LocalEmpireIndex"),
             new Dep(SandboxManager, nameof(SandboxManager), "Sandbox"),

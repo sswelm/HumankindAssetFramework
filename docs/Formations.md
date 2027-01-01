@@ -98,8 +98,14 @@ from) ships with that many **dummy child objects**. `SetDummyCount` never reallo
 `GameObject.SetActive(i < count)` over the existing children — so **the prefab's child count is the real ceiling.**
 That's the "magic number 9/10."
 
-The plugin grows the prefab past it (`Hk_FormationPrefabExtend` clones the last dummy child before the pool is built).
-But that surfaced a subtle bug: on a **pooled** `Formation3D`, the extra `Dummies[]` slots still **referenced the
+**How it works now** (`EnsureInstanceCapacity`, a prefix on the game's `InitializeFormation3DForDefinition`, so it runs
+before the game places anyone): when a unit's formation needs more places than its own `Formation3D` has, the missing
+ones are cloned from that formation's last place, as its own children. They move with the unit because they belong to
+it. The prefab is left as it is, and a unit with a formation of the game gets nothing extra. `bash
+tools/formation_game_drill.sh` holds this on the game's own pool and formation code.
+
+**How it was until 2027-01-01.** The plugin grew the prefab first (a hook on the pool's start cloned its last dummy
+child). That surfaced a subtle bug: on a **pooled** `Formation3D`, the extra `Dummies[]` slots still **referenced the
 prefab's** dummies (a runtime-added child isn't remapped on pool-clone the way a native child is). Those prefab
 dummies sit at world origin, so the game's `Dummies[i].Transform.localPosition = Position` write moved a *prefab*
 dummy and the instance's pawn was **stranded at (~0,0,0)** — 3 of a 12-unit's models teleported to the map origin
@@ -107,11 +113,12 @@ dummy and the instance's pawn was **stranded at (~0,0,0)** — 3 of a 12-unit's 
 was correct; the unit's world offset was simply never applied because the dummy wasn't a child of the unit's
 formation.
 
-**The fix** (`EnsureInstanceCapacity`, a prefix that runs before the positioning loop): for each `Dummies[i]` whose
-transform isn't a child of *this* instance, **replace it with a fresh clone of a genuine instance-child dummy**,
-parented under the instance. Now every slot is a real child and inherits the unit's world position. Verified: 12/12
-on the hex, log `[Formation] replaced N prefab-bound dummy slot(s) …`, zero pawns at origin. Battles already render
-12+ models per unit — same engine — so this was always achievable; it was a binding bug, not a hard limit.
+The repair then was to replace each such slot, for every unit, with a clone of one of the instance's own dummies.
+Verified in the game: 12/12 on the hex, zero pawns at origin. But the prefab step itself could never work: a prefab is
+a file, and Unity refuses a file as the parent of a new object. It logged *Cannot instantiate objects with a parent which
+is persistent* once for every added place, ten times at every start of the game, and left ten loose objects at the
+world origin. Found in the first recording of the Game Flight Recorder. With the prefab step gone there is nothing to
+repair, and the unit's own formation is the only one that grows.
 
 ## The load-race safety net
 
@@ -131,13 +138,14 @@ to keep whatever count a unit had when it first rendered.
 ## Troubleshooting (read `BepInEx/LogOutput.log`)
 
 - `[Formation] registry: N link(s)` — the file was read.
-- `[Formation] '<formation>' … OVERWRITTEN in place (N dummies)` / `injected …` — the formation data is live.
+- `[Formation] '<formation>' has the layout of the registry now (N dummies) …` / `injected …` — the formation data is live.
+- `[Formation] '<formation>' … OVERWRITTEN in place … for '<unit>'` — a warning: this link is for one unit, but it changed a
+  formation that was in the database already, so every unit that uses that name changes with it.
 - `[Formation] '<unit>' now uses formation '<formation>' (N pawns at full health)` — the repoint took.
 - `[Formation] MACRO replacement live: every unit referencing '<formation>' now fields N pawns …` — a macro
-  replacement entry applied (the OVERWRITTEN-in-place warning above it is expected and is the mechanism).
-- `[Formation] Formation3DPrefab dummy pool extended 9 -> N` — the >9 growth ran.
-- `[Formation] replaced N prefab-bound dummy slot(s) …` — the origin-stranding fix ran (expected for any formation
-  once the prefab is grown past vanilla).
+  replacement entry applied.
+- `[Formation] live Formation3D instance topped up 9 -> N dummies for '<formation>'` — a unit got the extra places its
+  formation needs (once for each pooled formation that is used for a larger one).
 - `[Formation] re-instantiated '<unit>': pawns A -> B …` — the load-race catch-up fired.
 - `[Formation] '<unit>' dummy jitter -> V (tighter packing).` — the packing override was applied.
 - `[Formation] '<unit>' pawns scaled xS (Transform mode: root localScale).` — `transform` scale mode applied.
@@ -151,8 +159,8 @@ to keep whatever count a unit had when it first rendered.
   see [Model scale](#model-scale-two-modes-and-their-limits).
 - **Fewer models than expected, no "Invalid pawn count" error** → the unit isn't full health, or it's a different
   definition (e.g. `_Rogue`).
-- **A stray unit icon / models far away** → pre-fix origin stranding; make sure the plugin build has the
-  `replaced … prefab-bound` fix.
+- **A stray unit icon / models far away** → the stranding at the map origin described under
+  [the >9 story](#the-9-story-the-vanilla-dummy-pool-ceiling): the plugin is older than 2026-07-28, install a newer one.
 - **"Mismatched mods" / crash at load** → inconsistent `ColumnsCountPerRow` vs dummy coords; the Formation Override
   window validates this before it lets you save, so re-save from the window.
 
@@ -259,8 +267,8 @@ per-unit), so ~18 is a good roster default.
 ## Files
 
 - Editor: `Assets/Scripts/Editor/FormationOverrideWindow.cs`, `FormationRegistry.cs` → `haf_formations.json`.
-- Plugin: `Patches/FormationOverridePatch.cs` (`FormationOverride` + the `Hk_FormationPrefabExtend` /
-  `Hk_FormationInstanceCapacity` / `Hk_FormationSpawnDiag` / `Hk_FormationPawnScale` hooks; the `data` scale mode
+- Plugin: `Patches/FormationOverridePatch.cs` (`FormationOverride` + the
+  `Hk_FormationInstanceExtend` / `Hk_FormationSpawnDiag` / `Hk_FormationPawnScale` hooks; the `data` scale mode
   also rides `UniRepointHook`'s AddOn.Load postfix via `MaybeScaleFragments`). Registered in `Plugin.cs`.
 - Registry: the editor reads and writes the git-tracked `Assets/Databases/haf_formations.backup.json` (the source —
   historical name) and regenerates the game's `BepInEx/config/haf_formations.json` on every Save (a build artifact,

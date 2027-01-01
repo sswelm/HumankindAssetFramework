@@ -194,7 +194,7 @@ namespace HumankindAssetFramework
             }
             var missing = listed.Where(n => !seen.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
             if (missing.Length > 0) Plugin.Log.LogWarning($"[TechAll] {missing.Length} listed name(s) are not technologies in this game (no effect): {string.Join(", ", missing)}");
-            if (single.Count > 0) Plugin.Log.LogWarning($"[TechAll] {single.Count} listed technolog{(single.Count == 1 ? "y has" : "ies have")} fewer than two prerequisites (no effect): {string.Join(", ", single)}");
+            if (single.Count > 0) Plugin.Log.LogInfo($"[TechAll] {single.Count} listed technolog{(single.Count == 1 ? "y has" : "ies have")} fewer than two prerequisites (no effect): {string.Join(", ", single)}");
         }
 
         /// <summary>The availability hook: the game says "available"; true = the ALL rule says it is still locked.</summary>

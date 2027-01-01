@@ -10,6 +10,18 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Two errors of our own at every start of the game are gone (2027-01-01; not yet seen in the game).** The first recording of the
+  Game Flight Recorder listed what the log had been saying all along. Ten times *Cannot instantiate objects with a parent which
+  is persistent*: HAF added places for formations of more than nine pawns to the game's template, which Unity refuses. Each unit
+  now gets the extra places itself, when its formation needs them; see [Formations](docs/Formations.md#the-9-story-the-vanilla-dummy-pool-ceiling).
+  Eight times *a normal and its tangent have an incorrect angle*: the corners of a district's foundation. It takes a
+  re-bake of the district to go away.
+- **The warnings that were no warnings are gone from the log (2027-01-01; not yet seen in the game).** About ninety lines at every start
+  said nothing that needed attention, and hid what did. Some seventy came from Harmony, for every field of the game that was
+  first looked up as a property. An independent people that is called after a nation no longer "shares its colours" with the nation itself.
+  A pawn definition without a number (`Era2_Common_Lembos`) is a name like any other. What an author chose is information now, not a
+  warning: a formation replaced in the Formation Override window, a switched-off era grid, a technology in the Tech Requires
+  All list with one prerequisite. A link for one unit that changes a formation of others is still a warning.
 - **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
   yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,
   and the report says "Anonymous". Before, a bomber stayed anonymous until its stealth was worn down to 0. Being found still costs it that

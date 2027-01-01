@@ -608,6 +608,7 @@ unity_step run_lane "bake commit safety on real files (Unity)" bash "$ROOT/tools
 unity_step run_lane "Bake Tests runner kernel (Unity)" bash "$ROOT/tools/bake_tests_kernel_unity_drill.sh"
 unity_step run_lane "map view persistence against the game's assemblies (Unity's Mono; SKIP without the game)" bash "$ROOT/tools/camera_view_game_drill.sh"
 unity_step run_lane "definition lists and their caches (Unity)" bash "$ROOT/tools/definition_caches_unity_drill.sh"
+unity_step run_lane "formations of more than nine pawns against the game's assemblies (Unity's Mono; SKIP without the game)" bash "$ROOT/tools/formation_game_drill.sh"
 unity_step run_lane "empire flag tint bake step (Unity)" bash "$ROOT/tools/flag_tint_unity_drill.sh"
 unity_step run_lane ".max reader on every .max of HAF_MAX_ROOTS (SKIP without them)" bash "$ROOT/tools/max_drill.sh"
 unity_step run_lane ".max door in Unity (SKIP without the .max files)" bash "$ROOT/tools/max_unity_drill.sh"

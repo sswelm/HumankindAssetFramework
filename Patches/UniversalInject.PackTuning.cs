@@ -30,6 +30,7 @@ namespace HumankindAssetFramework
             {
                 public readonly List<ScaleRule> ScaleRules = new List<ScaleRule>();
                 public readonly Dictionary<int, float[]> EraGridRows = new Dictionary<int, float[]>();
+                public readonly HashSet<string> Chosen = new HashSet<string>();   // those of the Notes that say what the pack's author switched off: no warning
                 public bool EraGridDisabled;   // some pack authored an eraGrid but switched it off (eraGridEnabled=false) — lets F8 say "ignored" instead of "none authored"
                 public readonly List<KeyValuePair<float, string>> FormationBySize = new List<KeyValuePair<float, string>>();   // sorted ascending by threshold
                 public readonly List<string> Notes = new List<string>();      // cross-pack interactions — for the load report + a log warning each
@@ -109,7 +110,8 @@ namespace HumankindAssetFramework
                         if (Regex.IsMatch(pk.Value ?? "", "\"eraGridEnabled\"\\s*:\\s*false"))
                         {
                             r.EraGridDisabled = true;
-                            r.Notes.Add($"eraGrid in '{pk.Key}': authored but DISABLED (eraGridEnabled=false) — its rows are ignored, units keep their Resize Lab scale in every era");
+                            string off = $"eraGrid in '{pk.Key}': authored but DISABLED (eraGridEnabled=false) — its rows are ignored, units keep their Resize Lab scale in every era";
+                            r.Notes.Add(off); r.Chosen.Add(off);
                             continue;
                         }
                         foreach (Match rm in Regex.Matches(arr.Groups[1].Value, "\\{[^{}]*\"scales\"\\s*:\\s*\\[[^\\]]*\\][^{}]*\\}", RegexOptions.Singleline))
