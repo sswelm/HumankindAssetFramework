@@ -14,7 +14,7 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   **It costs vertices**, because hard edges are kept: the Iowa 7 % more, the SS Romanic 31 %. Tick it where a detailed picture lies on a large
   surface: on the Iowa, Body, Deck and Detail alone bring it to 1.1 % for a sixth of the extra quads.
   **Off by default**: tick it, **Generate** and bake again. C# Generate only. **Rigging, Shroud, Railing and Chain** have the box as well, but
-  **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the SMS Geier's railings worse, so
+  **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the Khelandion's net worse, so
   compare after Generate (the log warns when lines went missing). The links of a moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
   Checked on the generated GLBs in renders; not yet seen in Unity or in the game.
 - **Model Cutter and Model Fuser: an `.fbx` that does not name its colour textures opens textured, and the first

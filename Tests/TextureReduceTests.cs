@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using Xunit;
 
-/// <summary>The Vehicle Lab's "Keep the texture in place" (editor/TextureReduce.cs, 2027-01-01): a weld tier's cut through stage 2
+/// <summary>The Vehicle Lab's "Keep the texture in place" (editor/TextureReduce.cs, 2027-01-01): a tier's cut through stage 2
 /// itself, on plates written as a file holds them (one vertex per texture side and per hard edge). Blender has no such collapse to
 /// compare with, so each promise is checked on the result - and the same check is shown to FAIL on Blender's cut of the same plate
 /// at the same dial, so that a check which cannot see the fault does not pass for the fix.</summary>
@@ -426,9 +426,47 @@ public class TextureReduceTests
         {
             var (a, s) = Cut(Ladder(12, textured: false), 60, keep: true, role: role); var (b, t) = Cut(Ladder(12, textured: false), 60, keep: false, role: role);
             Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces);
-            Assert.Contains(s.Logs2, l => l.Contains("dissolve pass") && l.EndsWith("; it has no texture to keep)", StringComparison.Ordinal)); Assert.DoesNotContain(t.Logs2, l => l.Contains("texture"));
+            Assert.Contains(s.Logs2, l => l.Contains("dissolve pass") && l.EndsWith("; cut as without the texture box: it has no texture coordinates)", StringComparison.Ordinal)); Assert.DoesNotContain(t.Logs2, l => l.Contains("texture"));
             var (_, u) = Cut(Ladder(12), 60, keep: true, role: role, kept: "deck"); Assert.Contains(u.Logs2, l => l.Contains("dissolve pass")); Assert.DoesNotContain(u.Logs2, l => l.Contains("texture"));
         }
+    }
+
+    /// <summary>Strips with a back of their own on the same places. The weld joined front and back and dropped one of them, in silence
+    /// (the SMS Geier's railings, 40,000 triangles): such a rope is cut as before, and keeps both.</summary>
+    static Plate Strips(int n, int backed)
+    {
+        var P = new List<float>(); var F = new List<int>();
+        for (int i = 0; i < n; i++) for (int side = 0; side < (i < backed ? 2 : 1); side++)
+        {
+            int a = P.Count / 3; for (int j = 0; j <= 8; j++) P.AddRange(new[] { 2f * i, 2.5f * j, .05f * j * j, 2f * i + 1, 2.5f * j, .05f * j * j });
+            for (int j = 0; j < 8; j++) { int b = a + 2 * j; F.AddRange(side == 0 ? new[] { b, b + 1, b + 3, b, b + 3, b + 2 } : new[] { b, b + 3, b + 1, b, b + 2, b + 3 }); }
+        }
+        return Loose(P, F, true);
+    }
+
+    [Fact]
+    public void A_rope_of_sheets_back_to_back_keeps_both()
+    {
+        var (a, s) = Cut(Strips(20, 20), 30, keep: true, role: "railing"); var (b, _) = Cut(Strips(20, 20), 30, keep: false, role: "railing");
+        Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces);
+        Assert.InRange(TextureReduce.Surface(a) / TextureReduce.Surface(Strips(20, 20).Mesh), .9, 1.1);
+        Assert.Single(s.Logs2, l => l.EndsWith("; cut as without the texture box: faces lie back to back on the same place (640 of 640) and a weld would drop one of each pair)", StringComparison.Ordinal));
+        // one strip with a back among two hundred is a stray, not how the part is built
+        Assert.Contains(Cut(Strips(200, 1), 30, keep: true, role: "railing").stage.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal));
+    }
+
+    /// <summary>The parts of one group each go their own way, and the log says it under the right name.</summary>
+    [Fact]
+    public void Each_part_of_a_rope_group_decides_for_itself()
+    {
+        var s = new BlenderRigAnim.Stage1(); s.Names = new BlenderNames.Result { MeshPool = new BlenderNames.NamePool() }; var a = new BlenderVehicleRig.Args();
+        void Add(string name, Plate p) { s.Objects.Add(new BlenderRigAnim.SceneObject { Name = name, Type = "MESH", DataName = name, Mesh = p.Mesh }); s.Names.MeshPool.Unique(name); }
+        Add("Plain", Ladder(12, textured: false)); Add("Ladder", Ladder(12)); Add("Net", Net()); Add("Double", Strips(20, 20)); Add("Ladder2", Ladder(12));
+        a.KeepTexture.Add("chain"); a.Names["chain"] = s.Objects.Select(o => o.Name).ToList(); a.Reduce["chain"] = 85; BlenderVehicleRig.RunStage2(s, a);
+        string Line(string part) => Assert.Single(s.Logs2, l => l.StartsWith("VEHICLE CHAIN '" + part + "':", StringComparison.Ordinal));
+        Assert.EndsWith("no texture coordinates)", Line("Plain")); Assert.EndsWith("one of each pair)", Line("Double"));
+        foreach (string kept in new[] { "Ladder", "Net", "Ladder2" }) Assert.EndsWith("; texture kept in place)", Line(kept));
+        Assert.StartsWith("VEHICLE *** WARNING: CHAIN 'Net': the cut took ", Assert.Single(s.Logs2, l => l.Contains("WARNING")));
     }
 
     /// <summary>A rope dial below zero does nothing, ticked or not: welding does not make the tier one that adds vertices.</summary>
@@ -443,12 +481,6 @@ public class TextureReduceTests
     [Fact]
     public void A_ticked_rope_that_lost_its_lines_is_reported()
     {
-        Plate Net()
-        {
-            var P = new List<float>(); var F = new List<int>();
-            for (int i = 0; i < 40; i++) { int a = P.Count / 3; P.AddRange(new[] { 2f * i, 0, 0, 2f * i + 1, 0, 0, 2f * i + 1, 20, 0, 2f * i, 20, 0 }); F.AddRange(new[] { a, a + 1, a + 2, a, a + 2, a + 3 }); }
-            return Loose(P, F, true);
-        }
         var (_, steep) = Cut(Net(), 85, keep: true, role: "shroud"); var (_, light) = Cut(Net(), 10, keep: true, role: "shroud"); var (_, body) = Cut(Net(), 85, keep: true, role: "bodies");
         string line = Assert.Single(steep.Logs2, l => l.Contains("WARNING"));
         Assert.Matches(@"^VEHICLE \*\*\* WARNING: SHROUD 'Hull': the cut took [4-9]\d% of its surface - lines are missing\. Lower the Shroud dial or untick its texture box\.$", line);
@@ -511,6 +543,13 @@ public class TextureReduceTests
             Assert.True(WorstSlide(named) < 1e-3, key); Assert.Equal(off.Positions, not.Positions); Assert.Equal(off.Uv, not.Uv);
             Assert.Single(s.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal)); Assert.DoesNotContain(t.Logs2, l => l.Contains("texture"));
         }
+    }
+
+    static Plate Net()
+    {
+        var P = new List<float>(); var F = new List<int>();
+        for (int i = 0; i < 40; i++) { int a = P.Count / 3; P.AddRange(new[] { 2f * i, 0, 0, 2f * i + 1, 0, 0, 2f * i + 1, 20, 0, 2f * i, 20, 0 }); F.AddRange(new[] { a, a + 1, a + 2, a, a + 2, a + 3 }); }
+        return Loose(P, F, true);
     }
 
     static string Repo(params string[] path)

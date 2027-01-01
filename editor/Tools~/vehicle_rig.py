@@ -1217,7 +1217,7 @@ if _swarg is not None and _swarg[10:].strip():
 # the Flag bone's box, hinge, strike or fold (banners alone make no Flag bone and no flag keys at all). With the tag
 # the banners ride the Flag bone as before: in its box and hinge, struck or folded with the flags.
 banner_hide = any(a.strip() == "bannerhide=on" for a in argv)
-# KEEP THE TEXTURE IN PLACE (2027-01-01, tagged arg, the Lab's Vertices control): the C# Generate cuts the weld tiers with a
+# KEEP THE TEXTURE IN PLACE (2027-01-01, tagged arg, the Lab's Vertices control): the C# Generate cuts the named tiers with a
 # collapse of its own (editor/TextureReduce.cs) that weighs the texture's slide and carries the file's normals. Blender's
 # DECIMATE modifier has no such cost, so this script says that it cuts as it always did.
 #   reducetexture=bodies,deck   (the groups whose "texture" box is ticked)

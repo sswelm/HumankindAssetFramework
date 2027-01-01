@@ -12,6 +12,8 @@
 // it, a DECIMATE modifier at ratio max(0.02, target / vmid) - BlenderDecimate's collapse on the mesh as the modifier
 // converts it (face normals recomputed, the vertex normals the mesh reports) -, the evaluated mesh copied into a new
 // datablock named after the old one (meshes.new_from_object) and the old one removed; the lines per part and per tier.
+// HAF's OWN, not the script's (2027-01-01): a tier named in reducetexture= is cut by TextureReduce in the modifier's place, and a soup
+// tier's part is then welded instead of dissolved - unless it has nothing to gain or something to lose by it (CutAsBefore).
 // A WELD tier at a NEGATIVE dial (below -0.5 %) runs the ADD pass instead (2026-12-02, AddVertices below): vertices are added,
 // not removed, and no decimate follows.
 using System;
@@ -28,6 +30,18 @@ public static partial class BlenderVehicleRig
     };
 
     const double RopeLossWarned = 0.4;   // a rope tier that keeps its texture: the log warns past this share of its surface (the Midway's wires lose a tenth, the Khelandion's net of 334 large triangles nearly all)
+
+    const double BackedShare = 0.01;     // of a rope part's faces: past this it is built of double sheets, below it a few strays
+
+    /// <summary>Why a part of a ticked rope tier is cut as before; null when it is not. No texture coordinates: nothing to hold, and the
+    /// dissolve keeps its lines better. Sheets back to back (a railing drawn with a front and a back on the same places): the weld
+    /// would join the two and drop one of them, which then shows from one side only.</summary>
+    static string CutAsBefore(BlenderRigAnim.MeshData d)
+    {
+        if (d.Uv == null) return "it has no texture coordinates";
+        var bm = FromMeshData(d, new BlenderWeld.Layers(), faceNormals: false, vertexNormals: false); int n = bm.TotFace, backed = n == 0 ? 0 : CoincidentFaces(bm).Count;
+        return backed > BackedShare * n ? "faces lie back to back on the same place (" + backed + " of " + n + ") and a weld would drop one of each pair" : null;
+    }
 
     /// <summary>Stage 2 on the scene stage 1 left: the reduction tiers. Lines go to s.Logs2; a branch not modelled sets s.Fallback.</summary>
     public static void RunStage2(BlenderRigAnim.Stage1 s, Args a) => RunStage2(s, a, null);
@@ -63,6 +77,7 @@ public static partial class BlenderVehicleRig
             foreach (var so in s.Objects) { so.EvalMin = null; so.EvalMax = null; }
             var needs = new List<int>();   // an ADD tier: per row, the smallest step a part's dial was too small for
             var rows = new List<(BlenderRigAnim.SceneObject o, int v0, int vmid, int target, int v1, int vraw, bool weld, string name, float ratio)>();
+            var asBefores = new Dictionary<int, string>();   // a ticked rope tier: per row, why the part is cut as before
             var thinned = new Dictionary<int, double>();   // a rope tier with its texture kept: per row, the share of its surface the cut took
             var kept = new Dictionary<int, (BlenderRigAnim.MeshData mesh, float[] normals)>();   // a texture-true tier: per pending row, the mesh with numbered normals and their table
             foreach (string rn in rnames)
@@ -80,7 +95,8 @@ public static partial class BlenderVehicleRig
                     else Note(s, aneed > 0 ? "the ADD pass: a dial too small for the smallest step" : "the ADD pass: nothing to round");
                     continue;
                 }
-                bool keepsTexture = tierKeepsTexture && (!rope || o.Mesh.Uv != null);   // a rope without a texture has nothing to hold: the dissolve keeps its lines better
+                string asBefore = tierKeepsTexture && rope ? CutAsBefore(o.Mesh) : null;
+                bool keepsTexture = tierKeepsTexture && asBefore == null;
                 bool weld = !rope || keepsTexture;   // HAF's own, not the script's: a rope that keeps its texture is welded like the other tiers
                 var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
                 var layers = new BlenderWeld.Layers();
@@ -135,6 +151,7 @@ public static partial class BlenderVehicleRig
                 }
                 if (welded > 0) Note(s, "a weld tier: coincident vertices merged");
                 if (sharp > 0) Note(s, "a weld tier: edges marked sharp");
+                if (asBefore != null) asBefores[rows.Count] = asBefore;
                 int vmid = d2.Vertices, v0 = weld ? vmid : vraw;   // the dial's base: the welded count, or the raw count on the soup pass
                 int target = Math.Max(8, (int)(v0 * (1.0 - pct / 100.0)));
                 if (vmid > target)
@@ -179,7 +196,7 @@ public static partial class BlenderVehicleRig
                     s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; " + how + ")");
                 }
                 else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + (tierKeepsTexture ? "; texture kept in place" : "") + ")");
-                else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + (tierKeepsTexture ? "; it has no texture to keep" : "") + ")");
+                else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + (asBefores.TryGetValue(ri, out string why) ? "; cut as without the texture box: " + why : "") + ")");
                 if (thinned.TryGetValue(ri, out double share) && share > RopeLossWarned)
                     s.Logs2.Add($"VEHICLE *** WARNING: {label} '{r.name}': the cut took {Py(100.0 * share, 0)}% of its surface - lines are missing. Lower the {char.ToUpperInvariant(role[0]) + role.Substring(1)} dial or untick its texture box.");
             }

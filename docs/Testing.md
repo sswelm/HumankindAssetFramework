@@ -7501,7 +7501,7 @@ and one render with its skirts on; its top run is not visible in that render.
 
 `reducetexture=bodies,deck` (recipe key `keepTexture`, one box per reduce dial, 2027-01-01): the tiers of stage 2 it names cut with
 `editor/TextureReduce.cs` in place of `BlenderDecimate`; a rope tier's textured parts are welded instead of dissolved first.
-(`reduceKeepTexture`, the first day's one box for the whole vehicle, is still read: every group but the ropes, which are also what **All** ticks.) Blender has no such collapse, so **no parity drill covers it**; the
+(`reduceKeepTexture`, the first day's one box for the whole vehicle, is still read: every group but the ropes. **All** ticks the same groups.) Blender has no such collapse, so **no parity drill covers it**; the
 parity run, the Vehicle Lab golden and the Generate acceptance test switch it off and compare the rest of the recipe
 (`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the keys sends the arguments it always sent.
 
@@ -7515,10 +7515,11 @@ normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate 
 comparisons that leave the box out are checked as source text only.
 
 The rope tiers have tests of their own: a welded ladder at a dial of 90 keeps its gaps open (the same ladder in a group without the rule
-grows to ten times its surface, and that is asserted too), a rope without a texture or a tick is cut as before, a ticked rope
-dial below zero does nothing, and a net that loses most of its surface is reported.
+grows to ten times its surface, and that is asserted too), a rope without a texture or a tick is cut as before, and so is one of
+double sheets, a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of four
+different parts decides and reports for each by its own name.
 
-Twenty-seven plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+Thirty plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
 cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
 removed in that round changed nothing that could be measured on five models, and were taken out of the code.
 
@@ -7543,7 +7544,7 @@ in % of that size:
 | SS Romanic | 1.7 % | 0.2 % | 0.0061 | 0.0084 |
 | HNoMS Skarv (one part of 400 triangles) | 45.6 % | 50.7 % | 0.0004 | 0.0008 |
 
-**The rope tiers**, measured the same day on the 16 rope parts of ten recipes at their saved dials, and in the other direction as well:
+**The rope tiers**, measured the same day on the 17 rope parts of eleven recipes at their saved dials, and in the other direction as well:
 missing = the share of the SOURCE surface with nothing left within 0.1 % of the model's size. The first direction alone cannot see a
 rope that is gone. It did show the Midway's two sheets (a ladder's gap filled in: 24 % of the surface off), which led to the growth rule.
 
@@ -7551,14 +7552,17 @@ rope that is gone. It did show the Midway's two sheets (a ladder's gap filled in
 |---|---|---|---|---|
 | USS Midway, railing | 22.8 % | 2.5 % | 0.0 % | 0.1 % |
 | SMS Wespe, shroud | 0 % | 0 % | 42.0 % | 0.3 % |
-| SMS Geier, railing | 0.3 % | 0 % | 0.2 % | 28.2 % |
+| SMS Geier, railing (before it was left out, below) | 0.3 % | 0 % | 0.2 % | 28.2 % |
 | HMS Roberts, rigging | 1.2 % | 0 % | 0.0 % | 13.0 % |
 | RQ-4, shroud | 2.9 % | 0 % | 0.0 % | 0.0 % |
 | Khelandion, shroud (334 triangles) | 33.0 % | 95.3 % | 0.7 % | 0.0 % |
 | Khelandion, rigging; carrack, railing; cog, railing | 0 % | 0 % | up to 0.4 % | 0.0 % |
 
-Here slid counts from 0.25 model units, not from 0.1 % of the size. The other seven parts carry no texture and are cut as before;
+Here slid counts from 0.25 model units, not from 0.1 % of the size. Eight more parts carry no texture coordinates and are cut as before;
 before that rule the box took 62 % of the lines of the España's shroud and 26 % of a Roberts railing, where the usual cut loses none.
+The Geier's railing is cut as before too: 81,333 of its 212,202 triangles lie on another one, back to back, and the weld dropped one of
+each pair without a word (found in review; the distances above cannot see a back that is gone while its front is there). None of the
+other textured parts has such a pair.
 Two rules were tried against such losses and left out: a charge for the change in area (no effect) and a refusal to shrink (the lines
 stay, but the dial no longer cuts: 42,800 triangles on the España against 14,800). Without the growth rule any closed ladder can fill in at
 a dial near 90, with Blender's collapse too (three to four times its surface on the test's ladder).

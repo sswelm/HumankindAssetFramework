@@ -622,8 +622,9 @@ public class VehicleLabWindow : EditorWindow
         "So tick it where a detailed picture lies on a large surface (Body, Deck, Detail) and leave it off for many small solid parts (Secondaries): on the USS Iowa the first " +
         "three gave nearly all of the gain for a sixth of the cost, and Secondaries three quarters of the cost for no gain in the picture.\n\n" +
         "ROPES (Rigging, Shroud, Railing, Chain): try it per model and look. It held the picture on the SMS Wespe's shrouds and kept the USS Midway's mast wires, which the usual cut " +
-        "loses; the SMS Geier's railings and the Khelandion's net came out worse. Parts without a texture are cut as usual. The Generate log warns when a cut took more than 40% of a " +
-        "part's surface. The All button leaves these four as they are.\n\n" +
+        "loses; the Khelandion's net came out far worse. The dial then counts from the welded part, so the number of triangles can differ by a fifth, and corners under 40 degrees " +
+        "are shaded round. A part without texture coordinates, or drawn as two sheets back to back, is cut as usual and the log says so. The log warns when a cut took more than 40% " +
+        "of a part's surface. The All button leaves these four as they are.\n\n" +
         "Nothing happens at a dial of 0 or below, or on the links of a moving tread. C# Generate only: on the Blender backend the box does nothing and the log says so. " +
         "Regenerate + rebake to apply.";
     bool KeepsTexture(string group) => ("," + keepTexture + ",").Contains("," + group + ",");
@@ -1535,7 +1536,7 @@ public class VehicleLabWindow : EditorWindow
             {
                 shroudReducePct = RopeDial(new GUIContent("Shroud reduce (%)",
                     "The STANDING rigging's own dial — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the " +
-                    "raw mesh, no weld: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
+                    "raw mesh, no weld unless its texture box is ticked: ropes thin to lines) but separately, because ratlines are the densest geometry on a " +
                     "sailing ship and usually want a harder cut than the running rigging. Shroud parts never ride the Sail " +
                     "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
                     shroudReducePct);
@@ -1548,7 +1549,7 @@ public class VehicleLabWindow : EditorWindow
                 railingReducePct = RopeDial(new GUIContent("Railing reduce (%)",
                     "The Railing parts' own dial - deck railings, stanchions, guard wires, ladders. Hundreds of thin posts " +
                     "and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on " +
-                    "the raw mesh, no weld: posts thin to lines) but separately, so the railings can take a harder cut than " +
+                    "the raw mesh, no weld unless its texture box is ticked: posts thin to lines) but separately, so the railings can take a harder cut than " +
                     "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
                     railingReducePct);
                 railingTwoSided = TwoSidedBox(railingTwoSided, "Railing");
@@ -1560,7 +1561,7 @@ public class VehicleLabWindow : EditorWindow
                 chainReducePct = RopeDial(new GUIContent("Chain reduce (%)",
                     "The Chain parts' own dial - anchor chains and chain cables. Links by the hundred, each a tiny closed " +
                     "ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + " +
-                    "collapse on the raw mesh, no weld) but separately, so the chains can take a harder cut than the " +
+                    "collapse on the raw mesh, no weld unless its texture box is ticked) but separately, so the chains can take a harder cut than the " +
                     "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
                     chainReducePct);
                 chainTwoSided = TwoSidedBox(chainTwoSided, "Chain");
