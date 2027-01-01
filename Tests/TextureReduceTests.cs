@@ -368,14 +368,91 @@ public class TextureReduceTests
         Assert.Contains(Enumerable.Range(0, m.Vertices), v => m.Positions[3 * v] > 29);
     }
 
-    /// <summary>The rope tiers are unwelded soup after a dissolve: no surface to follow. The box leaves them as they were.</summary>
-    [Fact]
-    public void A_rope_tier_is_cut_as_before()
+    // ---------------------------------------------------------------- the rope tiers
+
+    /// <summary>A mesh of plain triangles as a plate: no normals of its own; textured: the coordinates follow x and y.</summary>
+    static Plate Loose(List<float> P, List<int> F, bool textured)
     {
-        double[] Tilted(int half, double x, double y) => new[] { half == 0 ? -.6 : .6, 0, .8 };
-        var (a, _) = Cut(Make(Flat, TwoCharts, Tilted), 60, keep: true, role: "rigging"); var (b, _) = Cut(Make(Flat, TwoCharts, Tilted), 60, keep: false, role: "rigging");
-        Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces); Assert.Equal(b.Uv, a.Uv);
-        Assert.NotNull(b.CustomNormal); Assert.Equal(b.CustomNormal, a.CustomNormal); Assert.Equal(b.EdgeSharp, a.EdgeSharp); Assert.Equal(b.FaceSharp, a.FaceSharp);
+        var edges = new List<int>(); var seen = new HashSet<(int, int)>();
+        for (int c = 0; c < F.Count; c++) { int a = F[c], b = F[c - c % 3 + (c % 3 + 1) % 3]; if (seen.Add((Math.Min(a, b), Math.Max(a, b)))) { edges.Add(a); edges.Add(b); } }
+        var uv = F.SelectMany(v => new[] { .01f * P[3 * v], .01f * P[3 * v + 1] }).ToArray();
+        return new Plate { Mesh = new BlenderRigAnim.MeshData { Vertices = P.Count / 3, Positions = P.ToArray(), Faces = F.ToArray(), Edges = edges.ToArray(), FaceMaterial = new int[F.Count / 3], FaceSharp = new bool[F.Count / 3],
+                                                                Uv = textured ? uv : null, UvAll = textured ? new List<float[]> { uv } : new List<float[]>(), Materials = new List<string> { "Hull" } } };
+    }
+
+    /// <summary>A ladder in one piece: two rails 10 apart and a rung every 10, all of them closed bars of 0.1 by 0.1 on shared vertices,
+    /// which is what a welded one is.</summary>
+    static Plate Ladder(int rungs, bool textured = true)
+    {
+        var xs = new List<double> { 0, .1, 2.5, 5, 7.5, 10, 10.1 }; var ys = new List<double>(); for (int r = 0; r < rungs; r++) foreach (double y in new[] { 0, .1, 2.5, 5, 7.5 }) ys.Add(10 * r + y); ys.Add(10 * rungs);
+        bool Bar(int i, int j) => i >= 0 && j >= 0 && i < xs.Count - 1 && j < ys.Count - 1 && (i == 0 || i == xs.Count - 2 || j % 5 == 0);
+        var P = new List<float>(); var F = new List<int>(); var at = new Dictionary<(int, int, int), int>();
+        int V(int i, int j, int k) { if (!at.TryGetValue((i, j, k), out int v)) { at[(i, j, k)] = v = P.Count / 3; P.Add((float)xs[i]); P.Add((float)ys[j]); P.Add(.1f * k); } return v; }
+        void Quad(int a, int b, int c, int d) => F.AddRange(new[] { a, b, c, a, c, d });
+        for (int i = 0; i < xs.Count - 1; i++) for (int j = 0; j < ys.Count - 1; j++)
+        {
+            if (!Bar(i, j)) continue;
+            Quad(V(i, j, 1), V(i + 1, j, 1), V(i + 1, j + 1, 1), V(i, j + 1, 1)); Quad(V(i, j, 0), V(i, j + 1, 0), V(i + 1, j + 1, 0), V(i + 1, j, 0));
+            if (!Bar(i, j - 1)) Quad(V(i, j, 0), V(i + 1, j, 0), V(i + 1, j, 1), V(i, j, 1));
+            if (!Bar(i, j + 1)) Quad(V(i + 1, j + 1, 0), V(i, j + 1, 0), V(i, j + 1, 1), V(i + 1, j + 1, 1));
+            if (!Bar(i - 1, j)) Quad(V(i, j + 1, 0), V(i, j, 0), V(i, j, 1), V(i, j + 1, 1));
+            if (!Bar(i + 1, j)) Quad(V(i + 1, j, 0), V(i + 1, j + 1, 0), V(i + 1, j + 1, 1), V(i + 1, j, 1));
+        }
+        return Loose(P, F, textured);
+    }
+
+    /// <summary>A welded ladder's rungs can be pulled out into sheets over the gaps for next to nothing: the USS Midway's mast came out
+    /// with two black walls. In a rope tier the gaps stay open; the same ladder in another group shows that the check sees a sheet.</summary>
+    [Theory]
+    [InlineData("rigging")]
+    [InlineData("shroud")]
+    [InlineData("railing")]
+    [InlineData("chain")]
+    public void A_ladder_among_the_ropes_keeps_its_gaps_open(string role)
+    {
+        double source = TextureReduce.Surface(Ladder(12).Mesh);
+        var (rope, s) = Cut(Ladder(12), 90, keep: true, role: role); var (other, _) = Cut(Ladder(12), 90, keep: true, role: "detail");
+        Assert.InRange(TextureReduce.Surface(rope) / source, .6, 1.1);
+        Assert.True(TextureReduce.Surface(other) / source > 5, "the check sees no sheet without the rule either: " + TextureReduce.Surface(other) / source);
+        Assert.True(rope.Faces.Length < Ladder(12).Mesh.Faces.Length); Assert.DoesNotContain(s.Logs2, l => l.Contains("WARNING"));
+    }
+
+    /// <summary>A rope without a texture has nothing the box could hold, and the dissolve keeps its lines better (the Espana's shrouds
+    /// lost 62 % of theirs to the other cut): it is cut as it was, and the log says why. So is every rope of a group not ticked.</summary>
+    [Fact]
+    public void A_rope_without_a_texture_or_a_tick_is_cut_as_before()
+    {
+        foreach (string role in new[] { "rigging", "shroud", "railing", "chain" })
+        {
+            var (a, s) = Cut(Ladder(12, textured: false), 60, keep: true, role: role); var (b, t) = Cut(Ladder(12, textured: false), 60, keep: false, role: role);
+            Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces);
+            Assert.Contains(s.Logs2, l => l.Contains("dissolve pass") && l.EndsWith("; it has no texture to keep)", StringComparison.Ordinal)); Assert.DoesNotContain(t.Logs2, l => l.Contains("texture"));
+            var (_, u) = Cut(Ladder(12), 60, keep: true, role: role, kept: "deck"); Assert.Contains(u.Logs2, l => l.Contains("dissolve pass")); Assert.DoesNotContain(u.Logs2, l => l.Contains("texture"));
+        }
+    }
+
+    /// <summary>A rope dial below zero does nothing, ticked or not: welding does not make the tier one that adds vertices.</summary>
+    [Fact]
+    public void A_ticked_rope_tier_never_adds()
+    {
+        var (m, s) = Cut(Ladder(12), -50, keep: true, role: "shroud");
+        Assert.Equal(Ladder(12).Mesh.Positions, m.Positions); Assert.Empty(s.Logs2);
+    }
+
+    /// <summary>A net of few large triangles (the Khelandion's) is eaten by a steep dial: the log says how much is gone and what to do.</summary>
+    [Fact]
+    public void A_ticked_rope_that_lost_its_lines_is_reported()
+    {
+        Plate Net()
+        {
+            var P = new List<float>(); var F = new List<int>();
+            for (int i = 0; i < 40; i++) { int a = P.Count / 3; P.AddRange(new[] { 2f * i, 0, 0, 2f * i + 1, 0, 0, 2f * i + 1, 20, 0, 2f * i, 20, 0 }); F.AddRange(new[] { a, a + 1, a + 2, a, a + 2, a + 3 }); }
+            return Loose(P, F, true);
+        }
+        var (_, steep) = Cut(Net(), 85, keep: true, role: "shroud"); var (_, light) = Cut(Net(), 10, keep: true, role: "shroud"); var (_, body) = Cut(Net(), 85, keep: true, role: "bodies");
+        string line = Assert.Single(steep.Logs2, l => l.Contains("WARNING"));
+        Assert.Matches(@"^VEHICLE \*\*\* WARNING: SHROUD 'Hull': the cut took [4-9]\d% of its surface - lines are missing\. Lower the Shroud dial or untick its texture box\.$", line);
+        Assert.DoesNotContain(light.Logs2, l => l.Contains("WARNING")); Assert.DoesNotContain(body.Logs2, l => l.Contains("WARNING"));
     }
 
     [Fact]
@@ -394,9 +471,9 @@ public class TextureReduceTests
     [Theory]
     [InlineData("", "")]                                                          // every recipe before the boxes
     [InlineData(",\"keepTexture\":\"bodies,deck\"", "bodies,deck")]
-    [InlineData(",\"keepTexture\":\"deck, bodies,deck,rigging,nonsense\"", "bodies,deck")]   // known groups, each once, in the window's order
+    [InlineData(",\"keepTexture\":\"deck, bodies,deck,rigging,nonsense\"", "rigging,bodies,deck")]   // known groups, each once, in the window's order
     [InlineData(",\"keepTexture\":true", "")]                                     // not a list: never a guess
-    [InlineData(",\"reduceKeepTexture\":true", Every)]                            // the first day's one box: every group
+    [InlineData(",\"reduceKeepTexture\":true", Every)]                            // the first day's one box: every group it reached, the ropes were not among them
     [InlineData(",\"reduceKeepTexture\":1", "")]
     [InlineData(",\"reduceKeepTexture\":true,\"keepTexture\":\"detail\"", "detail")]
     public void A_recipe_names_the_groups_and_the_tag_is_the_only_difference(string field, string groups)
@@ -454,12 +531,13 @@ public class TextureReduceTests
         Assert.Contains("bannerHide = bannerHide, keepTexture = keepTexture,", w);                      // the argument line
         Assert.Contains("keepTexture = VehicleRigArgLine.KeepTextureOf(r.keepTexture, r.reduceKeepTexture);", w);   // load
         Assert.Contains("bannerHide = false; keepTexture = \"\";", w);                                  // New model
-        // one live box on the row of each group's own dial, a dead one on the four rope rows
-        var boxes = System.Text.RegularExpressions.Regex.Matches(w, "(\\w+) reduce \\(%\\)\"(?:(?!reduce \\(%\\)\")[\\s\\S])*?(?:[^o]KeepTextureBox\\(\"(\\w+)\"\\)|NoKeepTextureBox\\(\\));").Cast<System.Text.RegularExpressions.Match>()
+        // one box on the row of each group's own dial; All leaves the ropes as they are
+        Assert.Equal(Every, VehicleRigArgLine.AllKeepTexture); Assert.Equal(Every.Replace("default,", "default,rigging,shroud,railing,chain,"), string.Join(",", VehicleRigArgLine.KeepTextureGroups.Select(g => g.key)));
+        Assert.Contains("keepTexture = VehicleRigArgLine.KeepTextureOf(VehicleRigArgLine.AllKeepTexture + \",\" + keepTexture);", w);
+        var boxes = System.Text.RegularExpressions.Regex.Matches(w, "(\\w+) reduce \\(%\\)\"(?:(?!reduce \\(%\\)\")[\\s\\S])*?KeepTextureBox\\(\"(\\w+)\"\\);").Cast<System.Text.RegularExpressions.Match>()
             .ToDictionary(m => m.Groups[1].Value.ToLowerInvariant(), m => m.Groups[2].Value);
         foreach (var (key, label) in VehicleRigArgLine.KeepTextureGroups) Assert.Equal(key, boxes[label]);
-        foreach (string rope in new[] { "rigging", "shroud", "railing", "chain" }) Assert.Equal("", boxes[rope]);
-        Assert.Equal(VehicleRigArgLine.KeepTextureGroups.Length + 4, boxes.Count);
+        Assert.Equal(VehicleRigArgLine.KeepTextureGroups.Length, boxes.Count);
     }
 
     /// <summary>Blender has no such cut. Its script says so, and the three places that hold a recipe against Blender's output run

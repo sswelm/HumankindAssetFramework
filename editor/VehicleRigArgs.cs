@@ -288,17 +288,20 @@ public static class VehicleRigArgLine
         ("gunTwoSided", 7), ("secondariesTwoSided", 28),
     };
 
-    /// <summary>The groups whose dial has a "texture" box: the name of each weld tier's names file, and what the window calls it. The
-    /// rope tiers (Rigging, Shroud, Railing, Chain) have none: they are cut as loose lines, with no surface to hold a picture on.</summary>
+    /// <summary>The groups whose dial has a "texture" box, every one of them: the name of each tier's names file, and what the window
+    /// calls it. In a rope tier (the four of RopeTextureGroups) a part with a texture is then welded
+    /// first, where it is else cut as loose lines; one without is cut as ever.</summary>
     public static readonly (string key, string label)[] KeepTextureGroups =
     {
-        ("default", "default"), ("turrets", "turret"), ("guns", "gun"), ("secondaries", "secondaries"), ("window", "window"), ("structure", "structure"), ("bodies", "body"), ("deck", "deck"),
+        ("default", "default"), ("rigging", "rigging"), ("shroud", "shroud"), ("railing", "railing"), ("chain", "chain"), ("turrets", "turret"), ("guns", "gun"), ("secondaries", "secondaries"), ("window", "window"), ("structure", "structure"), ("bodies", "body"), ("deck", "deck"),
         ("oars", "oar"), ("sails", "sail"), ("rudders", "rudder"), ("wheels", "wheel"), ("tracks", "caterpillar"), ("flip", "flip"), ("detail", "detail"), ("preserve", "preserve"),
     };
-    public static string AllKeepTexture => string.Join(",", KeepTextureGroups.Select(g => g.key));
+    static readonly string[] RopeTextureGroups = { "rigging", "shroud", "railing", "chain" };
+    /// <summary>What the window's All button ticks: every group but the ropes, where the cut is a gain on some models and a loss on others.</summary>
+    public static string AllKeepTexture => string.Join(",", KeepTextureGroups.Select(g => g.key).Except(RopeTextureGroups));
     /// <summary>A recipe's two keys as one list: the groups named, known names only, in the window's order. everyGroup is
-    /// "reduceKeepTexture", the one box for the whole vehicle of the feature's first day (2027-01-01): every group, unless
-    /// groups are named.</summary>
+    /// "reduceKeepTexture", the one box for the whole vehicle of the feature's first day (2027-01-01): the groups it reached,
+    /// which are AllKeepTexture's, unless groups are named.</summary>
     public static string KeepTextureOf(string named, bool everyGroup = false)
     {
         var asked = new HashSet<string>((named ?? "").Split(',').Select(x => x.Trim()), StringComparer.Ordinal);

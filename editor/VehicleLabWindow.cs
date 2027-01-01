@@ -621,6 +621,9 @@ public class VehicleLabWindow : EditorWindow
         "THE COST: the same number of triangles, give or take a few, but more vertices, because hard edges are kept, and the surface lies a little further from the original. " +
         "So tick it where a detailed picture lies on a large surface (Body, Deck, Detail) and leave it off for many small solid parts (Secondaries): on the USS Iowa the first " +
         "three gave nearly all of the gain for a sixth of the cost, and Secondaries three quarters of the cost for no gain in the picture.\n\n" +
+        "ROPES (Rigging, Shroud, Railing, Chain): try it per model and look. It held the picture on the SMS Wespe's shrouds and kept the USS Midway's mast wires, which the usual cut " +
+        "loses; the SMS Geier's railings and the Khelandion's net came out worse. Parts without a texture are cut as usual. The Generate log warns when a cut took more than 40% of a " +
+        "part's surface. The All button leaves these four as they are.\n\n" +
         "Nothing happens at a dial of 0 or below, or on the links of a moving tread. C# Generate only: on the Blender backend the box does nothing and the log says so. " +
         "Regenerate + rebake to apply.";
     bool KeepsTexture(string group) => ("," + keepTexture + ",").Contains("," + group + ",");
@@ -631,13 +634,6 @@ public class VehicleLabWindow : EditorWindow
         EditorGUI.indentLevel = indent;
         if (now == on) return;
         keepTexture = VehicleRigArgLine.KeepTextureOf(now ? keepTexture + "," + group : string.Join(",", keepTexture.Split(',').Where(g => g != group)));
-    }
-    static void NoKeepTextureBox()
-    {
-        int indent = EditorGUI.indentLevel; EditorGUI.indentLevel = 0;
-        using (new EditorGUI.DisabledScope(true))
-            EditorGUILayout.ToggleLeft(new GUIContent("texture", "No texture box: this group is cut as loose lines, with no surface to hold a picture on."), false, GUILayout.Width(TextureBoxWidth));
-        EditorGUI.indentLevel = indent;
     }
     static void NoTwoSidedBox(bool always, string why)
     {
@@ -1494,7 +1490,7 @@ public class VehicleLabWindow : EditorWindow
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.LabelField(new GUIContent("  Keep the texture in place, per group (the texture box after a dial)", KeepTextureTip), GUILayout.MinWidth(200f));
-                if (GUILayout.Button(new GUIContent("All", "Tick every group's texture box."), EditorStyles.miniButtonLeft, GUILayout.Width(44f))) keepTexture = VehicleRigArgLine.AllKeepTexture;
+                if (GUILayout.Button(new GUIContent("All", "Tick every group's texture box but the four rope groups' (Rigging, Shroud, Railing, Chain): tick those by hand where they help."), EditorStyles.miniButtonLeft, GUILayout.Width(44f))) keepTexture = VehicleRigArgLine.KeepTextureOf(VehicleRigArgLine.AllKeepTexture + "," + keepTexture);
                 if (GUILayout.Button(new GUIContent("None", "Untick every group's texture box."), EditorStyles.miniButtonRight, GUILayout.Width(44f))) keepTexture = "";
             }
             EditorGUILayout.LabelField("  A NEGATIVE dial adds vertices instead and rounds the part (a dome of flat panels, a faceted funnel): -50 = up to 50 % more, -100 at most. Rigging, Shroud, Railing and Chain only reduce: left of 0 they stay at 0.", EditorStyles.miniLabel);
@@ -1532,7 +1528,7 @@ public class VehicleLabWindow : EditorWindow
                     "visible at game distance; mark it Rigging in the dropdown and dial how hard to cut. 0 = untouched."),
                     riggingReducePct);
                 NoTwoSidedBox(false, "Rigging has no 2-sided box: beside marked sails it rides the Sail bone, where the canvas rule would double every face of a 2-sided part. Mark a single part Two-sided instead.");
-                NoKeepTextureBox();
+                KeepTextureBox("rigging");
             }
             using (new EditorGUILayout.HorizontalScope())
             using (new EditorGUI.DisabledScope(nShr == 0))
@@ -1544,7 +1540,7 @@ public class VehicleLabWindow : EditorWindow
                     "bone: they hold the mast up and stay standing while the canvas gathers. 0 = untouched."),
                     shroudReducePct);
                 shroudTwoSided = TwoSidedBox(shroudTwoSided, "Shroud");
-                NoKeepTextureBox();
+                KeepTextureBox("shroud");
             }
             using (new EditorGUILayout.HorizontalScope())
             using (new EditorGUI.DisabledScope(nRai == 0))
@@ -1556,7 +1552,7 @@ public class VehicleLabWindow : EditorWindow
                     "the structure they stand on. Mark parts Railing in the dropdown (or press A). 0 = untouched."),
                     railingReducePct);
                 railingTwoSided = TwoSidedBox(railingTwoSided, "Railing");
-                NoKeepTextureBox();
+                KeepTextureBox("railing");
             }
             using (new EditorGUILayout.HorizontalScope())
             using (new EditorGUI.DisabledScope(nCha == 0))
@@ -1568,7 +1564,7 @@ public class VehicleLabWindow : EditorWindow
                     "railings beside them. Mark parts Chain in the dropdown (or press N). 0 = untouched."),
                     chainReducePct);
                 chainTwoSided = TwoSidedBox(chainTwoSided, "Chain");
-                NoKeepTextureBox();
+                KeepTextureBox("chain");
             }
             using (new EditorGUILayout.HorizontalScope())
             using (new EditorGUI.DisabledScope(nTur == 0))

@@ -310,7 +310,7 @@ Laurore's two exports were not ray-counted; its row's see-through figure is the 
 A reduce dial normally looks at the **shape** only. On a large flat surface with a detailed picture (a hull with its
 plating lines, a planked deck) every vertex is free to go, and the picture is dragged along: lines bend, panels skew, and
 gun tubs look melted. Tick the **texture** box at the end of a dial's row in **Vertices control** and press **Generate**
-again. Each group has its own box; **All** and **None** above the dials set them together. A ticked group is cut another way:
+again. Each group has its own box. **All** above the dials ticks every group but the four rope groups; **None** clears them all. A ticked group is cut another way:
 
 - Every vertex that is left stands where the source had one. The cut counts how far the picture would slide, and holds
   the lines between two pieces of a picture, or two flat colours, in place. A steep dial on a picture cut into many
@@ -361,13 +361,26 @@ The gain and the cost sit in different groups. On the Iowa:
 - **Or raise the dials a little**: with every box ticked, the Iowa at 55 instead of 50, 64 instead of 60 and 37 instead of 30
   needs fewer vertices and quads than the old cut did, with 1.2 % of the picture off.
 
+**Rigging, Shroud, Railing and Chain** have the box too, and there it is a choice per model. These groups are normally cut as
+loose lines; a ticked one is welded first and then cut like the others. Tick it, press **Generate**, and look at the ropes:
+
+| textured rope part, its saved dial | today's cut | with the box |
+|---|---|---|
+| USS Midway, railings and mast wires, 30 % | 23 % of the lines gone | 2.5 % gone |
+| SMS Wespe, shrouds, 90 % | the picture off on 42 % | off on 0.3 % |
+| Carrack and cog railings, Khelandion rigging | good | good, and fewer vertices |
+| SMS Geier, railings, 75 % | the picture off on 0.2 % | off on 28 %, for a fifth of the vertices |
+| Khelandion, a net of 334 large triangles, 80 % | 33 % gone | 95 % gone |
+
+- **A rope part without a texture is cut as before**, ticked or not: there is no picture to hold. The log says so.
+- **The log warns** when a cut took more than 40 % of a ticked rope part's surface. Lower the dial or untick the box.
+
 What it does not do:
 
 - **The boxes are off by default**, and a recipe saved before them generates as it did. Bake the model again after Generate.
-- **Rigging, Shroud, Railing and Chain** are cut as before, and so are the links of a moving track under **Rigid links**.
-  A dial below zero adds vertices and already leaves the picture in place.
-- A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip, in a role other
-  than those four) cannot be cut without moving some of it. One such part, the Skarv's, came out no better: 51 % against 46 %.
+- **The links of a moving track** under **Rigid links** are cut as before. A dial below zero adds vertices and already leaves
+  the picture in place.
+- A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip) cannot be cut without moving some of it. One such part, the Skarv's, came out no better: 51 % against 46 %.
 - **The Blender backend does not have it.** It cuts with Blender's own collapse; the package's `vehicle_rig.py`
   says so in the log, an older project copy says nothing.
 - The Model Factory's **Reduce to ~tris** is another step and still drags the picture. Reduce in the Vehicle Lab and

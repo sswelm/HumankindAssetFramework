@@ -22,6 +22,10 @@
 //     discontinuity, as Blender does for an open border): a seam - also one between two flat colours, whose maps are constant and
 //     charge nothing - keeps its line.
 //   * A collapse that turns a face over, on the surface OR in the texture, is refused.
+//   * Among ropes and railings (`lines`) so is one that makes the surface round the vertex larger by a fifth. Welded, a ladder is rails
+//     and rungs on shared vertices, and a junction sliding along its rail stays in every plane it was in: free, while the rung is pulled
+//     out into a sheet over the gap. The USS Midway's mast wires and ladder came out as two black walls (305 units of surface became
+//     502; 271 with the rule, and 211 by the dissolve, which loses wires). On closed bodies the rule refused harmless collapses and won nothing.
 // THE SHADING GOES ALONG. A file's normals are stored as angles against the corner's fan of faces; the weld and the collapse
 // change the fans, so the stored angles then mean another direction - the light and dark smears on the reduced Iowa's deck, its
 // gun tubs shaded as if melted. TakeNormals reads every corner's direction while the fans are still the file's and leaves a
@@ -40,6 +44,7 @@ public static class TextureReduce
     const double LengthWeight = 1e-6;       // of the squared edge length: orders the free collapses, short edges first
     const double MaxDensity = 4.0;          // a face's surface per texture unit counts up to this many times the mesh's median
     const double FlipCos = 0.2;             // a face may not turn further than this (about 78 degrees) in one collapse
+    const double LineGrowth = 1.2;          // among lines, the surface round a vertex may not grow past this in one collapse
 
     /// <summary>One wedge's texture error: the sum over its faces, for both axes, of scale^2 (g.p + d - s)^2, held as a
     /// quadric in p plus, per axis, the terms in the coordinate s.</summary>
@@ -66,8 +71,22 @@ public static class TextureReduce
 
     /// <summary>The mesh reduced to BlenderDecimate.FaceTarget(faces, factor), as BlenderDecimate.Collapse: triangles only, the
     /// face normals in place. Without a UV layer the slide is nothing and the shape alone decides. normals: TakeNormals' table,
-    /// when d.CustomNormal holds its numbers.</summary>
-    public static void Collapse(BMesh bm, float factor, BlenderDecimate.MeshData d, float[] normals = null, Action checkpoint = null) => new Run(bm, d, normals).Reduce(factor, checkpoint);
+    /// when d.CustomNormal holds its numbers. lines: the mesh is ropes or railings, whose gaps must stay open.</summary>
+    public static void Collapse(BMesh bm, float factor, BlenderDecimate.MeshData d, float[] normals = null, Action checkpoint = null, bool lines = false)
+        => new Run(bm, d, normals, lines).Reduce(factor, checkpoint);
+
+    /// <summary>The surface of a mesh of triangles.</summary>
+    internal static double Surface(BlenderRigAnim.MeshData d)
+    {
+        double sum = 0; var P = d.Positions;
+        for (int c = 0; c + 2 < d.Faces.Length; c += 3)
+        {
+            int a = 3 * d.Faces[c], b = 3 * d.Faces[c + 1], e = 3 * d.Faces[c + 2];
+            double x1 = (double)P[b] - P[a], y1 = (double)P[b + 1] - P[a + 1], z1 = (double)P[b + 2] - P[a + 2], x2 = (double)P[e] - P[a], y2 = (double)P[e + 1] - P[a + 1], z2 = (double)P[e + 2] - P[a + 2];
+            double x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2; sum += Math.Sqrt(x * x + y * y + z * z) / 2;
+        }
+        return sum;
+    }
 
     // ---------------------------------------------------------------- the normals
 
@@ -121,7 +140,7 @@ public static class TextureReduce
 
     sealed class Run
     {
-        readonly BMesh bm; readonly BlenderDecimate.MeshData d; readonly float[] uv, normals;
+        readonly BMesh bm; readonly BlenderDecimate.MeshData d; readonly float[] uv, normals; readonly bool lines;
         readonly BlenderDecimate.MeshData vertexOnly;      // what EdgeCollapse carries: the vertex layers; the corners are ours
         readonly BlenderDecimate.Quadric[] shape;          // per vertex
         readonly int[] wedge; readonly List<int> wedgeCorner = new List<int>();   // per corner its wedge; per wedge a corner that was in it at the start
@@ -132,9 +151,9 @@ public static class TextureReduce
         readonly int[] gone = new int[2];
         const byte KeepV1 = 1, KeepV2 = 2, Both = 3;
 
-        public Run(BMesh bm, BlenderDecimate.MeshData d, float[] normals)
+        public Run(BMesh bm, BlenderDecimate.MeshData d, float[] normals, bool lines)
         {
-            this.bm = bm; this.d = d; this.normals = d.CustomNormal == null ? null : normals; uv = d.Uv.Count > 0 ? d.Uv[0] : null;
+            this.bm = bm; this.d = d; this.lines = lines; this.normals = d.CustomNormal == null ? null : normals; uv = d.Uv.Count > 0 ? d.Uv[0] : null;
             vertexOnly = new BlenderDecimate.MeshData { PointColor = d.PointColor, DefNr = d.DefNr, DefWeight = d.DefWeight };
             shape = new BlenderDecimate.Quadric[bm.VertCount];
             wedge = new int[bm.LoopCount];
@@ -324,18 +343,18 @@ public static class TextureReduce
         }
         void Drop(int e) { if (node[e] != -1) { heap.Remove(node[e]); node[e] = -1; } }
 
-        /// <summary>Would moving v onto u turn a face over, in space or in the texture?</summary>
+        /// <summary>Would moving v onto u turn a face over, in space or in the texture - or, among lines, draw a sheet over a gap?</summary>
         bool Flips(int e, int v, int u)
         {
             int n = Carried(e, v, u, out int v0, out int u0, out int v1, out int u1);
             if (n == 0) return true;
-            bm.LoopsOfVert(v, lv);
+            bm.LoopsOfVert(v, lv); double before3 = 0, after3 = 0;     // the surface round v
             foreach (int l in lv)
             {
-                if (bm.LE[l] == e || bm.LE[bm.LPrev[l]] == e) continue;
                 int ln = bm.LNext[l], lp = bm.LPrev[l], b = bm.LV[ln], c = bm.LV[lp];
-                Cross(v, b, c, out double ox, out double oy, out double oz); Cross(u, b, c, out double nx, out double ny, out double nz);
-                double old = Math.Sqrt(ox * ox + oy * oy + oz * oz), now = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                Cross(v, b, c, out double ox, out double oy, out double oz); double old = Math.Sqrt(ox * ox + oy * oy + oz * oz); before3 += old;
+                if (bm.LE[l] == e || bm.LE[bm.LPrev[l]] == e) continue;
+                Cross(u, b, c, out double nx, out double ny, out double nz); double now = Math.Sqrt(nx * nx + ny * ny + nz * nz); after3 += now;
                 if (old > 0 && ox * nx + oy * ny + oz * nz <= FlipCos * old * now) return true;
                 if (uv == null) continue;
                 int w = wedge[l], to = w == v0 ? u0 : w == v1 ? u1 : w;
@@ -343,7 +362,7 @@ public static class TextureReduce
                 double before = UvArea(l, ln, lp), after = UvArea(wedgeUv[2 * to], wedgeUv[2 * to + 1], ln, lp);
                 if (before != 0 && before * after <= 0) return true;
             }
-            return false;
+            return lines && after3 > LineGrowth * before3;
         }
         void Cross(int a, int b, int c, out double x, out double y, out double z)
         {
