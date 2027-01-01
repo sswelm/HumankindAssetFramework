@@ -1,0 +1,456 @@
+scroll = BeginScrollView(scroll)
+EditorGUIUtility.labelWidth = Mathf.Clamp(position.width * 0.42f, 210f, 320f)
+GUILayout.Space(10f)
+LabelField(«Model Factory», EditorStyles.boldLabel)
+Space()
+let resolved = ModelRegistry.ConfigDir
+let exists = System.IO.Directory.Exists(resolved)
+let blenderOk = UniversalBaker.BlenderAvailable()
+let mark = (!exists ? «⚠ game path» : «») + (!blenderOk ? (exists ? «⚠ Blender not detected» : «& Blender») : «»)
+showSettings = Foldout(showSettings, «Settings — game & Blender path» + mark, true)
+if !showSettings
+  return (from DrawSettings)
+using new VerticalScope(EditorStyles.helpBox)
+  let auto = ModelRegistry.AutoDetectConfigDir()
+  LabelField(«Auto-detected», string.IsNullOrEmpty(auto) ? «(Humankind not found via Steam)» : auto, EditorStyles.wordWrappedMiniLabel)
+  row
+    let ov = TextField(«Override», ModelRegistry.ConfigDirOverride)
+    if ov != ModelRegistry.ConfigDirOverride
+      ModelRegistry.ConfigDirOverride = ov
+    GUILayout.Button(«Browse»)
+      let p = EditorUtility.OpenFolderPanel(«Select Humankind BepInEx/config», resolved, «»)
+      if !string.IsNullOrEmpty(p)
+        ModelRegistry.ConfigDirOverride = p
+        GUI.FocusControl(null)
+    greyed when string.IsNullOrEmpty(ModelRegistry.ConfigDirOverride)
+      GUILayout.Button(«Clear»)
+        ModelRegistry.ConfigDirOverride = «»
+        GUI.FocusControl(null)
+  HelpBox(«Registry SOURCE (edit this one, git-tracked):» + ModelRegistry.SourcePath + ModelRegistry.RegistryPath + (exists ? «» : «(game folder doesn't exist yet — created on Bake…») + …, exists ? MessageType.None : MessageType.Warning)
+Space()
+using new VerticalScope(EditorStyles.helpBox)
+  let found = UniversalBaker.FindBlender()
+  LabelField(«Blender», blenderOk ? found : «⚠ not detected», EditorStyles.wordWrappedMiniLabel)
+  row
+    let bov = EditorPrefs.GetString(«HAF.BlenderPath», EditorPrefs.GetString(«ENC.blenderPath», «»))
+    let nb = TextField(«Override (blender.exe)», bov)
+    if nb != bov
+      EditorPrefs.SetString(«HAF.BlenderPath», nb ?? «»)
+    GUILayout.Button(«Browse»)
+      let p = EditorUtility.OpenFilePanel(«Select blender.exe», «», «exe»)
+      if !string.IsNullOrEmpty(p)
+        EditorPrefs.SetString(«HAF.BlenderPath», p)
+        GUI.FocusControl(null)
+    greyed when string.IsNullOrEmpty(EditorPrefs.GetString(«HAF.BlenderPath», EditorPrefs.GetString(«ENC.blenderPath», «»)))
+      GUILayout.Button(«Clear»)
+        EditorPrefs.SetString(«HAF.BlenderPath», «»)
+        GUI.FocusControl(null)
+  HelpBox(blenderOk ? «Used for animated import, .blend import, and Red…» : «Not found — animated import, .blend import, and…», blenderOk ? MessageType.None : MessageType.Warning)
+Space()
+row
+  let sel = Popup(«3D resource», selected, existing)
+  GUILayout.Button(«Refresh»)
+    RefreshList()
+    formDiffersFromRegistry = ComputeFormDiffers()
+    bakedNotShipped = ShipStatus.IsBakedNotShipped(loadedName)
+  greyed when string.IsNullOrWhiteSpace(cur.resourceName)
+    GUILayout.Button(«Clone»)
+      let curJson = JsonUtility.ToJson(cur)
+      let savedRow = !string.IsNullOrEmpty(loadedName) ? ModelRegistry.Load().FirstOrDefault(x => x.resourceName == loadedName) : null
+      let formStale = savedRow != null && JsonUtility.ToJson(savedRow) != curJson
+      let clone = JsonUtility.FromJson<ModelDef>(curJson)
+      clone.resourceName = «»
+      clone.pawnDescription = «»
+      clone.skel = new int[4]
+      clone.atlas = new int[4]
+      clone.tintMask = new int[4]
+      clone.pageAtlas = new int[4]
+      clone.clip = new int[4]
+      clone.clipMove = new int[4]
+      clone.clipAfter = new int[4]
+      clone.clipAttack = new int[4]
+      clone.clipCombat = new int[4]
+      clone.clipPreMove = new int[4]
+      clone.clipIdle = new int[4]
+      clone.clipIdleAlt = new int[4]
+      clone.clipIdleAlt2 = new int[4]
+      clone.bakedUtc = «»
+      clone.bakedRev = «»
+      clone.bakeLocked = false
+      clone.disabled = false
+      cur = clone
+      selected = 0
+      GUI.FocusControl(null)
+      formDiffersFromRegistry = false
+      loadedName = «»
+      status = formStale ? «Cloned — ⚠ this window's form DIFFERS from the s…» : «Cloned — set a Resource name and Pawn descriptio…»
+      sel = 0
+  greyed when selected <= 0
+    GUILayout.Button(«Remove»)
+      let name = selected > 0 && selected < existing.Length ? existing[selected] : null
+      if !string.IsNullOrEmpty(name)
+        let districtNote = «»
+        try
+          let districts = DistrictRegistry.Load()
+          if DistrictRegistry.LastLoadFailed
+            districtNote = $«\n\nNOTE: it could not be checked whether a dist…»
+          else
+            if districts.Any(d => string.Equals(d.resourceName, name, StringComparison.OrdinalIgnoreCase))
+              districtNote = $«\n\nNOTE: district '{name}' BUILDS ON this model…»
+        catch 
+        let choice = EditorUtility.DisplayDialogComplex(«Remove model», $«Remove '{name}' from the registry? The plugin wi…» + …, «Remove + delete files», «Cancel», «Remove, keep files»)
+        if choice != 1
+          let backupRoot = EditorPrefs.GetString(«HAF.Backup.Dest», «D:/HAF_Backups»)
+          if !BackupRules.IsPlainName(name)
+            status = $«Remove ABORTED — '{name}' contains path characte…»
+            GUIUtility.ExitGUI()
+          let undoDir = null
+          try
+            let defSnap = ModelRegistry.Load().FirstOrDefault(d => d.resourceName == name)
+            if ModelRegistry.LastLoadFailed
+              status = $«Remove ABORTED — the registry {ModelRegistry.Las…»
+              GUIUtility.ExitGUI()
+            if defSnap == null
+              status = $«Remove ABORTED — '{name}' not found in the regis…»
+              GUIUtility.ExitGUI()
+            undoDir = BackupRules.ReserveFolder(backupRoot, BackupRules.SnapshotFolderName(DateTime.Now.ToString(«yyyy-MM-dd_HHmmss»), name), CheckedReplace.TryReserveFolder)
+            File.WriteAllText(Path.Combine(undoDir, BackupRules.AttemptedMarker), $«The removal of '{name}' this snapshot was taken…» + …)
+            File.WriteAllText(Path.Combine(undoDir, «entry.json»), JsonUtility.ToJson(defSnap, true))
+            if choice == 0
+              UniversalBaker.CopyAllOutputs(name, undoDir)
+          catch ExitGUIException
+            throw
+          catch Exception
+            if undoDir != null && BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)
+              try
+                Directory.Delete(undoDir, true)
+              catch 
+            status = $«Remove ABORTED — could not take the undo snapsho…»
+            GUIUtility.ExitGUI()
+          let result = ModelRegistry.RemoveEntry(name)
+          let removed = result == RegistryRules.RemoveResult.Removed
+          let unknown = result == RegistryRules.RemoveResult.Unknown
+          let cleanup = «»
+          if removed
+            lastRemovedName = name
+            lastRemovedSnap = undoDir
+            try
+              File.Delete(Path.Combine(undoDir, BackupRules.AttemptedMarker))
+            catch Exception
+              cleanup = $«Its undo snapshot still carries the 'not proven…»
+          else
+            if !unknown
+              if !BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)
+                cleanup = $«Its snapshot '{Path.GetFileName(undoDir)}' was N…»
+              else
+                try
+                  Directory.Delete(undoDir, true)
+                catch Exception
+                  cleanup = $«Its snapshot '{Path.GetFileName(undoDir)}' could…» + …
+          RefreshList()
+          SelectEntry(0)
+          status = removed ? $«Removed '{name}' from the registry.» : result == RegistryRules.RemoveResult.NotPresent ? $«'{name}' was not in the registry — nothing remov…» : unknown ? $«Remove could NOT be confirmed — the registry may…» + $… + … : $«Remove FAILED — nothing was removed and no files…»
+          status += cleanup
+          if removed && choice == 0
+            UniversalBaker.SweepAllOutputs(name)
+            AssetDatabase.Refresh()
+            status += «Baked assets deleted (whitelisted outputs only).»
+          return true (from RemoveSelectedEntry)
+      return false (from RemoveSelectedEntry)
+        sel = 0
+  if !string.IsNullOrEmpty(lastRemovedName)
+    GUILayout.Button($«Undo remove»)
+      UndoRemove()
+      GUIUtility.ExitGUI()
+  if sel != selected
+    SelectEntry(sel)
+if RegistryRules.ShowRecoveryControls(ModelRegistry.LastLoadCorrupt, ModelRegistry.LastLoadLocked)
+  HelpBox(«REGISTRY SOURCE IS CORRUPT —» + ModelRegistry.LastCorruptDetail + …, MessageType.Error)
+  row
+    GUILayout.Button(«Restore last deploy»)
+      status = ModelRegistry.RecoverFromArtifact()
+      RefreshList()
+      formDiffersFromRegistry = ComputeFormDiffers()
+      Debug.Log(«[Factory]» + status)
+      GUIUtility.ExitGUI()
+    GUILayout.Button(«Restore last commit»)
+      status = ModelRegistry.RecoverFromGit()
+      RefreshList()
+      formDiffersFromRegistry = ComputeFormDiffers()
+      Debug.Log(«[Factory]» + status)
+      GUIUtility.ExitGUI()
+    GUILayout.Button(«Open broken file»)
+      EditorUtility.RevealInFinder(ModelRegistry.SourcePath)
+if ModelRegistry.LastLoadLocked
+  HelpBox(«The registry source can't be read right now —» + ModelRegistry.LastLockDetail + ModelRegistry.LastLockAdvice + …, MessageType.Warning)
+if formDiffersFromRegistry
+  HelpBox(«Form ≠ saved registry entry (your edits survived…» + …, MessageType.Warning)
+  GUILayout.Button(«↻ Reload entry (take the registry)»)
+    SelectEntry(loadedName)
+    GUIUtility.ExitGUI()
+if bakedNotShipped
+  HelpBox(«Baked, but NOT in the mod build yet — this bake…» + …, MessageType.Info)
+Space()
+cur.resourceName = TextField(«Resource name», cur.resourceName)
+row
+  cur.pawnDescription = TextField(«Pawn description», cur.pawnDescription)
+  GUILayout.Button(«Pick»)
+    let r = GUILayoutUtility.GetLastRect()
+    new PawnDropdown(new AdvancedDropdownState(), FreshPawnNames(), n => { cur.pawnDescription = n; if (string.IsNullOrWhiteSpace(cur.resourceName)) cur.resourceName = DeriveResourceName(n); Repaint(); }).Show(r)
+let saved = ModelRegistry.Load()
+let formName = (cur.resourceName ?? «»).Trim()
+let formPawn = (cur.pawnDescription ?? «»).Trim()
+nameCollides = formName.Length > 0 && !formName.Equals((loadedName ?? «»).Trim(), StringComparison.OrdinalIgnoreCase) && saved.Any(m => string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase))
+if nameCollides
+  HelpBox($«Not allowed: the key '{formName}' already exists…» + …, MessageType.Error)
+let pawnClash = formPawn.Length == 0 ? null : saved.FirstOrDefault(m => string.Equals(m.pawnDescription, formPawn, StringComparison.OrdinalIgnoreCase) && !string.Equals(m.resourceName, formName, StringComparison.OrdinalIgnoreCase))
+if pawnClash != null
+  HelpBox($«'{pawnClash.resourceName}' already targets this…» + …, MessageType.Warning)
+row
+  cur.modelFile = TextField(«Model file», cur.modelFile)
+  GUILayout.Button(«Browse»)
+    let start = string.IsNullOrWhiteSpace(cur.modelFile) ? «» : System.IO.Path.GetDirectoryName(cur.modelFile)
+    while !string.IsNullOrEmpty(start) && !System.IO.Directory.Exists(start)
+      start = System.IO.Path.GetDirectoryName(start)
+    let p = EditorUtility.OpenFilePanel(«Select 3D model», start ?? «», «glb,gltf,obj,fbx,blend,max»)
+    p = MaxImport.Picked(p)
+    if !string.IsNullOrEmpty(p)
+      cur.modelFile = p
+      let sz
+      let guess = SuggestUnitFix(p, out sz)
+      if sz > 0f
+        cur.animUnitFix = guess
+        browseUnitFixGuess = guess ? 1 : 0
+        status = $«Auto-set 'Fix 100× oversize' = {(guess ? "ON" :…» + …
+    MaxImport.ExitGuiAfterDialogs()
+if MaxModel.IsMax(cur.modelFile)
+  let entry = cur
+  MaxImport.TypedPathGui(entry.modelFile, glb => { entry.modelFile = glb; Repaint(); })
+if !string.IsNullOrWhiteSpace(cur.modelFile) && !System.IO.File.Exists(cur.modelFile)
+  HelpBox(«Model file not found on disk:» + cur.modelFile + …, MessageType.Warning)
+if (cur.modelFile ?? «»).ToLowerInvariant().EndsWith(«.blend») && !UniversalBaker.BlenderAvailable()
+  HelpBox(«.blend import needs Blender installed (auto-dete…», MessageType.Warning)
+Space()
+LabelField(«Animation», EditorStyles.miniBoldLabel)
+EnsureAnimProbe(cur.modelFile)
+if !cur.animated && LooksAnimated(cur)
+  cur.animated = true
+let labReady = !formDiffersFromRegistry && existing != null && System.Array.IndexOf(existing, (cur.resourceName ?? «»).Trim()) >= 0
+let labLockedHint = «Save settings (or Bake) first — the Animation La…»
+if cur.animated
+  let beh = new List<string>()
+  if cur.animStateDriven
+    beh.Add($«STATE-DRIVEN (idle '{cur.animClip}', move '{cur.…»)
+  else
+    if !string.IsNullOrWhiteSpace(cur.animClip)
+      beh.Add(«clip '» + cur.animClip + …)
+  if !string.IsNullOrWhiteSpace(cur.animateBones)
+    beh.Add(«bones '» + cur.animateBones + …)
+  if cur.convertRig
+    beh.Add(«raw-rig conversion»)
+  if cur.fireOnAttack
+    beh.Add(«fire-on-attack»)
+  if cur.deployOnStop
+    beh.Add($«deploy-on-stop (pose {cur.deployPoseTime:0.##},…»)
+  if cur.fireOnAttack && cur.deployOnStop
+    beh.Add($«recoil (speed {cur.recoilSpeed:0.##})»)
+  row
+    HelpBox(«ANIMATED —» + (beh.Count > 0 ? string.Join(«,», beh) : «no clip/behaviors configured yet») + …, MessageType.None)
+    greyed when !labReady
+      GUILayout.Button(«Edit in Animation Lab»)
+        AnimationLabWindow.OpenFor(cur.resourceName, cur.modelFile, cur.pawnDescription, cur)
+    greyed when nameCollides
+      GUILayout.Button(«Make static…»)
+        MakeStatic()
+  if !UniversalBaker.BlenderAvailable()
+    HelpBox(«The animated path needs Blender (to slim the rig…» + …, MessageType.Warning)
+  HelpBox(«Animated mode uses Size + Reduce-to-tris; the st…» + …, MessageType.None)
+else
+  if animProbeState == 1
+    row
+      HelpBox(«Animation detected in this model — configure its…» + (labReady ? «» : «Save settings first: the Lab edits the SAVED ent…») + …, MessageType.Info)
+      greyed when !labReady
+        GUILayout.Button(«Open Animation Lab»)
+          AnimationLabWindow.OpenFor(cur.resourceName, cur.modelFile, cur.pawnDescription, cur)
+Space()
+LabelField(«Transform», EditorStyles.miniBoldLabel)
+let prevWide = EditorGUIUtility.wideMode
+EditorGUIUtility.wideMode = true
+cur.rotation = Vector3Field(«Rotation offset (XYZ)», cur.rotation)
+cur.position = Vector3Field(«Position offset (Z = waterline)», cur.position)
+EditorGUIUtility.wideMode = prevWide
+row
+  cur.size = FloatField(«Size (units)», cur.size)
+  GUILayout.FlexibleSpace()
+Space()
+LabelField(«Source geometry — pre-bake (Blender)», EditorStyles.miniBoldLabel)
+if wrapArea == null
+  wrapArea = new GUIStyle(EditorStyles.textArea) { wordWrap = true }
+row
+  GUILayout.Label(«Strip parts (names)»)
+  using sv = new ScrollViewScope(stripScroll)
+    stripScroll = sv.scrollPosition
+    cur.stripParts = TextArea(cur.stripParts ?? «», wrapArea)
+  GUILayout.Button(«Pick»)
+    let r = GUILayoutUtility.GetLastRect()
+    let names = UniversalBaker.ListModelObjectNames((cur.modelFile ?? «»).Trim())
+    if names.Length == 0
+      EditorUtility.DisplayDialog(«Strip parts», «Couldn't read object names from the Model file.» + …, «OK»)
+    else
+      new StringDropdown(new AdvancedDropdownState(), names, names, «Model objects», m => { var set = (cur.stripParts ?? «»).Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList(); if (!set.Contains(m)) set.Add(m); cur.stripParts = string.Join(«,», set); Repaint(); }).Show(r)
+if !string.IsNullOrWhiteSpace(cur.stripParts) && !UniversalBaker.BlenderAvailable()
+  HelpBox(«Strip parts uses Blender — it wasn't found, so B…» + …, MessageType.Warning)
+row
+  cur.targetTris = IntSlider(«Reduce to ~tris (0 = off)», cur.targetTris, 0, 250000)
+  GUILayout.Space(14)
+  let lw = EditorGUIUtility.labelWidth
+  EditorGUIUtility.labelWidth = 96
+  cur.convertGrid = IntField(«Weld & simplify», cur.convertGrid)
+  EditorGUIUtility.labelWidth = lw
+if cur.targetTris > 0 && !UniversalBaker.BlenderAvailable()
+  HelpBox(«Reduce-to-tris uses Blender (quadric decimation)…» + …, MessageType.Warning)
+Space()
+LabelField(«Shading / normals — bake-time», EditorStyles.miniBoldLabel)
+cur.normalsMode = (int)(NormalsMode)EnumPopup(«Normals», (NormalsMode)cur.normalsMode)
+greyed when cur.normalsMode != (int)NormalsMode.Recalculate
+  cur.smoothingAngle = Slider(«Smoothing angle», cur.smoothingAngle, 0f, 180f)
+row
+  GUILayout.FlexibleSpace()
+  cur.heightUV = ToggleLeft(«Height-gradient UVs (untextured)», cur.heightUV)
+  cur.windingFix = ToggleLeft(«Winding fix (CAD/convex)», cur.windingFix)
+  cur.multiMesh = ToggleLeft(«Multi-fragment split (over-ceiling bake)», cur.multiMesh)
+cur.albedoBrightness = Slider(«Albedo brightness», cur.albedoBrightness <= 0f ? 1f : cur.albedoBrightness, 0.5f, 2f)
+cur.albedoSaturation = Slider(«Albedo saturation», cur.albedoSaturation < 0f ? 1f : cur.albedoSaturation, 0f, 2f)
+cur.keepBlack = Toggle(«Keep black (glass/cockpit)», cur.keepBlack)
+cur.opaqueAlbedo = Toggle(«Solid atlas (ignore texture alpha)», cur.opaqueAlbedo)
+cur.empireFlags = Toggle(EmpireFlagBake.FlagTintLabel, cur.empireFlags)
+cur.nationFlags = Toggle(«Nation flag on the Flag part», cur.nationFlags)
+if cur.nationFlags
+  EditorGUI.indentLevel++
+  cur.nationFlagMirror = Toggle(«Mirror the nation flag», cur.nationFlagMirror)
+  EditorGUI.indentLevel--
+cur.bakeSurfaceDetail = Toggle(«Bake surface detail», cur.bakeSurfaceDetail)
+if cur.bakeSurfaceDetail
+  EditorGUI.indentLevel++
+  cur.occlusionStrength = Slider(«Occlusion», cur.occlusionStrength, 0f, 1f)
+  cur.reliefStrength = Slider(«Relief (normal map)», cur.reliefStrength, 0f, 1f)
+  cur.sheenStrength = Slider(«Metal sheen», cur.sheenStrength, 0f, 1f)
+  EditorGUI.indentLevel--
+if cur.atlasMaxDim <= 0
+  cur.atlasMaxDim = 512
+cur.atlasMaxDim = IntPopup(AtlasSizeLabel, cur.atlasMaxDim, AtlasSizeLabels, AtlasSizes)
+let savedEntry = FindSavedEntry(saved)
+let bakeAnimated = cur.animated || (savedEntry != null && (savedEntry.animated || LooksAnimated(savedEntry)))
+greyed when !bakeAnimated
+  cur.materialMode = (MaterialMode)EnumPopup(bakeAnimated ? AnimatedMaterialModeLabel : StaticMaterialModeLabel, cur.materialMode)
+greyed when bakeAnimated
+  cur.texturePages = Toggle(bakeAnimated ? «Full-size pictures (static bakes only)» : «Full-size pictures», cur.texturePages)
+cur.packMesh = Toggle(«Pack mesh for the game», cur.packMesh)
+Space()
+LabelField(«Runtime — applied on load, no re-bake», EditorStyles.miniBoldLabel)
+let wasDisabled = cur.disabled
+cur.disabled = Toggle(«Disable in game», cur.disabled)
+if cur.disabled != wasDisabled
+  disabledEdited = true
+if cur.disabled
+  HelpBox(«Disabled in game. Untick, Save settings and rest…», MessageType.Warning)
+row
+  cur.hideMeshes = TextField(«Hide donor meshes», cur.hideMeshes ?? «»)
+  GUILayout.Button(«Pick»)
+    let r = GUILayoutUtility.GetLastRect()
+    let frags = ReadDonorFragments(cur.resourceName)
+    if frags.Count == 0
+      EditorUtility.DisplayDialog(«Hide donor meshes», $«No donor fragment meshes have been logged for '{…» + …, «OK»)
+    else
+      let arr = frags.ToArray()
+      new StringDropdown(new AdvancedDropdownState(), arr, arr, «Donor fragments», m => { var set = (cur.hideMeshes ?? «»).Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList(); if (!set.Contains(m)) set.Add(m); cur.hideMeshes = string.Join(«,», set); Repaint(); }).Show(r)
+row
+  GUILayout.FlexibleSpace()
+  cur.respawnAfterLoad = ToggleLeft(«Respawn after load», cur.respawnAfterLoad)
+  cur.freezeDonorAnim = ToggleLeft(«Freeze donor animation», cur.freezeDonorAnim)
+  cur.silenceDonorVfx = ToggleLeft(«Silence donor VFX (flashes)», cur.silenceDonorVfx)
+  cur.useDonorClip = ToggleLeft(«Use donor animation clip», cur.useDonorClip)
+LabelField(«Flight character — how the unit carries itself», EditorStyles.miniBoldLabel)
+cur.turnRate = Slider(«Turn ease — rate (deg/s)», cur.turnRate, 0f, 720f)
+greyed when cur.turnRate <= 0f
+  cur.turnBank = Slider(«Bank into turn (deg)», cur.turnBank, -30f, 30f)
+cur.hugDrop = Slider(«Terrain hug — drop (units)», cur.hugDrop, -10f, 0f)
+greyed when cur.hugDrop == 0f
+  cur.hugLookahead = Slider(«Climb anticipation (units)», cur.hugLookahead, 0f, 8f)
+cur.combatZ = Slider(«Combat height offset (units)», cur.combatZ, -3f, 3f)
+Space()
+LabelField(«Texture / import», EditorStyles.miniBoldLabel)
+cur.reuseExtracted = Toggle(«Keep extracted texture (hand-edits)», cur.reuseExtracted)
+Space()
+let isNew = selected <= 0
+let badChar = '\0'
+for each c in cur.resourceName ?? «»
+  if !(char.IsLetterOrDigit(c) || c == '_' || c == '-')
+    badChar = c
+    break
+let nameValid = badChar == '\0'
+let canBake = !string.IsNullOrWhiteSpace(cur.resourceName) && nameValid && !string.IsNullOrWhiteSpace(cur.pawnDescription) && (!isNew || !string.IsNullOrWhiteSpace(cur.modelFile)) && !nameCollides
+row
+  greyed when !canBake || cur.bakeLocked
+    GUILayout.Button(cur.bakeLocked ? «Bake (locked)» : «Bake»)
+      DoBake()
+  greyed when string.IsNullOrWhiteSpace(cur.resourceName) || !nameValid || string.IsNullOrWhiteSpace(cur.pawnDescription) || nameCollides
+    GUILayout.Button(«Save settings»)
+      SaveOnly()
+  GUILayout.Button(«Reset»)
+    cur = FreshEntry()
+    selected = 0
+    status = «»
+    GUI.FocusControl(null)
+if !canBake
+  HelpBox(!nameValid && !string.IsNullOrWhiteSpace(cur.resourceName) ? $«Resource name can't contain '{(badChar == ' ' ?…» : isNew ? «New resource: set Resource name, Pawn descriptio…» : «Set Resource name and Pawn description to bake.», MessageType.Warning)
+if !string.IsNullOrEmpty(status)
+  HelpBox(status, MessageType.Info)
+if previewDraws == null
+  return (from DrawPreview)
+Space()
+row
+  let keelInfo = «»
+  if previewGrounded && previewDraws != null && previewDraws.Count > 0
+    let liveY = cur != null && cur.animated && cur.position != Vector3.zero ? cur.position.z : 0f
+    if previewCombat && cur != null
+      liveY += cur.combatZ
+    let plane = previewWater ? PreviewWaterY : 0f
+    let keel = previewBounds.min.y + liveY - plane
+    let top = previewBounds.max.y + liveY - plane
+    keelInfo = string.Format(«· keel {0:+0.00;-0.00;0.00}u / top {1:+0.00;-0.0…», keel, top, previewWater ? «waterline» : «ground»)
+  LabelField(«Preview —» + previewFor + (previewGrounded ? (previewWater ? «· hex = one tile at water level · arrow = forwar…» : «· hex = one tile at ground level · arrow = forwa…») : «) — legacy display pose (no rig FBX found), orie…») + (cur != null && cur.animated && cur.position != Vector3.zero ? «· Position offset shown LIVE (runtime-applied, n…» : «») + keelInfo + …, EditorStyles.miniBoldLabel)
+  if previewGrounded
+    previewRefMan = GUILayout.Toggle(previewRefMan, «Ref man»)
+    if previewRefMan
+      previewRefManPos.x = FloatField(previewRefManPos.x)
+      previewRefManPos.y = FloatField(previewRefManPos.y)
+    previewRuler = GUILayout.Toggle(previewRuler, «Ruler»)
+  if previewGrounded
+    previewCombat = GUILayout.Toggle(previewCombat, «In combat»)
+  if previewWater && cur != null
+    LabelField($«water @ {PreviewWaterY:0.00}»)
+    cur.waterOffset = Slider(«», cur.waterOffset, -1f, 1f)
+  GUILayout.Button(«Center»)
+    previewPan = Vector2.zero
+    previewZoom = 1.4f
+    Repaint()
+let r = GUILayoutUtility.GetRect(200, 260)
+(the rest of DrawPreview is not listed, but for what draws or leaves in it:)
+  if e.type != EventType.Repaint
+    return (from DrawPreview)
+  if tex != null
+    GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, false)
+HelpBox(«Bake imports the model, bakes a skeleton + atlas…» + ModelRegistry.SourcePath + ModelRegistry.RegistryPath + …, MessageType.None)
+row
+  GUILayout.Button(«Open config folder»)
+    EditorUtility.RevealInFinder(System.IO.File.Exists(ModelRegistry.RegistryPath) ? ModelRegistry.RegistryPath : ModelRegistry.ConfigDir)
+  GUILayout.Button(«Validate pack»)
+    ValidatePack()
+  GUILayout.Label(«↑ haf_models.json + the plugin .cfg», EditorStyles.miniLabel)
+EndScrollView()
+constant AtlasSizes = { 256, 512, 1024, 2048, 4096, 8192 }
+constant AtlasSizeLabels = AtlasSizes.Select(size => size.ToString()).ToArray()
+constant AtlasSizeLabel = «Atlas size»
+constant AnimatedMaterialModeLabel = «Material mode»
+constant StaticMaterialModeLabel = «Material mode (animated bakes only)»

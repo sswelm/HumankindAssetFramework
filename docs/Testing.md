@@ -9223,6 +9223,96 @@ numbers here are from that second comparison.
   so those results are excluded from the animated-bake comparison. The Tier 2 row that exercises the animated
   pipeline was not run. No checks ran in the author's editor on screen or in the game.
 
+### The Model Factory window in named sections
+
+The Model Factory's window was drawn by one method of 809 lines, `OnGUI` in `editor/ModelFactoryWindow.cs`; 38 commits
+since 2026-10-31 changed lines in it. Since 2026-12-31 it is 38 lines that name the window's rows and sections from
+top to bottom. Each is a private method of the same class, 16 new ones beside `DrawSettings` and `DrawPreview`, which
+were methods already. What a click on Clone and on Remove does is a method too (`CloneForm`, `RemoveSelectedEntry`).
+The longest of the new ones is `RemoveSelectedEntry`, 138 lines, then `DrawSourceGeometrySection`, about 85. No change
+was meant in what the window draws or does, and none was found.
+
+**The tests came first.** `Tests/WindowOutline.cs` reads a window's source as C# syntax and writes down what `OnGUI`
+draws, in order: every control with its caption, the setting it shows and sets and its limits, the conditions and
+greyed groups it stands in, and under a button what a click does. It follows a call to any method of the window that
+draws, also inside a `switch` or a loop, and fails on a statement it cannot look into, so the list is the same whether
+the window is one method or many. The list of this window is kept in `Tests/ModelFactoryWindow.outline.txt`, about 455
+lines. It was made from the window before the split and committed
+with it; the split changes six lines of it, all about one variable. Clone and Remove both put the dropdown back on
+`<New>` by `sel = 0`. `sel` is a local of the row, so that line now stands behind the click's method, and
+`RemoveSelectedEntry` answers whether it is due.
+
+**Changing the window.** Change it and run `ModelFactoryGuiTests`. The first test shows every line that differs
+and names two files: if all of them are changes you meant, copy the new list over the old. A new section is any private
+method that draws and returns nothing, called as a statement of its own; it needs no entry in the tests. The code of
+one click, cut out into a method of its own, does: add its name to `Clicks`, or the list holds only the call.
+
+**What the seven tests hold** (`Tests/ModelFactoryGuiTests.cs`):
+
+1. The window draws its list.
+2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
+   a new list does not switch this off. A result that goes through a local first is not seen here, only in the list.
+3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
+   it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
+   removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
+   is thrown away only when the entry is certainly still there. No test held any of this before.
+4. Clone and Remove leave the dropdown on `<New>`.
+5. What draws is called where the list can follow it: not from a lambda or another method, not under `#if`.
+6. The reader itself: one method and many give the same list.
+7. The report of the first test names every line that differs, not only the first.
+
+**What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-factory-ongui`):
+
+- *Line for line:* two old lines are changed, the two with `sel = 0`; every other line of the old file is in the new
+  one. New are 18 method heads with their braces, the 18 calls, two `return` lines and six comment lines.
+- *What every name means:* old and new file compiled with the other 210 editor sources; 1,528 names, each bound to
+  the same field, method, type or local, with `sel = 0` and the two answers set aside.
+- *Planted faults:* 63 of 63 fail a test by name (one of them, an `#if UNITY_EDITOR` round a call, changes nothing in an
+  editor window but is refused all the same); 15 harmless edits and the unchanged window pass.
+- *The real window, before and after:* a temporary Unity 2021.3 editor on an empty project, with the registry, the
+  game's config folder and the backup folder all copies of its own, drew the window in 20 states: new, ten saved
+  entries, and what no saved entry brings (a taken name, a taken pawn, a name with a space, a missing file, a registry
+  that is broken or held open by another program). Then it clicked in the window's own row: Refresh; Clone, from a form
+  in step with the registry and from one that was not; Remove answered with Cancel, with keep files and with delete
+  files, Undo after both; and four removals that have to be called off (registry held open, no undo folder possible, a
+  name with a path, an entry that is gone). Old against new: 58 pictures (27 distinct) and 32 texts (the window's
+  fields, its status line, the files on disk), all 90 the same. Delete files took the two baked files and left the
+  portrait; Undo brought both back. The old window drawn a second time: 84 of the 90 the same; six texts differ only
+  in the undo folder, which gets `-2` when two removals fall in the same second. A copy that ignores the answer of
+  `RemoveSelectedEntry` was caught too, by its status line and not by a picture: after the first confirmed removal
+  the window did not say `Removed`, and the run stopped there, with the 70 files up to that point the same.
+- *Every control, clicked:* the same editor pressed a grid of points over every page in six states (settings open, a
+  static entry, an animated one, a new one, a form that differs from the registry, a broken registry), at most a few
+  times a control, and typed a 7 and Enter where the keyboard went. After each press it compared the form, the window's
+  fields, the registry, the backup folder and what was asked or opened, then put all back. Bake, the Animation Lab's
+  opening, file pickers, dialogs, popups and pick lists were stand-ins that note how they are called; Save settings, Make
+  static, Reset, Validate pack and the two registry recoveries ran for real on the copies. 1,023 presses changed
+  something, in all 42 settings; old and new gave the same 1,023 records. A copy with three mistakes in clicks (the note
+  that Disable was touched, the entry that Reload takes, the guess after Browse) differed in 28 of them. Not told by
+  it: what Center does (the view already stood there), and a recovery from git that succeeds (the copy has no git).
+- *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: that
+  version shortened a click to the calls it made, left out `DrawSettings` and `DrawPreview`, and followed only methods
+  named in a table. Fifteen of the planted faults are from that review or its kind. A second reader, on the finished
+  pull request, found no change in behaviour either, and more holes in the tests: a section called in a `switch`
+  vanished from the list, a control under the 3D picture and a `when` on a `catch` were not noticed, and the report
+  stopped at the first difference. A third reader read the tests as they were then and found two faults they let
+  through: a row cut out with `sel` as a plain parameter, which puts only its own copy back on `<New>`, and a text that
+  lost its `$` and shows `{name}`. The reader of the window now refuses the first and marks the second. The tests as
+  described above are the answer to all three.
+
+**Limits.**
+
+- The list leaves out tooltips, widths and heights, and a text after its first 48 characters; of a text joined from
+  pieces it holds the first piece, whether a later one has values in it, and what is no text. Of the preview it holds
+  the row of controls, and of the mouse and
+  the 3D picture under it only what draws or leaves the method, with the conditions it stands under.
+- It is made by syntax. A control drawn by a helper of another class (`MaxImport.TypedPathGui`) is one line with its
+  call, and a method that a click calls (`DoBake`, `SaveOnly`, `UndoRemove`) is named, not followed.
+- Renaming a local that the list shows changes a line of it.
+- Nothing was run in the author's own editor on screen. The answers of the Remove dialog were given by the drill, in its
+  place. Not clicked: the buttons whose lines did not change (Pick, Browse, Bake, Save settings, Reset, the Animation Lab,
+  Validate pack), and no setting was changed by mouse. The temporary project has no models, so the preview stayed empty.
+
 ### A tiled cell holds the picture's own range
 
 A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly
@@ -9356,11 +9446,51 @@ picture's own range"). The comment at `BakerRules.TiledSpan` (`editor/EditorRule
 for every tiled run: that file is held by the Blender parity stamp, and two comment lines were not worth a parity
 run.
 
+### Parts stacked on different tiles of a picture are folded face by face
+
+The Iowa (unit `Battleships`, a static bake, 2026-12-31) lost its railings in the bake. Its material 0 is a 128 x 128
+picture, 12.5 % of it opaque: one wire, a stripe across it. Its 7,320 triangles lie over 7.98 tiles of V, but none
+runs more than 0.045 past its own tile. Eight tiles are too many for a window on 128 px, so the cell got two repeats
+under the whole run and most wires read see-through texels, which the game's 50 % cut removes. `AtlasTileRules.FoldFaces`
+folds a capped axis when every face stays within `FoldEdgeSlack` (0.05) of its tile, including faces excluded from
+the span estimate. This keeps one copy of the picture in the cell. The rule applies to static bakes with source UVs
+and ordinary atlas cells. On the Iowa it applies to V of materials 0, 18 and 43.
+
+**The Iowa, old code against new** (a one-off outside the repository, `C:/tmp/haf-build/iowa-rails`; old = master
+`4ffaca86`; stand-ins for the game's SDK types, so with Pack mesh off; the entry is otherwise the user's). Each face
+that reads a see-through texel was sampled at several points:
+
+| | old | new |
+|---|---|---|
+| faces that read a see-through texel | 10,154 | 10,154 |
+| of them, with no sample above the 50 % cut | 6,492 | 153 |
+
+The 153 were not looked into one by one. In the drawn views the posts stood without wires before, and all three wires
+are there after. One other thing changed: material 18, soft smudges that are mostly see-through in the middle, was
+drawn as solid blobs and now keeps only its rim, which is what the source picture gives at a 50 % cut. With the real
+SDK and Pack mesh on, as the user bakes it, the new code's bake succeeds and the SDK's quads match the prediction on
+all 8 pieces. Not seen in game.
+
+**The Unity rows** (`BakeFeatureTest`): `parts stacked on different tiles of a picture each show their own place in it
+(along V)` and `(along U)`: eight strips, each on its own tile. With the stand-in SDK four other rows fail on every
+code, as in the section above:
+
+| code | pass | fail | the new rows |
+|---|---|---|---|
+| the fix | 46 | 4 | both PASS |
+| the fix with `FoldFaces` answering no | 44 | 6 | both FAIL: `strip 0 at band 1 shows (200, 40, 40), 160 off` |
+
+With the real SDK's assemblies in a temporary project, all 50 feature rows pass on the fix.
+
+The review adds alpha-cutoff checks to both stacked-strip rows and a third fixture with a small strip spanning ten
+tiles. That strip is excluded from the measured UV range because of its high stretch. Its baked UVs must still
+span the cell under the fallback mapping, since it is part of the rendered mesh.
+
 ### The naval stealth hooks against the game's own code
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
 own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
-suite (`Tests/NavalStealthRulesTests.cs`, 126 tests) holds what the file means and the arithmetic; this holds what only
+suite (`Tests/NavalStealthRulesTests.cs`, 255 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.
 
@@ -9382,11 +9512,14 @@ screen's snapshot the only one in it.
 
 **On Unity's 64-bit Mono only**, entered through `tools/deploy-drill/MonoHost.cs`: the engine scans every type of
 the game's simulation assembly when it starts, and .NET Framework cannot load one of them (`Region`). Without the
-game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
+game or without a Unity editor the step is a SKIP. Seven runs, each a process of its own because the plugin reads its
+file once: 92 checks with the file below, 20 without a file, 49 with the number of units counted, 31 with spies found by
+security, 41 with hidden units that have a threshold, and twice 46 with detectors that roll:
 
 - **the control, unhooked:** every hidden army and squadron on the first tile loses the same 6 a turn (the scout's
   5 and the buoy's 1), the two on the second tile the same 5, whatever they are; a hidden squadron strikes hidden whatever watches the
-  target, a found one strikes seen, and a submarine whose missiles are found loses all its stealth with them;
+  target, a found one strikes seen, and a submarine whose missiles are found loses all its stealth with them; the report of a
+  hidden strike names the striker when anti-air fired;
 - **hooked, with `haf_naval_stealth.json`** (sea found by naval, land and air units by land, which is the regular value;
   by their own lines one corvette by land, the seaplanes by naval, the ghosts and the balloon by air, the phantoms by
   naval or air. Naval: sea units give their regular value, the hunter 9, the patrol plane 2 and a buoy 2 by name. Air:
@@ -9410,12 +9543,14 @@ game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
     which the scout finds. Off the ship the same missiles would lose the regular 5;
   - **an air strike:** the ghosts strike the first tile and lose 8 (21 to 13), and the second and lose the scout's 3, though
     they are based on the first both times; the phantoms, found by naval or air, lose the air 8 there and 1 under the patrol
-    plane, never the naval value; the bombers, found by land, lose nothing. Strike after strike the ghosts have 13, 5
-    and 0: the third is seen, and the game sends their owner its message once. 8 stealth against 8 is seen, 8.001 is not.
-    In a mixed wing, air detection wears down only participating aircraft configured to be found by air;
-  - **missiles from a hidden submarine:** 9 stealth against 8 is hidden, 8 is seen, and both times the submarine and the
-    missiles keep all they had. When only part of a carrier's wing strikes, the strike uses the stealth of the
-    participating aircraft that can be detected by air. From a submarine that is found already, aircraft lose stealth
+    plane, never the naval value. All of those strikes are seen, the first one too; the bombers, found by land, lose nothing and stay
+    hidden. Strike after strike the ghosts have 13, 5
+    and 0, seen each time, and the game sends their owner its message once, at 0. In a mixed wing only a participating aircraft
+    that is found by air gives the strike away and loses stealth;
+  - **its report**, made by the game's own `AirStrike.Begin` for the state in which anti-air fires: the ghosts are named, the
+    bombers, whom nobody found, are anonymous, and without anti-air there is no report at that point;
+  - **missiles from a hidden submarine** and aircraft aboard one: the strike is seen, and the ship and the
+    aircraft keep all they had. From a submarine that is found already, aircraft lose stealth
     like any squadron. A missile strike from land costs stealth like a bomber's, a nuclear one nothing;
   - where the regular detection is 0 and the patrol plane's fixed 2 is all there is, the submarine and the seaplanes fall to 19;
   - **the warnings and the infiltration:** a territory's owner reads 3 turns for the submarine (4 unhooked), nothing
@@ -9451,6 +9586,50 @@ game or without a Unity editor the step is a SKIP. Two runs, 82 and 18 checks:
 - **a later patch that changes a detection read switches the whole feature off:** Harmony installs a second
   transpiler that changes the instruction sequence. HAF leaves one warning, the rewritten methods and the air strike
   give the control's numbers again, and removing the second transpiler leaves the feature off;
+- **a file that does not count units leaves the land value the game's:** two more destroyers change neither value, the
+  table holds no land value, and the four rewritten methods of the screens give the game's own pick and number;
+- **the number of units** (the third run; the same file with `diminishingFactor` 0.5). The strongest unit in full, the next for half:
+  - a scout (5) and a destroyer (3) with the buoy's 1 take 7.5 from the spy, 11.25 under the 1.5 factor; two more
+    destroyers in another army make it 8.625, and the naval value goes from 7 to 9.25. The turn pass takes exactly that;
+  - **a factor for each value:** the same world with a factor for naval alone (1: submarine 13, the others as in the
+    game, the screen's land value the game's own), then for land and air alone (1 and 0.5: spy 15, submarine 7, ghosts 8);
+  - planes on patrol are counted apart from the armies, their best in full;
+  - **the empire that leads by number is the one the screens name:** its own copy, the popup's request, the value under
+    the cursor and the hint are read through the game's four methods. An empire with an agreement is left out, of two with
+    the same value the first is named as the game does, and a third that is hostile but weaker does not take the lead;
+  - forty destroyers and one hunter that joins last: the order the units stand in does not matter;
+  - **the screens' part fails alone:** the rule goes on counting, every screen gives the game's own pick and number
+    together, and it stays off; switched off as a whole, everything is the game's again;
+- **security** (the fourth run; the spy found by security, a hunter 3, a buoy 2 and one infrastructure 4 by name):
+  - the spy loses the buoy's 2 where it lost 6, 3 under the factor, and regains stealth where only a scout or a patrol
+    plane watches; ships, aircraft and the corvette are found as before. The turn pass, the turns left, the infiltration, the
+    owner's warning, the hint, the table, the pin's two rows of two, the selected line and the popup all follow;
+  - a factor for security alone: two more hunters take 5.25 where they took 3, and the submarine and the corvette still the best alone;
+  - police in the city: 4 in each of its territories on top of the buoy, for the spy and nobody else;
+- **thresholds** (the fifth run; every ship 2, the spy 4, the ghosts 2, the corvette 0 by its own line):
+  - of the destroyer's 3, the patrol plane's 2 and the buoy's 2 only 1 is left against the submarine, 1.5 under the factor; under the
+    patrol plane alone it regains 3, as where nobody watches. The spy loses 1 to the scout, the ghosts 3 (scout 1 + buoy 2), the corvette its 6 as before;
+  - for land too, where the game keeps no value per detector: with 0.5 the spy loses the scout's 4.5 and the buoy's 0.5, and 2.5 more to
+    an aircraft of 3 on patrol;
+  - an old submarine gives away the one with a threshold beside it, whichever stands first; a submarine with a spy goes by the better of each
+    value past its own threshold;
+  - infrastructure one step at a time, security, the number of units (three destroyers past 2: 1 + 0.5 + 0.25), and forty-three
+    old destroyers that take 9.999 from an old submarine and nothing from a modern one;
+  - the strike: 3 and 1 are taken from the ghosts, and where the patrol plane's 1 does not get past their 2 the strike and its report are
+    anonymous, while a phantom beside them would be seen;
+  - the hint follows, the numbers on the screen do not, and only the player's own armies are in its table;
+- **critical rolls** (the last two runs, without and with the number of units counted; a quarter of the rolls fail and a quarter
+  detect three times as much). The game's turn pass runs for 600 turns, each from the same stealth:
+  - one scout (5) takes 5 in half of the turns, nothing in a quarter and 15 in a quarter; under a destroyer, a patrol plane and a buoy the
+    submarine loses every total that three separate rolls can make and no other. The same for the land, the air and the security value;
+    a scout and a plane in two territories fail together about one time in sixteen;
+  - the same map and turns give the same rolls again, another map gives others; the buoy under another id rolls differently;
+  - for thirty turns every number that is shown (the screens, the hint, the turns left, the infiltration) is one and the same, and so is the hint for an army with a threshold;
+  - the threshold comes first: where it leaves nothing there is nothing to triple, and the submarine regains;
+  - infrastructure does not roll, an inactive district neither; when the hostile empire that leads fails, the next one takes its place;
+  - a strike where one scout watches is anonymous when the scout fails, else seen, and costs 3 or 9; two squadrons at one place in
+    one turn do not share their luck, nor do two strikes of one squadron;
+  - a unit that is found already loses nothing and is not in the log;
 - **hooked, without a file** (a process of its own): the feature is not live, the log says there is no file, the nine
   rewritten methods and the air strike give the control's numbers, nothing is published, and the three widgets' texts are the game's.
 
@@ -9491,14 +9670,67 @@ game had just cleared), and the pin's number ended in a dot (the text was wider 
 such a text). The popup is now run as the game runs it. What a label DRAWS is still not in the drill: that the pin's
 two lines fit was read from the widget's prefab and the label's code, and seen in the game with the naval number alone.
 
+Planted faults for the number of units and for security, 2026-12-31: the earlier ones were planted again on the new code
+together with the new ones, 212 in all (134 in the patch, 78 in the rules), each on a copy of the tree. The new ones are in
+the counting (only the first army, the sum begun with the weakest, a factor of another value, a buffer that does not grow or
+is not emptied), in the pick of the leading empire (an agreement ignored, the last of equals, the game's own pick kept), in
+the screens' hook (one read or pick left to the game, a failure that does not reach the screens, or that leaves them half
+copied) and in security (each of its three sources, the police of another empire, the texts, the log). The full run caught
+207. The five that passed, each caught since on a run of its own:
+
+- the aircraft value using the naval factor: only one unit in the drill gave air where the factors differed. The drill now
+  gives naval and air a factor of their own where three planes are on patrol;
+- the screens copied again every round after a failure: the drill looked at the round after it and not at the next one;
+- the police of any empire counting: the only other empire there has an agreement, so the best hostile value hid it. The
+  drill now reads each empire's own value;
+- no city looked at when security alone names infrastructure: the drill's file names some for the other values too. A unit
+  test now has each value alone;
+- the land value taken as counted when another value is: it was planted against the drill, where it changes no number. The
+  unit test that was there already catches it.
+
+The 207 were not run again after those checks were added; the checks only add to what a run looks at.
+
+The popup's line of four values was wider than the popup in the game (2026-12-31), which the drill could not know: it reads
+what a label says, not how wide that is. The game's prefab gives the popup 360 and each of the two lines a picture of the detection sign
+in a margin of 28. The drill's two lines now have that margin and that picture, and it checks that both go
+while the values are there, that the label is told its widest and its smallest letter, and that all of it is given back
+when the popup has no values or the feature is off. Eighteen more faults were planted there and in the texts, and seven earlier ones again: all caught. The width the
+letters really take is still for the eye.
+
+After the fixes of the last review (which aircraft a strike looks at, large values scaled before they are cut to an int, a
+failed rewrite that leaves the other mod's patch in place) forty-eight faults were planted on the merged code, eleven of
+them new. One passed: a mixed wing aboard a hidden ship judged with the aircraft that air detection cannot find. The drill
+now has such a wing, and catches it.
+
+Planted faults for the thresholds and the air strike's yes or no, 2026-12-31: all earlier ones that still apply were planted again on the
+new code with the new ones, 308 in all (191 in the patch, 117 in the rules). The first run of 307 caught 301. Of the six, two did not
+compile and one crashed the drill; they were written anew and are caught. The other three passed, and each has a check or test
+now: a strike without a report that failed quietly, the popup speaking of strikes where nothing gives air detection (its test looked for a
+word the new text spells differently), and units found by land *and* security called out of reach. An earlier run of the thresholds' own
+had passed three more: a land threshold with the districts or the patrols left out, and the hint for a unit found by security alone. After the
+last changes only the faults near them were planted again.
+
+Planted faults for the critical rolls, 2027-01-01: all earlier ones on the new code with 68 new ones, 376 in all. 372 were caught. Three
+passed and have a check now: the log naming a loss that no roll changed, all districts sharing one roll (the drill's world has one district per
+territory, so it gives the buoy another id), and a hint that rolls (it has a row of its own only for an army with a threshold). The fourth was no fault: a
+guard against a product too large for a long, which the limits of the file rule out; the guard is gone. After that
+the three, and the thirty others nearest to what had changed, were planted again: all caught. In its first run the drill failed for a reason of
+its own: its entities had no id, so all detectors rolled alike. The roll string in the rule tests comes from a separate
+calculation in Python, not from the code under test.
+
+A review after that found what no check had asked: two strikes of one squadron in one turn shared their rolls, because a strike
+rolled by the squadron's id. It rolls by the strike's own id now. It also found log lines for units that were found already, and a popup
+that named the turn and not the air strikes. Each has a check or test, and thirty faults at the lines changed were planted, all caught; the whole set
+was not run again.
+
 What no check here covers: the rest of an air strike. The drill runs the step that notes whether the squadron is hidden,
-not the bombs, the report or the diplomacy after it. That those go by `AirStrike.IsInvisible` was read in the game's
-code, and so was the exception the guide names: the report of a strike that anti-air fired at names the striker anyway.
+and the one in which anti-air starts the report (with what the fire does left out), not the bombs or the diplomacy after them. That those go by
+`AirStrike.IsInvisible` (the grievances do; war support for a killed unit does not, the guide says so), and that the report's window and notification go by the note the drill reads, was read in the game's code.
 
 Measured once (2026-12-30, this machine, the drill's own print): one read for a submarine takes about 3
 microseconds, one for a spy 0.1, in a territory with two hostile armies of three units, one district, one patrol
-unit and a city with four infrastructures; one table for the screen takes 10.9 (twelve empire-and-territory pairs and
-the hidden armies' kinds). A real map holds more; nothing was
+unit and a city with four infrastructures; one table for the screen takes about 13, and about 12 in the run
+that counts the number of units (twelve empire-and-territory pairs and the hidden armies' kinds; that run's file names less), and 35 in the run with thresholds (2026-12-31). A real map holds more; nothing was
 measured in the game.
 
 What is not the game's code, said: the descriptors (the drill's own: a unit's detection and stealth pool, and a
@@ -9509,6 +9741,9 @@ change sets (in an air strike only the status itself), the question for that sta
 infiltration's detection into experience: it is game data, and the detection it is handed is what is checked). The inactive buoy is made by
 setting the status field the plugin reads; that the game's own status tag follows that field is read from the
 game's code, not run.
+
+For the report of a strike five of the game's methods are left out: the three that fill it with the fight's units and losses and the two
+that show the fight and the way back. None of them touches the note on hidden, read from the code.
 
 The hint runs with the move, the target's territory and the selected army handed to it, and stops before the text is
 looked up in the game's language files.

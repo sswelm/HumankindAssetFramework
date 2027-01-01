@@ -1299,8 +1299,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   `UniversalBaker.StaticBake`, 25 stage methods in a file of its own, 29 real bakes the same from the old code and the
   new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines: **SPLIT 2026-12-30**, 22 stage methods, 45 real
   cases the same; "The animated bake in named stages"); measured 2026-12-30, the longest methods left are
-  `BlenderDeploy.Decide` (1,370 lines, not listed before; its file is unchanged since 2026-11-09), `RunStage4` of the vehicle
-  rig (810) and the `OnGUI` of the Model Factory (809), Animation Lab (755) and Model Workshop (661); the atomic replace
+  `BlenderDeploy.Decide` (1,370 lines, not listed before; its file is unchanged since 2026-11-09) and the `OnGUI` of the
+  Animation Lab (755) and Model Workshop (661); ~~`OnGUI` of the Model Factory, 809 lines~~ (**SPLIT 2026-12-31**: 38 lines
+  and 18 methods; Testing.md, "The Model Factory window in named sections"); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
   byte on 58 models; Testing.md, "The fuse run in named stages"); ~~`RunStage4` of the vehicle rig, 810 lines~~
@@ -2479,6 +2480,10 @@ Found while fixing a battering ram whose two axle parts shared one wheel bone (t
 A tiled material's atlas cell holds the range of the picture that its run covers since 2026-12-29 (`AtlasTileRules`,
 the Sd.Kfz. 251's wheels; Testing.md, "A tiled cell holds the picture's own range"). Left as it was:
 
+- **Partly solved 2026-12-31** (`AtlasTileRules.FoldFaces`, the Iowa's railings): in a static bake, an axis whose faces
+  each stay within 0.05 of their own tile is folded face by face instead. What the next point says still holds for an
+  axis with a longer face, for the animated bake, for height-based UVs and for nation flag cells. The counts below are
+  from before.
 - **A run too long for its picture keeps capped whole repeats** (`AtlasTileRules.Window` says no: more tiles than
   the picture has 48 px strips, and no run of up to 4 tiles with 16 px a tile). Every coordinate is still spread over
   the run there, so a part that uses the same picture once is drawn shifted and squeezed, as the half-track's wheels

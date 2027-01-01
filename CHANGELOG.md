@@ -21,6 +21,40 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   floors under a roof and right inner skins of gun tubs. A second review found three faults with the box ticked, fixed before the merge: a turn the report promised and a
   narrow brim took back, faces turned into the plane of another part's front, and a lower deck turned for what it shows from below. See docs/Testing.md,
   *A double wall stored inside out*.
+- **A detector can fail, or detect double (2026-12-31; not yet seen in the game).** `"criticalDetection"` in
+  `haf_naval_stealth.json` has four numbers: the chance of a critical failure and what the detection is multiplied by then
+  (example: 0.1 and 0), and the same for a critical success (0.1 and 2). Every unit, aircraft on patrol and district rolls for
+  itself once a turn, when the game takes the stealth, and again for each air strike; infrastructure does not roll. What rolls is what a
+  `stealthThreshold` left. A hidden unit whose detectors all failed loses nothing that turn and regains nothing; an air strike
+  whose detectors all failed is anonymous. The screens keep showing the values without the roll. The rolls follow from the map's seed,
+  the turn and the detector, so nothing is saved, a loaded save rolls the same and so does every player's game. A file without it means what
+  it meant. See [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#criticaldetection-can-a-detector-fail).
+- **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
+  yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,
+  and the report says "Anonymous". Before, a bomber stayed anonymous until its stealth was worn down to 0. Being found still costs it that
+  stealth. And the report of a strike that nobody found says "Anonymous" also when anti-air fired at it, where the unmodded
+  game names the striker. War support for a killed unit still goes to the real striker, as in the unmodded game. A stealth bomber that should pass an old radar gets a `stealthThreshold`. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#an-air-strike).
+- **Outdated detectors can miss modern units: the stealth threshold (2026-12-31; not yet seen in the game).** `"stealthThreshold"` in
+  `haf_naval_stealth.json` gives a hidden unit (per class, or by name) a number that is taken off every single detector before
+  they are added up; one with nothing left does not count, however many there are. A nuclear submarine with 5 loses 5 to a destroyer
+  of 10 and nothing to ten destroyers of 5. It holds for land, naval, air and security detection, for districts,
+  infrastructure and air strikes, and in the hint for a hidden army's move. 0, the default, is the rule as it was. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#stealththreshold-outdated-detectors).
+- **Spies can be found by police: a fourth detection value, security (2026-12-30; seen on the screen, not yet at work in the game).**
+  `"securityDetection"` in `haf_naval_stealth.json` says who gives it (units, districts and above all infrastructure: City Watch,
+  Police Force, Secret Police), and `"security"` under `revealedBy.units` which units it finds: in the example the spies,
+  Commandos, Special Forces and Partisans. Ordinary armies then no longer find those. Scouts do, slowly: the example gives
+  each of them 1. The Intelligence screen shows it in violet, only while the file uses it; the land value there is now light brown, and the detection sign makes room for the numbers in the pin and the popup. A file without it means what it meant. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#securitydetection-spies-and-police).
+- **More units can detect more (2026-12-30; not yet seen at work in the game).** In the game one unit in a territory detects as
+  much as twenty: only the best one counts. `"unitQuantity": { "diminishingFactor": 0.5 }` in `haf_naval_stealth.json`
+  makes the others count too, sorted by strength: the strongest in full, the second for half, the third for a quarter
+  (strongest + second x r + third x r² ...). Any factor from 0 (the game's rule, and what a file without it means) to 1 (every unit in
+  full). One factor for all the values, or one for each; armies and aircraft on patrol are two groups, and of the districts the
+  best alone still counts. The land value stays the game's own property with the further units put on top, and
+  the Intelligence screen, its popup and the hint for a hidden army's move show it. See
+  [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#unitquantity-do-more-units-detect-more).
 - **Ships and aircraft can have a detection value of their own (2026-12-30; of it only the pin and its popup have been
   seen in the game, with the naval value alone).** The game wears every
   hidden army down with one detection value per territory, so a spy catcher finds a submarine as fast as a destroyer
@@ -30,8 +64,7 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   the regular detection a unit or district already has, per unit or district name a fixed value, and per infrastructure
   name a fixed value that every territory of the city that built it gets on top. The
   game checks hidden aircraft only where they are based, so no detection at the target ever told who made an air strike.
-  Now the hostile air detection where they strike is taken off their stealth first, and with none left the strike is
-  seen and the victim knows who did it (missiles from a hidden submarine are judged without taking the submarine's
+  Now hostile air detection where they strike does (missiles from a hidden submarine are judged without taking the submarine's
   stealth; nuclear strikes, which the game announces, are left alone). The Intelligence screen shows the naval and air values with the
   regular one: on a second line of a territory's pin, in its popup, which also says where each value comes from and
   which units it finds, and in the selected territory's line; the look is two config lines, `[Stealth] NavalStealthPinText`
@@ -151,6 +184,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
+  `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is
+  a private method, and so is what a click on Clone or Remove does. Tests came first: everything the window draws is
+  kept as a list that is made from the source and is the same before and after the split, but for the lines about the
+  dropdown's choice that moved. New is also a test of Remove's order: undo copy, registry, then the files. See
+  [Testing.md](docs/Testing.md), "The Model Factory window in named sections".
 - **The rig's action stage in named stages (2026-12-30; no change in behaviour meant, none found).** `RunStage4`, the
   810-line method that writes a vehicle's clips (Spin, Furl, Deploy, Recoil), is the class `BlenderVehicleRig.Stage4Run`
   in the same file: 19 stage methods run in the old order, its 14 local functions as methods, 37 shared locals as

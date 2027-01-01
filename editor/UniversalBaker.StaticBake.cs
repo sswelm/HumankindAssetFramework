@@ -520,7 +520,8 @@ public static partial class UniversalBaker
                 }
                 for (int i0 = 0; i0 < tileSpans.Length; i0++)
                 {
-                    string ol = tileSpans[i0].Resolve(matList[i0] != null ? matList[i0].name : "?");
+                    string ol = tileSpans[i0].Resolve(matList[i0] != null ? matList[i0].name : "?",
+                        measureFoldEdges: !cfg.heightUV && !nationCells[i0] && !flatSwatch[i0]);
                     if (ol != null && !flatSwatch[i0]) Debug.Log($"[Factory] {name} span outliers in material {ol}");
                 }
                 // NATION FLAGS: is a flag material's own mapping one that can be carried into its cell whole? Along each axis
