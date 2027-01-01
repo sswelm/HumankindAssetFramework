@@ -7564,6 +7564,79 @@ significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the
 frame, half a merged link, which a display can show as a shimmer. The Jagdpanzer's new file was compared by its bones
 and one render with its skirts on; its top run is not visible in that render.
 
+### Keep the texture in place
+
+`reducetexture=bodies,deck` (recipe key `keepTexture`, one box per reduce dial, 2027-01-01): the tiers of stage 2 it names cut with
+`editor/TextureReduce.cs` in place of `BlenderDecimate`; a rope tier's textured parts are welded instead of dissolved first.
+(`reduceKeepTexture`, the first day's one box for the whole vehicle, is still read: every group but the ropes. **All** ticks the same groups.) Blender has no such collapse, so **no parity drill covers it**; the
+parity run, the Vehicle Lab golden and the Generate acceptance test switch it off and compare the rest of the recipe
+(`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the keys sends the arguments it always sent.
+
+`Tests/TextureReduceTests.cs` runs plates of 768 triangles through stage 2 itself. The texture, shading and seam-line checks are also run on
+Blender's cut of the same plate and must fail there, so none of those can pass by being blind: the picture on both sides
+of a seam, a picture that bends without a seam, source vertices only, the line between two flat colours, a 30-degree hard edge,
+a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
+mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
+steep dial, the cancel, a flat colour written with rounding noise, coordinates that are no number, the
+normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes, and for each group that only the group named is cut this way. The window's fields and the three
+comparisons that leave the box out are checked as source text only.
+
+The rope tiers have tests of their own: a welded ladder at a dial of 90 keeps its gaps open (the same ladder in a group without the rule
+grows to ten times its surface, and that is asserted too), a rope without a texture or a tick is cut as before, and so is one of
+double sheets, a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of four
+different parts decides and reports for each by its own name.
+
+Thirty-one plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
+removed in that round changed nothing that could be measured on five models, and were taken out of the code.
+
+Measured once (2027-01-01, this machine, a tool outside the repository; saved recipes at their own dials, the reduced surface
+sampled evenly, each sample held against the nearest source surface of the same material and direction). Slid = the share
+of the surface whose picture sits more than 0.1 % of the model's size off; moved = the mean distance to the source surface,
+in % of that size:
+
+| recipe | slid, Blender's | slid, kept | moved, Blender's | moved, kept |
+|---|---|---|---|---|
+| USS Iowa | 15.7 % | 0.9 % | 0.0020 | 0.0048 |
+| HMS Roberts | 23.7 % | 0.1 % | 0.0015 | 0.0021 |
+| HMS Sirius | 7.0 % | 0.5 % | 0.0016 | 0.0043 |
+| Sd.Kfz. 251 | 11.6 % | 1.0 % | 0.0077 | 0.0088 |
+| Sd.Kfz. 7/2 | 4.3 % | 3.3 % | 0.0282 | 0.0335 |
+| T-28 | 18.1 % | 1.8 % | 0.0275 | 0.0288 |
+| Renault FT | 8.6 % | 2.4 % | 0.0201 | 0.0179 |
+| Portuguese carrack | 5.6 % | 1.3 % | 0.0039 | 0.0096 |
+| Cog | 0.7 % | 0.0 % | 0.0001 | 0.0002 |
+| SNS Dragon | 0.2 % | 0.1 % | 0.0003 | 0.0008 |
+| España | 2.8 % | 0.2 % | 0.0009 | 0.0006 |
+| SS Romanic | 1.7 % | 0.2 % | 0.0061 | 0.0084 |
+| HNoMS Skarv (one part of 400 triangles) | 45.6 % | 50.7 % | 0.0004 | 0.0008 |
+
+**The rope tiers**, measured the same day on the 17 rope parts of eleven recipes at their saved dials, and in the other direction as well:
+missing = the share of the SOURCE surface with nothing left within 0.1 % of the model's size. The first direction alone cannot see a
+rope that is gone. It did show the Midway's two sheets (a ladder's gap filled in: 24 % of the surface off), which led to the growth rule.
+
+| textured rope part | missing, before | missing, kept | slid, before | slid, kept |
+|---|---|---|---|---|
+| USS Midway, railing | 22.8 % | 2.5 % | 0.0 % | 0.1 % |
+| SMS Wespe, shroud | 0 % | 0 % | 42.0 % | 0.3 % |
+| SMS Geier, railing (before it was left out, below) | 0.3 % | 0 % | 0.2 % | 28.2 % |
+| HMS Roberts, rigging | 1.2 % | 0 % | 0.0 % | 13.0 % |
+| RQ-4, shroud | 2.9 % | 0 % | 0.0 % | 0.0 % |
+| Khelandion, shroud (334 triangles) | 33.0 % | 95.3 % | 0.7 % | 0.0 % |
+| Khelandion, rigging; carrack, railing; cog, railing | 0 % | 0 % | up to 0.4 % | 0.0 % |
+
+Here slid counts from 0.25 model units, not from 0.1 % of the size. Eight more parts carry no texture coordinates and are cut as before;
+before that rule the box took 62 % of the lines of the España's shroud and 26 % of a Roberts railing, where the usual cut loses none.
+The Geier's railing is cut as before too: 81,333 of its 212,202 triangles lie on another one, back to back, and the weld dropped one of
+each pair without a word (found in review; the distances above cannot see a back that is gone while its front is there). None of the
+other textured parts has such a pair.
+Two rules were tried against such losses and left out: a charge for the change in area (no effect) and a refusal to shrink (the lines
+stay, but the dial no longer cuts: 42,800 triangles on the España against 14,800). Without the growth rule any closed ladder can fill in at
+a dial near 90, with Blender's collapse too (three to four times its surface on the test's ladder).
+
+Stage 2 of the Iowa, .NET: 1.5 s with Blender's collapse in C#, 2.7 s with this one; not timed inside Unity. Renders of the
+Iowa's GLB (source, before, after) were compared by eye from the side, the deck and the game's angle.
+
 ### The Caterpillar reduce dial
 
 A reduce dial for the tread parts (`caterpillarreduce=<percent>`, recipe key `caterpillarReducePct`; 2026-12-24, user:

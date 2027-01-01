@@ -38,8 +38,8 @@ public static class VehicleGenerateAcceptanceTest
                     if (!VehicleLabWindow.ReadRecipe(recipe, out string source, out _) || !File.Exists(source))
                     { result.skip++; lines.Add("SKIP " + name + ": source unavailable"); continue; }
                     BakeTestRunnerWindow.Progress.Step(name + " — Generate on both backends", (float)jobs.IndexOf(recipe) / Math.Max(1, jobs.Count));
-                    bool a = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/blender", "blender", out string logA, out string statusA, out string pathA, out string routeA, out _);
-                    bool b = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/csharp", "csharp", out string logB, out string statusB, out string pathB, out string routeB, out string fallback);
+                    bool a = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/blender", "blender", out string logA, out string statusA, out string pathA, out string routeA, out _, blendersCut: true);
+                    bool b = VehicleLabWindow.GenerateHeadless(recipe, runRelative + "/csharp", "csharp", out string logB, out string statusB, out string pathB, out string routeB, out string fallback, blendersCut: true);
                     if (!a || !b) { result.fail++; retain = true; lines.Add("FAIL " + name + ": Generate failed: " + (!a ? statusA : statusB)); continue; }
                     var problems = CompareOutputs(pathA, logA, pathB, logB, out var snapshot, ComposedImageNames(source), SourceImageHashes(recipe, source));
                     if (routeA != "blender") problems.Add("the reference run did not use Blender");

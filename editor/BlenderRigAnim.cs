@@ -246,6 +246,7 @@ public static class BlenderRigAnim
         public int FaceCount => PolyStart != null ? PolyStart.Length - 1 : Faces.Length / 3;
         public int CornerStart(int f) => PolyStart != null ? PolyStart[f] : 3 * f;
         public int CornerCount(int f) => PolyStart != null ? PolyStart[f + 1] - PolyStart[f] : 3;
+        internal MeshData ShallowCopy() => (MeshData)MemberwiseClone();   // the same arrays: for replacing one of them
         public float[] Positions;                 // 3 per vertex, Blender's frame (skinned into the bind pose for a skinned mesh)
         public int[] FaceMaterial;                // material slot per face
         public float[] Uv;                        // the active UV layer, 2 per corner, or null
