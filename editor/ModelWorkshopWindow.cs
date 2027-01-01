@@ -274,8 +274,9 @@ public abstract class ModelWorkshopWindow : EditorWindow
         return false;
     }
 
-    // THE WINDOW, TOP TO BOTTOM (split into named sections 2027-01-01). Each method below draws one of them, in the order they
-    // are drawn. Tests/ModelWorkshopGuiTests.cs holds what the window draws as a list, and says how to change it.
+    // THE WINDOW, TOP TO BOTTOM (split into named sections 2027-01-01). The methods below stand in the order the
+    // window shows them, each with what it asks or sets off beside it. Tests/ModelWorkshopWindow.outline.txt lists all that is
+    // drawn; Tests/ModelFactoryGuiTests.cs says how to change a window that has such a list.
     void OnGUI()
     {
         DropRowsIfTheFileChanged();
@@ -374,7 +375,7 @@ public abstract class ModelWorkshopWindow : EditorWindow
     {
         // AUTO-DERIVED OUTPUT that TRACKS the source (external review of PR #22, 2026-09-07): the old
         // fill-when-empty derived exactly once — typing a source path derived from the FIRST keystroke's
-        // fragment and then stuck (the reset below fires only while rows exist), so Split could write the
+        // fragment and then stuck (the reset in RecountOrDropTheRows fires only while rows exist), so Split could write the
         // completed source's output to a "sh_split.glb" stub, over whatever lived there. While the user
         // hasn't overridden the field it now re-derives every pass; an edit that differs takes ownership.
         // the suffix follows the operation — _split, or _cut while the cut panel is open — and chains: cutting ship_cut.glb

@@ -162,13 +162,16 @@ public class ModelFactoryGuiTests
         // a text with values in it is not the same text without its $, and a word in a caption names no constant
         Assert.Equal(new[] { "GUILayout.Label(«{n} Go»)", "GUILayout.Label($«{n} Go»)" }, Lines("int n; const int Go = 1; void OnGUI() { GUILayout.Label(\"{n} Go\"); GUILayout.Label($\"{n} Go\"); }"));
         Assert.Equal(new[] { "with b = 2, a = 1, c = 3 by default", "GUILayout.Space(a)" }, Lines("void OnGUI() { A(b: 2, a: 1); } void A(int a, int b, int c = 3) { GUILayout.Space(a); }"));
-        // a section that sets a parameter only it sees reads like the one method it was cut from, and does something else
         // a function inside a method, and a helper the window asks, are listed under their own heads
         Assert.Equal(new[] { "function Ok(int i)", "  if i > 2", "    return false (from Ok)", "  on", "function Twice(int i)", "  i * 2", "GUILayout.Space(Ok(n) ? 1 : 0)", "function Small(int i)", "  return i < 3 (from Small)" },
             new WindowOutline(WindowOutline.Parse("class W { bool on; int n; void OnGUI() { bool Ok(int i) { if (i > 2) return false; on; } int Twice(int i) => i * 2; GUILayout.Space(Ok(n) ? 1 : 0); } bool Small(int i) { return i < 3; } }".Replace(" on; }", " on = on; }"), "W"), helpers: new[] { "Small" }).Of("OnGUI").Select(line => line.Replace("on = on", "on")));
+        // a section that sets a parameter only it sees, or takes a copy of a field, reads like the one method it was cut from, and does something else
         string cut = "void OnGUI() { int n = 1; A(n); if (n == 0) Leave(3); } void A(int n) { if (GUILayout.Button(\"Go\")) n = 0; }";
         Assert.Contains("A sets its parameter `n`", Assert.ThrowsAny<Exception>(() => Lines(cut)).Message);
         Assert.Contains("  n = 0", Lines(cut.Replace("A(n)", "A(ref n)").Replace("A(int n)", "A(ref int n)")));
+        Assert.Contains("takes `n`, which is also a field", Assert.ThrowsAny<Exception>(() => Lines("int n; void OnGUI() { A(n); } void A(int n) { if (GUILayout.Button(\"Go\")) Leave(1); GUILayout.Space(n); }")).Message);
+        // the values in a long text are listed past its first words
+        Assert.Equal(new[] { "GUILayout.Label($«{n} is shown here, and this text goes on beyond… {(on ? \"yes\" : \"no\")}»)" }, Lines("int n; void OnGUI() { GUILayout.Label($\"{n} is shown here, and this text goes on beyond forty-eight: {(on ? \"yes\" : \"no\")}\"); }"));
         // below `until` only what draws or leaves, with every condition it stands under; what a click does there, whole
         var rest = new WindowOutline(WindowOutline.Parse("class W { bool on; int n; void OnGUI() { n = 1; n = 2; if (on) { n = 3; if (n > 1) return; else GUILayout.Space(4); } System.Func<int> f = () => { return 1; }; if (GUILayout.Button(\"Go\")) { n = 5; } A(); } void A() { n = 6; GUILayout.Space(7); } }", "W"), null, new Dictionary<string, string> { { "OnGUI", "n = 1" } }).Of("OnGUI");
         Assert.Equal(new[] { "if on", "  if n > 1", "    return (from OnGUI)", "  else", "    GUILayout.Space(4)", "GUILayout.Button(«Go»)", "  n = 5", "n = 6", "GUILayout.Space(7)" }, rest.Skip(2).Select(line => line.Substring(2)));

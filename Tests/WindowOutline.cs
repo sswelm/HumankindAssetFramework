@@ -14,13 +14,14 @@ using Xunit;
 // with the conditions, disabled groups and rows it stands in as indentation, and under a button what a click does.
 // A call to a method of the window that draws is followed: its lines are in the call's place, so the list is the same
 // whether the window is one method or many. So are the methods named in `clicks` (they draw nothing). Where a cut would
-// change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees.
+// change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees, or that takes a
+// field of the window under its own name (a copy, which stays as it was when a click changes the field).
 // A function inside a method is listed where it stands, line by line; the methods named in `helpers` (they decide what is
 // drawn and draw nothing) the same way, after the drawing.
 // A text with values in it begins with $. Last come the window's own constants the lines name (choices of a popup,
 // limits, captions), each with its value.
-// Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters;
-// of a text joined from pieces the first piece, $… for a later one with values in it, and what is no text. A local is
+// Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters and
+// the values in it; of a text joined from pieces the first piece, $… for a later one with values in it, and what is no text. A local is
 // shown by its name: renaming one changes a line. Anything else of the window's own is one line with its call.
 // It reads syntax, not meaning: `using X = EditorGUILayout;`, or a control drawn by another class, is not seen as a control.
 sealed class WindowOutline
@@ -77,7 +78,7 @@ sealed class WindowOutline
     public MethodDeclarationSyntax Method(string name)
     {
         var named = window.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == name).ToArray();
-        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one" + (named.Length == 0 ? ": if it was renamed, change its name in the test too (`Clicks`)" : ""));
+        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one" + (named.Length == 0 ? ": if it was renamed, change its name in the test too (`Clicks` or `Helpers`)" : ""));
         return named[0];
     }
 
@@ -128,16 +129,18 @@ sealed class WindowOutline
     // The code as the list shows it: a GUIContent is its caption, a text its first words, a size option nothing.
     sealed class Shown : CSharpSyntaxRewriter
     {
-        static ExpressionSyntax Words(string words, string mark = "")
+        // `values`: where in the text each value begins, and its code. One that the cut falls in or before is added after it
+        static ExpressionSyntax Words(string words, string mark = "", IEnumerable<string> values = null)
         {
             words = Regex.Replace(words, @"\s+", " ").Trim();
-            return SyntaxFactory.IdentifierName(mark + "«" + (words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…") + "»");
+            string first = words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…";
+            return SyntaxFactory.IdentifierName(mark + "«" + first + string.Concat((values ?? new string[0]).Select(value => Regex.Replace(value, @"\s+", " ")).Where(value => !first.Contains(value)).Select(value => " " + value)) + "»");
         }
 
         static bool IsWords(ExpressionSyntax expression) => expression is InterpolatedStringExpressionSyntax || expression.IsKind(SyntaxKind.StringLiteralExpression);
 
         public override SyntaxNode VisitLiteralExpression(LiteralExpressionSyntax node) => IsWords(node) ? Words(node.Token.ValueText) : node;
-        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString(), "$");
+        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString(), "$", node.Contents.OfType<InterpolationSyntax>().Select(value => value.ToString()));
 
         public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) =>
             Text(node.Type) == "GUIContent" && node.ArgumentList?.Arguments.Count > 0 ? Visit(node.ArgumentList.Arguments[0].Expression) : base.VisitObjectCreationExpression(node);
@@ -232,6 +235,15 @@ sealed class WindowOutline
         }
     }
 
+    // `void Panel(int count)` called as `Panel(count)` with the window's own `count`: the lines are the same, and a click in
+    // Panel that changes the field leaves the copy as it was.
+    void TakesNoFieldUnderItsName(MethodDeclarationSyntax method)
+    {
+        var fields = window.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(field => field.Identifier.ValueText);
+        string both = method.ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText).Intersect(fields).FirstOrDefault();
+        Assert.True(both == null, method.Identifier.ValueText + " takes `" + both + "`, which is also a field of the window: it would read a copy. Read the field itself, or give the parameter a name of its own");
+    }
+
     // A call to a followed method, shown by its lines; what it is handed under another name than its own is said first.
     bool Followed(ExpressionSyntax expression, int depth)
     {
@@ -240,6 +252,7 @@ sealed class WindowOutline
         string name = ((IdentifierNameSyntax)call.Expression).Identifier.ValueText;
         var parameters = Method(name).ParameterList.Parameters;
         SetsNoParameterOfItsOwn(Method(name));
+        TakesNoFieldUnderItsName(Method(name));
         var given = call.ArgumentList.Arguments.Select((argument, i) => (takes: argument.NameColon?.Name.Identifier.ValueText ?? (i < parameters.Count ? parameters[i].Identifier.ValueText : "?"), given: Say(argument.WithNameColon(null)))).ToArray();
         var handed = given.Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given)
             .Concat(parameters.Where(parameter => parameter.Default != null && given.All(one => one.takes != parameter.Identifier.ValueText)).Select(parameter => parameter.Identifier.ValueText + " = " + Say(parameter.Default.Value) + " by default")).ToArray();

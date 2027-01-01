@@ -56,7 +56,7 @@ static class WindowRules
         bool Names(SyntaxNode where, string setting) => Regex.IsMatch(Text(new Handed().Visit(where)), @"(?<![\w.])" + Regex.Escape(setting) + @"\b");
         MethodDeclarationSyntax Home(SyntaxNode node) => node.Ancestors().OfType<MethodDeclarationSyntax>().First();
         bool Shows(SyntaxNode control, string setting) => ((InvocationExpressionSyntax)control).ArgumentList.Arguments.Any(argument => Names(argument, setting)
-            || argument.DescendantNodes().OfType<IdentifierNameSyntax>().Any(word => Home(control).DescendantNodes().OfType<VariableDeclaratorSyntax>()
+            || new Handed().Visit(argument).DescendantNodes().OfType<IdentifierNameSyntax>().Any(word => Home(control).DescendantNodes().OfType<VariableDeclaratorSyntax>()
                 .Any(local => local.Identifier.ValueText == word.Identifier.ValueText && local.Initializer != null && Names(local.Initializer.Value, setting))));
         // the controls a value comes from: those in it, or those that set the local it is
         SyntaxNode[] From(ExpressionSyntax value, SyntaxNode at) => !(value is IdentifierNameSyntax local) ? value.DescendantNodesAndSelf().Where(Edits).ToArray()
@@ -114,7 +114,7 @@ static class WindowRules
         {
             var method = outline.Method(name);
             bool click = clicks.Contains(name);
-            Assert.True(!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.InternalKeyword)), name + " is `" + method.Modifiers + "`: another class could draw it");
+            Assert.True(!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.InternalKeyword) || modifier.IsKind(SyntaxKind.ProtectedKeyword) || modifier.IsKind(SyntaxKind.VirtualKeyword)), name + " is `" + method.Modifiers + "`: another class could draw it, or draw something else in its place");
             Assert.True(!method.AttributeLists.Any(list => Text(list).Contains("Conditional")), name + " is [Conditional]: some builds would not call it");
             int open = 0, holds = 0;   // the #if still open where the method begins, and the directives inside it
             foreach (var trivia in method.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < method.Span.End))
