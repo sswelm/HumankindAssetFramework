@@ -111,13 +111,15 @@ public sealed class VehicleRigArgs
     /// the script as the tagged argument <c>bannerhide=on</c>, only beside a marked Banner part and never on the
     /// source-skeleton fast path, which builds no Banner bone.</summary>
     public bool bannerHide;
-    /// <summary>THE "KEEP THE TEXTURE IN PLACE" BOX of Vertices control (2027-01-01, user, on the Iowa: a "detailed texture on a
-    /// surface that gets reduced tends to get distorted quite ugly"). True = the weld tiers cut with HAF's own collapse
-    /// (TextureReduce), which weighs how far the texture slides beside the shape and carries the file's shading. False - the
-    /// default, and every recipe before - = Blender's collapse. Reaches Generate as the tagged argument
-    /// <c>reducetexture=keep</c>, never on the source-skeleton fast path, which reduces nothing. The C# Generate only: the
-    /// Blender script says in a warning that it cuts with its own.</summary>
-    public bool reduceKeepTexture;
+    /// <summary>THE "TEXTURE" BOXES of Vertices control (2027-01-01, user, on the Iowa: a "detailed texture on a
+    /// surface that gets reduced tends to get distorted quite ugly"). A group named here cuts with HAF's own collapse
+    /// (TextureReduce), which weighs how far the texture slides beside the shape and carries the file's shading; the others, and
+    /// every recipe before, with Blender's. Per group because its cost is (the hard edges it keeps need vertices, and the game
+    /// pairs fewer triangles over them): on the Iowa Body, Deck and Detail give nearly all of the gain for a sixth of the
+    /// quads, Secondaries three quarters of the quads for none. The names of KeepTextureGroups in that order, by commas; empty =
+    /// none. Reaches Generate as the tagged argument <c>reducetexture=bodies,deck</c>, never on the source-skeleton fast path,
+    /// which reduces nothing. The C# Generate only: the Blender script says in a warning that it cuts with its own.</summary>
+    public string keepTexture = "";
     /// <summary>The Gun section's "Roll back (fraction of tube)" and "Roll-back frames" (2026-12-28): when the gun fires, the
     /// whole carriage rolls back by that fraction of the tube's length and forward again to where it stood, over that many
     /// frames of the Recoil clip, the wheels on the ground turning by the distance. 0 (every recipe before) = no roll-back:
@@ -211,7 +213,7 @@ public static class VehicleRigArgLine
         if (a.sailSingleSided && !a.fast) Q("saildouble=off");   // absent = the Sail role doubles its canvas, as every recipe before 2026-12-18; never on the fast path, which doubles nothing
         if (a.rudderSingleSided && !a.fast) Q("rudderdouble=off");   // the same for the Rudder role
         if (a.bannerHide && a.bannersMarked && !a.fast) Q("bannerhide=on");   // absent = the banners always shown (2026-12-26); only beside a marked Banner part, never on the fast path, which builds no Banner bone
-        if (a.reduceKeepTexture && !a.fast) Q("reducetexture=keep");   // absent = Blender's collapse, as every recipe before 2027-01-01
+        if (!string.IsNullOrEmpty(a.keepTexture) && !a.fast) Q("reducetexture=" + a.keepTexture);   // absent = Blender's collapse, as every recipe before 2027-01-01
         int rollPermille = VehicleLabRules.RollBackPermille(a.rollBack);
         if (rollPermille > 0 && !a.fast) Q("rollback=" + rollPermille.ToString(Inv) + "|" + VehicleLabRules.RollFrames(a.rollFrames).ToString(Inv));   // absent = no roll-back, as every recipe before 2026-12-28; never on the fast path, which builds no bone
         if (a.partTxFile != null) Q("parttx=@" + a.partTxFile);
@@ -286,6 +288,24 @@ public static class VehicleRigArgLine
         ("gunTwoSided", 7), ("secondariesTwoSided", 28),
     };
 
+    /// <summary>The groups whose dial has a "texture" box: the name of each weld tier's names file, and what the window calls it. The
+    /// rope tiers (Rigging, Shroud, Railing, Chain) have none: they are cut as loose lines, with no surface to hold a picture on.</summary>
+    public static readonly (string key, string label)[] KeepTextureGroups =
+    {
+        ("default", "default"), ("turrets", "turret"), ("guns", "gun"), ("secondaries", "secondaries"), ("window", "window"), ("structure", "structure"), ("bodies", "body"), ("deck", "deck"),
+        ("oars", "oar"), ("sails", "sail"), ("rudders", "rudder"), ("wheels", "wheel"), ("tracks", "caterpillar"), ("flip", "flip"), ("detail", "detail"), ("preserve", "preserve"),
+    };
+    public static string AllKeepTexture => string.Join(",", KeepTextureGroups.Select(g => g.key));
+    /// <summary>A recipe's two keys as one list: the groups named, known names only, in the window's order. everyGroup is
+    /// "reduceKeepTexture", the one box for the whole vehicle of the feature's first day (2027-01-01): every group, unless
+    /// groups are named.</summary>
+    public static string KeepTextureOf(string named, bool everyGroup = false)
+    {
+        var asked = new HashSet<string>((named ?? "").Split(',').Select(x => x.Trim()), StringComparer.Ordinal);
+        string list = string.Join(",", KeepTextureGroups.Where(g => asked.Contains(g.key)).Select(g => g.key));
+        return list.Length == 0 && everyGroup ? AllKeepTexture : list;
+    }
+
     /// <summary>Is a part of this role two-sided? Its role is Two-sided, or its group's box is checked - the box counts on
     /// the mesh path only: the source-skeleton fast path exports the source geometry as it is, where the boxes are as
     /// inert as the reduce dials (a part MARKED Two-sided there is refused, VehicleLabRules.TwoSidedFastPathRefusal).</summary>
@@ -347,7 +367,7 @@ public static class VehicleRigArgLine
         a.wheelGroup = Int(o, "wheelGroup", 0) == 1 ? 1 : 0;
         a.sailSingleSided = Bool(o, "sailSingleSided", false); a.rudderSingleSided = Bool(o, "rudderSingleSided", false);
         a.bannerHide = Bool(o, "bannerHide", false);
-        a.reduceKeepTexture = Bool(o, "reduceKeepTexture", false);
+        a.keepTexture = KeepTextureOf(Str(o, "keepTexture", ""), Bool(o, "reduceKeepTexture", false));
         var mr = Vec(o, "modelRot", 0, 0, 0); a.modelRotX = mr[0]; a.modelRotY = mr[1]; a.modelRotZ = mr[2];
         a.tracksStatic = Bool(o, "tracksStatic", false); a.spinEnabled = Bool(o, "spinEnabled", true); a.doubleSided = Bool(o, "doubleSided", false); a.fixInsideOut = Bool(o, "fixInsideOut", false);
         a.oarSweepDeg = Flt(o, "oarSweepDeg", 24f); a.oarDipDeg = Flt(o, "oarDipDeg", 18f); a.oarFrames = Int(o, "oarFrames", 24);

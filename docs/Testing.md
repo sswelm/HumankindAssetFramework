@@ -7499,10 +7499,10 @@ and one render with its skirts on; its top run is not visible in that render.
 
 ### Keep the texture in place
 
-`reducetexture=keep` (recipe key `reduceKeepTexture`, 2027-01-01): a weld tier of stage 2 cuts with
-`editor/TextureReduce.cs` in place of `BlenderDecimate`. Blender has no such collapse, so **no parity drill covers it**; the
+`reducetexture=bodies,deck` (recipe key `keepTexture`, one box per reduce dial, 2027-01-01): the weld tiers of stage 2 it names cut with
+`editor/TextureReduce.cs` in place of `BlenderDecimate`. (`reduceKeepTexture`, the first day's one box for the whole vehicle, is still read: every group.) Blender has no such collapse, so **no parity drill covers it**; the
 parity run, the Vehicle Lab golden and the Generate acceptance test switch it off and compare the rest of the recipe
-(`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the key sends the arguments it always sent.
+(`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the keys sends the arguments it always sent.
 
 `Tests/TextureReduceTests.cs` runs plates of 768 triangles through stage 2 itself. The texture, shading and seam-line checks are also run on
 Blender's cut of the same plate and must fail there, so none of those can pass by being blind: the picture on both sides
@@ -7510,10 +7510,10 @@ of a seam, a picture that bends without a seam, source vertices only, the line b
 a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
 mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
 steep dial, the cancel, the rope tiers untouched, a flat colour written with rounding noise, coordinates that are no number, the
-normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes. The window's fields and the three
+normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes, and for each group that only the group named is cut this way. The window's fields and the three
 comparisons that leave the box out are checked as source text only.
 
-Twenty plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+Twenty-three plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
 cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
 removed in that round changed nothing that could be measured on five models, and were taken out of the code.
 

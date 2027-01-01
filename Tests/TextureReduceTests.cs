@@ -58,11 +58,11 @@ public class TextureReduceTests
     }
 
     /// <summary>The plate through stage 2 as one Body part.</summary>
-    static (BlenderRigAnim.MeshData mesh, BlenderRigAnim.Stage1 stage) Cut(Plate p, double dial, bool keep, string role = "bodies", Action checkpoint = null)
+    static (BlenderRigAnim.MeshData mesh, BlenderRigAnim.Stage1 stage) Cut(Plate p, double dial, bool keep, string role = "bodies", Action checkpoint = null, string kept = null)
     {
         var s = new BlenderRigAnim.Stage1(); var o = new BlenderRigAnim.SceneObject { Name = "Hull", Type = "MESH", DataName = "Hull", Mesh = p.Mesh }; s.Objects.Add(o);
         s.Names = new BlenderNames.Result { MeshPool = new BlenderNames.NamePool() }; s.Names.MeshPool.Unique("Hull");
-        var a = new BlenderVehicleRig.Args { KeepTexture = keep }; a.Names[role] = new List<string> { "Hull" }; a.Reduce[role] = dial;
+        var a = new BlenderVehicleRig.Args(); if (keep) a.KeepTexture.Add(kept ?? role); a.Names[role] = new List<string> { "Hull" }; a.Reduce[role] = dial;
         BlenderVehicleRig.RunStage2(s, a, checkpoint);
         Assert.Null(s.Dies); Assert.Null(s.Fallback);
         return (o.Mesh, s);
@@ -389,31 +389,51 @@ public class TextureReduceTests
 
     // ---------------------------------------------------------------- the box, from the recipe to the argument
 
+    const string Every = "default,turrets,guns,secondaries,window,structure,bodies,deck,oars,sails,rudders,wheels,tracks,flip,detail,preserve";
+
     [Theory]
-    [InlineData("", false)]                                 // every recipe before the box
-    [InlineData(",\"reduceKeepTexture\":true", true)]
-    [InlineData(",\"reduceKeepTexture\":false", false)]
-    [InlineData(",\"reduceKeepTexture\":1", false)]         // not a JSON boolean: never a guess
-    public void A_recipe_asks_for_it_by_name_and_the_tag_is_the_only_difference(string field, bool keep)
+    [InlineData("", "")]                                                          // every recipe before the boxes
+    [InlineData(",\"keepTexture\":\"bodies,deck\"", "bodies,deck")]
+    [InlineData(",\"keepTexture\":\"deck, bodies,deck,rigging,nonsense\"", "bodies,deck")]   // known groups, each once, in the window's order
+    [InlineData(",\"keepTexture\":true", "")]                                     // not a list: never a guess
+    [InlineData(",\"reduceKeepTexture\":true", Every)]                            // the first day's one box: every group
+    [InlineData(",\"reduceKeepTexture\":1", "")]
+    [InlineData(",\"reduceKeepTexture\":true,\"keepTexture\":\"detail\"", "detail")]
+    public void A_recipe_names_the_groups_and_the_tag_is_the_only_difference(string field, string groups)
     {
         VehicleRigArgs Read(string f) => VehicleRigArgLine.RigArgsFromRecipe("{\"srcFile\":\"D:/m/a.glb\",\"outGlb\":\"D:/m/a_Spin.glb\",\"frames\":15" + f + ",\"parts\":[]}").args;
         List<string> Line(VehicleRigArgs x) { foreach (var r in VehicleRigArgLine.NamesRoles) x.namesFiles[r] = "C:/p/" + r + ".txt"; return VehicleRigArgLine.RigArgv(x).Select(v => v.value).ToList(); }
-        var a = Read(field); Assert.Equal(keep, a.reduceKeepTexture);
-        var line = Line(a);
-        Assert.Equal(keep ? 1 : 0, line.Count(v => v == "reducetexture=keep"));
-        Assert.Equal(Line(Read("")), line.Where(v => v != "reducetexture=keep"));
-        a.fast = true; Assert.DoesNotContain("reducetexture=keep", Line(a));     // the fast path reduces nothing
+        var a = Read(field); Assert.Equal(groups, a.keepTexture);
+        var line = Line(a); string tag = "reducetexture=" + groups;
+        Assert.Equal(groups.Length > 0 ? new[] { tag } : new string[0], line.Where(v => v.StartsWith("reducetexture", StringComparison.Ordinal)));
+        Assert.Equal(Line(Read("")), line.Where(v => v != tag));
+        a.fast = true; Assert.DoesNotContain(tag, Line(a));     // the fast path reduces nothing
     }
 
     [Theory]
-    [InlineData("reducetexture=keep", true)]
-    [InlineData(" reducetexture=keep\t", true)]
-    [InlineData("reducetexture=off", false)]
-    [InlineData("reducetexture=", false)]
-    public void The_tag_is_read_as_written(string tag, bool keep)
+    [InlineData("reducetexture=bodies,deck", "bodies,deck")]
+    [InlineData(" reducetexture=bodies, deck,\t", "bodies,deck")]
+    [InlineData("reducetexture=", "")]
+    [InlineData("reducetextures=bodies", "")]
+    public void The_tag_is_read_as_a_list(string tag, string groups)
     {
         var argv = Enumerable.Repeat("", 76).ToList(); argv[0] = "rig"; argv[1] = "model.glb"; argv[7] = "15"; argv[8] = "0"; argv.Add(tag);
-        Assert.Equal(keep, BlenderVehicleRig.ParseArgs(argv).KeepTexture);
+        Assert.Equal(groups, string.Join(",", BlenderVehicleRig.ParseArgs(argv).KeepTexture.OrderBy(x => x)));
+    }
+
+    /// <summary>A box is its own group's: each group the window offers cuts texture-true when it is named, says so in the log, and is
+    /// cut as before when another one is.</summary>
+    [Fact]
+    public void Only_the_named_group_is_cut_texture_true()
+    {
+        foreach (var (key, _) in VehicleRigArgLine.KeepTextureGroups)
+        {
+            if (key == "tracks") continue;      // a tier for static tracks only: below
+            string other = key == "deck" ? "bodies" : "deck";
+            var (named, s) = Cut(Make(Flat, TwoCharts), 60, keep: true, role: key); var (not, t) = Cut(Make(Flat, TwoCharts), 60, keep: true, role: key, kept: other); var (off, _) = Cut(Make(Flat, TwoCharts), 60, keep: false, role: key);
+            Assert.True(WorstSlide(named) < 1e-3, key); Assert.Equal(off.Positions, not.Positions); Assert.Equal(off.Uv, not.Uv);
+            Assert.Single(s.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal)); Assert.DoesNotContain(t.Logs2, l => l.Contains("texture"));
+        }
     }
 
     static string Repo(params string[] path)
@@ -428,12 +448,18 @@ public class TextureReduceTests
     public void The_window_carries_the_box_through_save_load_reset_and_the_argument_line()
     {
         string w = Repo("editor", "VehicleLabWindow.cs");
-        Assert.Contains("[SerializeField] bool reduceKeepTexture = false;", w);
-        Assert.Contains("public bool reduceKeepTexture = false;", w);                                   // the recipe: an absent key is Blender's collapse
-        Assert.Equal(2, w.Split(new[] { "reduceKeepTexture = reduceKeepTexture," }, StringSplitOptions.None).Length - 1);   // save, and the argument line
-        Assert.Contains("reduceKeepTexture = r.reduceKeepTexture;", w);                                 // load
-        Assert.Contains("bannerHide = false; reduceKeepTexture = false;", w);                           // New model
-        Assert.Contains("reduceKeepTexture = EditorGUILayout.ToggleLeft(new GUIContent(\"  Keep the texture in place (texture-true reduction)\",", w);
+        Assert.Contains("[SerializeField] string keepTexture = \"\";", w);
+        Assert.Contains("public string keepTexture = \"\";", w);                                        // the recipe: an absent key is Blender's collapse
+        Assert.Contains("        keepTexture = keepTexture, reduceKeepTexture = false,", w);             // save
+        Assert.Contains("bannerHide = bannerHide, keepTexture = keepTexture,", w);                      // the argument line
+        Assert.Contains("keepTexture = VehicleRigArgLine.KeepTextureOf(r.keepTexture, r.reduceKeepTexture);", w);   // load
+        Assert.Contains("bannerHide = false; keepTexture = \"\";", w);                                  // New model
+        // one live box on the row of each group's own dial, a dead one on the four rope rows
+        var boxes = System.Text.RegularExpressions.Regex.Matches(w, "(\\w+) reduce \\(%\\)\"(?:(?!reduce \\(%\\)\")[\\s\\S])*?(?:[^o]KeepTextureBox\\(\"(\\w+)\"\\)|NoKeepTextureBox\\(\\));").Cast<System.Text.RegularExpressions.Match>()
+            .ToDictionary(m => m.Groups[1].Value.ToLowerInvariant(), m => m.Groups[2].Value);
+        foreach (var (key, label) in VehicleRigArgLine.KeepTextureGroups) Assert.Equal(key, boxes[label]);
+        foreach (string rope in new[] { "rigging", "shroud", "railing", "chain" }) Assert.Equal("", boxes[rope]);
+        Assert.Equal(VehicleRigArgLine.KeepTextureGroups.Length + 4, boxes.Count);
     }
 
     /// <summary>Blender has no such cut. Its script says so, and the three places that hold a recipe against Blender's output run
@@ -442,8 +468,8 @@ public class TextureReduceTests
     public void The_Blender_route_says_it_does_not_have_it_and_comparisons_leave_it_out()
     {
         string script = Repo("editor", "Tools~", "vehicle_rig.py");
-        Assert.Contains("if any(a.strip() == \"reducetexture=keep\" for a in argv):\n    print(\"VEHICLE *** WARNING:", script.Replace("\r\n", "\n"));
-        Assert.Contains("if (blendersCut) w.reduceKeepTexture = false;", Repo("editor", "VehicleLabWindow.cs"));
+        Assert.Contains("if any(a.strip().startswith(\"reducetexture=\") and a.strip() != \"reducetexture=\" for a in argv):\n    print(\"VEHICLE *** WARNING:", script.Replace("\r\n", "\n"));
+        Assert.Contains("if (blendersCut) w.keepTexture = \"\";", Repo("editor", "VehicleLabWindow.cs"));
         Assert.Equal(2, Repo("editor", "VehicleGenerateAcceptanceTest.cs").Split(new[] { "blendersCut: true" }, StringSplitOptions.None).Length - 1);
         Assert.Contains("blendersCut: true", Repo("editor", "VehicleLabGateTest.cs"));
 
@@ -451,7 +477,7 @@ public class TextureReduceTests
         try
         {
             string source = Path.Combine(root, "a.glb").Replace('\\', '/'); File.WriteAllBytes(source, new byte[16]);
-            File.WriteAllText(Path.Combine(recipes, "a.json"), "{\"srcFile\":\"" + source + "\",\"outGlb\":\"" + source + "_Spin.glb\",\"frames\":15,\"reduceKeepTexture\":true,\"parts\":[]}");
+            File.WriteAllText(Path.Combine(recipes, "a.json"), "{\"srcFile\":\"" + source + "\",\"outGlb\":\"" + source + "_Spin.glb\",\"frames\":15,\"keepTexture\":\"bodies,deck\",\"parts\":[]}");
             var output = new StringWriter(); Assert.Equal(0, VehicleRigJobs.Run(new[] { recipes, Path.Combine(root, "w") }, output));
             Assert.StartsWith("JOB\ta\t", output.ToString()); Assert.DoesNotContain("reducetexture", output.ToString());
         }

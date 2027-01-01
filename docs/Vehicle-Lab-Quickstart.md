@@ -309,8 +309,8 @@ Laurore's two exports were not ray-counted; its row's see-through figure is the 
 
 A reduce dial normally looks at the **shape** only. On a large flat surface with a detailed picture (a hull with its
 plating lines, a planked deck) every vertex is free to go, and the picture is dragged along: lines bend, panels skew, and
-gun tubs look melted. Tick **Keep the texture in place (texture-true reduction)** at the top of **Vertices control** and
-press **Generate** again:
+gun tubs look melted. Tick the **texture** box at the end of a dial's row in **Vertices control** and press **Generate**
+again. Each group has its own box; **All** and **None** above the dials set them together. A ticked group is cut another way:
 
 - Every vertex that is left stands where the source had one. The cut counts how far the picture would slide, and holds
   the lines between two pieces of a picture, or two flat colours, in place. A steep dial on a picture cut into many
@@ -318,11 +318,11 @@ press **Generate** again:
 - The shading stored in the source file is carried along, so hard edges stay hard and round parts stay round. A file
   without stored normals is shaded as before.
 - **The dials mean what they meant**: the same number of triangles, give or take a few (0.3 % more on the SS Romanic, the
-  largest difference seen). The GLB can hold more vertices, because hard edges survive (the Iowa: 7 % more).
+  largest difference seen).
 - **The price is shape**: the surface ends up two to three times as far from the original as before. On the Iowa, 270 m
   long, that is 1.7 cm on average for the hull instead of 0.6, and 1.2 cm for the deck instead of 0.3.
 
-| model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with the box |
+| model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with every box ticked |
 |---|---|---|
 | USS Iowa (404,000 to 197,000 triangles) | 15.7 % (the hull 22.8 %, the deck 23.7 %) | 0.9 % (the hull 0.9 %, the deck 0.1 %) |
 | HMS Roberts | 23.7 % | 0.1 % |
@@ -330,9 +330,40 @@ press **Generate** again:
 | T-28 | 18.1 % | 1.8 % |
 | Portuguese carrack | 5.6 % | 1.3 % |
 
+**What it costs, and where to tick it.** Hard edges survive, and a hard edge needs its vertices twice. The game also pairs
+triangles over shared vertices, so more edges mean more quads in the game's index budget. Every box ticked, same dials:
+
+| model | vertices in the GLB | quads (estimated) |
+|---|---|---|
+| USS Iowa | +7 % | +3 % |
+| SS Romanic | +31 % | +8 % |
+| Portuguese carrack | +12 % | +2 % |
+| Sd.Kfz. 251 | +9 % | -1 % |
+| HMS Sirius | +3 % | +1 % |
+| HMS Roberts | -3 % | 0 % |
+| Renault FT | -7 % | -6 % |
+
+The gain and the cost sit in different groups. On the Iowa:
+
+| boxes ticked | picture off | extra vertices | extra quads |
+|---|---|---|---|
+| none | 15.7 % | 0 | 0 |
+| Body | 5.2 % | 7,300 | 600 |
+| Body, Deck | 2.0 % | 7,600 | 660 |
+| **Body, Deck, Detail** | **1.1 %** | **8,200** | **700** |
+| Secondaries alone | 15.7 % | 13,600 | 3,000 |
+| all | 0.9 % | 24,500 | 4,000 |
+
+- **Tick** the groups that carry a detailed picture on large surfaces: usually Body and Deck, here Detail as well.
+- **Leave off** the groups of many small solid parts, such as Secondaries.
+- It differs per model: on the Romanic, Default gives the most (1.7 to 0.8 %, for 2,400 quads) and Body costs the most
+  (5,900 quads, 1.7 to 1.1 %). The Generate log names every part that was cut this way.
+- **Or raise the dials a little**: with every box ticked, the Iowa at 55 instead of 50, 64 instead of 60 and 37 instead of 30
+  needs fewer vertices and quads than the old cut did, with 1.2 % of the picture off.
+
 What it does not do:
 
-- **It is off by default**, and a recipe saved before it generates as it did. Bake the model again after Generate.
+- **The boxes are off by default**, and a recipe saved before them generates as it did. Bake the model again after Generate.
 - **Rigging, Shroud, Railing and Chain** are cut as before, and so are the links of a moving track under **Rigid links**.
   A dial below zero adds vertices and already leaves the picture in place.
 - A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip, in a role other
@@ -890,8 +921,8 @@ reduction never has to choose what survives**:
    Every tier but Rigging welds the model's seams before it collapses (0.5.7), so a hull reduces as one surface
    instead of cracking along every plate; the dial counts the welded vertices, which the log reports per part.
    The weld stays within each material, so painted borders (a boot-topping stripe, plating rows, portholes) keep
-   their lines instead of smearing into the neighbouring plate. Lines drawn *inside* one picture need the box
-   **Keep the texture in place** (see above).
+   their lines instead of smearing into the neighbouring plate. Lines drawn *inside* one picture need that
+   dial's **texture** box (*Keep the texture in place*, above).
    A dial **below zero** does the opposite on every tier but the four rope ones: it adds vertices and rounds a part
    that arrived too coarse (see *A negative reduce dial adds vertices* above). Spend there what you saved elsewhere.
 3. **Read the projection before generating.** **Verify** now ends with per-role vertex statistics and the

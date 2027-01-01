@@ -12,9 +12,9 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 - **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01; not yet seen in the game).** The reduce dials
   used Blender's collapse, which weighs the shape alone: on a flat hull every vertex is free, so the plating lines were
-  dragged out of place. The box **Keep the texture in place** cuts with HAF's own collapse instead
+  dragged out of place. With a dial's **texture** box ticked, that group is cut with HAF's own collapse instead
   (`editor/TextureReduce.cs`): a vertex only moves onto a neighbour, the slide of the picture is part of the cost, and the
-  file's stored shading is carried along. On the USS Iowa the surface with a visibly moved picture went from 15.7 % to 0.9 %. Off by default. See
+  file's stored shading is carried along. On the USS Iowa the surface with a visibly moved picture went from 15.7 % to 0.9 % with every box ticked, and to 1.1 % with three, for a sixth of the extra quads. Off by default. See
   [Vehicle-Lab-Quickstart](docs/Vehicle-Lab-Quickstart.md#keep-the-texture-in-place).
 - **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
   yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,

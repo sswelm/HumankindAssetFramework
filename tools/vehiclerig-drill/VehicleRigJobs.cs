@@ -109,7 +109,7 @@ static class VehicleRigJobs
                 if (placement.Length > 0) { File.WriteAllLines(tx, placement, new UTF8Encoding(false)); a.partTxFile = tx; }
                 else { if (File.Exists(tx)) File.Delete(tx); a.partTxFile = null; }
                 a.outGlb = Path.Combine(dir, key + "_Spin.glb").Replace('\\', '/'); a.previewFbx = "";   // the dump's to replace; no preview FBX in the drill
-                a.reduceKeepTexture = false;   // the C# route's own cut, which Blender has not: the recipe is compared on everything else
+                a.keepTexture = "";   // the C# route's own cut, which Blender has not: the recipe is compared on everything else
                 var argv = VehicleRigArgLine.RigArgv(a).Select(x => x.value).ToList();
                 if (argv.Any(v => v.IndexOf('\t') >= 0 || v.IndexOf('\n') >= 0)) throw new InvalidDataException("an argument holds a tab or a newline");
                 output.WriteLine((a.fast ? "FAST\t" : "JOB\t") + key + "\t" + string.Join("\t", argv));

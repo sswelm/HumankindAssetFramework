@@ -47,6 +47,7 @@ public static partial class BlenderVehicleRig
             if (label == "CATERPILLAR" && !a.TracksStatic) rnames = new List<string>();
             double pct = a.Reduce.TryGetValue(role, out double p) ? p : 0.0;
             bool weld = label != "RIGGING" && label != "SHROUD" && label != "RAILING" && label != "CHAIN";
+            bool keepsTexture = weld && a.KeepTexture.Contains(role);   // never a rope tier: unwelded soup after a dissolve has no surface to follow
             bool add = weld && pct < -0.5;   // a negative dial on a weld tier: the ADD pass (the rope tiers' dials stop at 0)
             if (rnames.Count == 0 || (pct <= 0.5 && !add)) continue;
             // _weld_watch / _weld_lost: a SAIL or RUDDER tier whose role's doubling is switched off counts what its weld removes
@@ -78,7 +79,7 @@ public static partial class BlenderVehicleRig
                 }
                 var sw = System.Diagnostics.Stopwatch.StartNew(); bool timing = Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1";
                 var layers = new BlenderWeld.Layers();
-                var input = o.Mesh; float[] normals = a.KeepTexture && weld ? TextureReduce.TakeNormals(ref input) : null;
+                var input = o.Mesh; float[] normals = keepsTexture ? TextureReduce.TakeNormals(ref input) : null;
                 var bm = FromMeshData(input, layers, faceNormals: true, vertexNormals: false);
                 if (timing) Console.Error.WriteLine($"TIME   from_mesh {sw.ElapsedMilliseconds} ms");
                 // weld within each material: the vertices whose corners all share one material index, grouped as first met
@@ -134,7 +135,7 @@ public static partial class BlenderVehicleRig
                 if (vmid > target)
                 {
                     float ratio = (float)Math.Max(0.02, (double)target / (double)vmid);   // _dm2.ratio: a float property
-                    if (a.KeepTexture && weld) kept[rows.Count] = (d2, normals);
+                    if (keepsTexture) kept[rows.Count] = (d2, normals);
                     rows.Add((o, v0, vmid, target, -1, vraw, weld, rn, ratio));
                 }
                 else rows.Add((null, v0, vmid, target, vmid, vraw, weld, rn, 1f));
@@ -145,7 +146,7 @@ public static partial class BlenderVehicleRig
                 var r = rows[i];
                 if (r.o == null) continue;
                 var sw2 = System.Diagnostics.Stopwatch.StartNew();
-                bool keepTexture = kept.TryGetValue(i, out var k);   // never a rope tier: unwelded soup after a dissolve has no surface to follow
+                bool keepTexture = kept.TryGetValue(i, out var k);
                 var d3 = keepTexture ? TextureTrue(k.mesh, k.normals, r.ratio, checkpoint) : Decimated(r.o.Mesh, r.ratio, s);
                 if (Environment.GetEnvironmentVariable("VEHICLERIG_DEBUG_TIME") == "1") Console.Error.WriteLine($"TIME {r.name}: decimate {r.vmid} -> {d3.Vertices} in {sw2.ElapsedMilliseconds} ms");
                 string old = r.o.DataName;
@@ -171,7 +172,7 @@ public static partial class BlenderVehicleRig
                     else how = "none added: nothing to round";
                     s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + "; " + how + ")");
                 }
-                else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + ")");
+                else if (r.weld) s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (welded from " + r.vraw + " raw; dial " + Py(pct, 0) + "% = target " + r.target + (keepsTexture ? "; texture kept in place" : "") + ")");
                 else s.Logs2.Add("VEHICLE " + label + " '" + r.name + "': " + r.v0 + " -> " + r.v1 + " verts (dissolve pass: " + r.vmid + "; dial " + Py(pct, 0) + "% = target " + r.target + ")");
             }
             if (rrN > 0 && add) s.Logs2.Add("VEHICLE " + label + ": " + rrN + " part(s) smoothed, " + rrV0 + " -> " + rrV1 + " verts total (" + Py(100.0 * ((double)rrV1 / Math.Max(1L, rrV0) - 1.0), 0) + "% added)");
@@ -820,7 +821,7 @@ public static partial class BlenderVehicleRig
         return ToMeshData(bm, layers, d);
     }
 
-    /// <summary>The same cut with the texture and the shading held (reducetexture=keep): TextureReduce's collapse in the modifier's
+    /// <summary>The same cut with the texture and the shading held (reducetexture= names the tier): TextureReduce's collapse in the modifier's
     /// place, on a mesh whose normals TakeNormals numbered (null: a mesh without its own).</summary>
     static BlenderRigAnim.MeshData TextureTrue(BlenderRigAnim.MeshData d, float[] normals, float ratio, Action checkpoint)
     {

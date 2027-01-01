@@ -6,11 +6,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 ## 0.5.7 — unreleased
 
 - **Vehicle Lab: a reduced surface can keep its texture in place** (2027-01-01, on the USS Iowa: "large detailed texture
-  map on a surface that get reduced in vertices tend to get distorted quite ugly"). A new box in **Vertices control**,
-  **Keep the texture in place (texture-true reduction)**, cuts with a method that counts how far the picture slides and
+  map on a surface that get reduced in vertices tend to get distorted quite ugly"). Each reduce dial in **Vertices control** has a new
+  **texture** box (**All** and **None** above the dials). A ticked group is cut with a method that counts how far the picture slides and
   not the shape alone, and that carries the shading stored in the file. On the Iowa the picture sat more than 0.1 % of the ship's
-  length off on 15.7 % of the reduced surface; with the box that is 0.9 %, at the same number of triangles. The surface lies a little further
+  length off on 15.7 % of the reduced surface; with every box ticked that is 0.9 %, at the same number of triangles. The surface lies a little further
   from the original in return (the hull 1.7 cm on average instead of 0.6).
+  **It costs vertices**, because hard edges are kept: the Iowa 7 % more, the SS Romanic 31 %. Tick it where a detailed picture lies on a large
+  surface: on the Iowa, Body, Deck and Detail alone bring it to 1.1 % for a sixth of the extra quads.
   **Off by default**: tick it, **Generate** and bake again. C# Generate only. Rigging, Shroud, Railing, Chain and the links of a
   moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
   Checked on the generated GLBs in renders; not yet seen in Unity or in the game.
