@@ -16,6 +16,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   skeleton alone and stores its meshes when its unit first appears; the log gives the milliseconds that costs. Leaving out the
   game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. See
   [Vertex-Budget](docs/Vertex-Budget.md#load-a-model-when-its-unit-first-appears-loadonfirstuse).
+- **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01).** The reduce dials
+  used Blender's collapse, which weighs the shape alone: on a flat hull every vertex is free, so the plating lines were
+  dragged out of place. With a dial's **texture** box ticked, that group is cut with HAF's own collapse instead
+  (`editor/TextureReduce.cs`): a vertex only moves onto a neighbour, the slide of the picture is part of the cost, and the
+  file's stored shading is carried along. On the USS Iowa the surface with a visibly moved picture went from 15.7 % to 0.9 % with every box ticked, and to 1.1 % with three, for a sixth of the extra quads. Off by default. See
+  [Vehicle-Lab-Quickstart](docs/Vehicle-Lab-Quickstart.md#keep-the-texture-in-place).
 - **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
   secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
   under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329

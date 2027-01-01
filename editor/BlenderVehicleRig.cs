@@ -44,6 +44,7 @@ public static partial class BlenderVehicleRig
         public bool SailDouble = true;              // false under a `saildouble=off` argument: the Sail canvas ships as authored, no doubling at export
         public bool RudderDouble = true;            // false under a `rudderdouble=off` argument: the Rudder parts ship as authored, no doubling at export
         public bool BannerHide;                     // a `bannerhide=on` argument: the Banner bone a child of the Flag bone (struck or folded with the flags); absent = a child of the body bone, always shown
+        public readonly HashSet<string> KeepTexture = new HashSet<string>(StringComparer.Ordinal);   // `reducetexture=bodies,deck`: the tiers (by role) that cut with TextureReduce, not with Blender's collapse
         public int RollPermille, RollFrames;       // a `rollback=<permille>|<frames>` argument: the whole carriage rolls back by permille/1000 of the tube's length and forward again over that many frames of the Recoil clip (0, 0 = absent)
         public bool RollOn => RollPermille > 0 && RollFrames >= 4;   // roll_on: stage 3 checks the tube before adding bones
         public bool PreserveJpegAlpha;              // not an argument: the caller's export option, for the fast path (it exports inside stage 1)
@@ -193,6 +194,11 @@ public static partial class BlenderVehicleRig
         a.SailDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "saildouble=off");
         a.RudderDouble = !argv.Any(x => VehicleProbe.Input.PyStrip(x) == "rudderdouble=off");
         a.BannerHide = argv.Any(x => VehicleProbe.Input.PyStrip(x) == "bannerhide=on");
+        foreach (var x in argv)
+        {
+            string t = VehicleProbe.Input.PyStrip(x);
+            if (t.StartsWith("reducetexture=", StringComparison.Ordinal)) foreach (var g in t.Substring("reducetexture=".Length).Split(',')) if (g.Trim().Length > 0) a.KeepTexture.Add(g.Trim());
+        }
         RollBackOf(argv, out a.RollPermille, out a.RollFrames);
         a.DoubleSided = VehicleProbe.Input.PyStrip(At(41)) == "1";
         a.FixInsideOut = VehicleProbe.Input.PyStrip(At(46)) == "1";
