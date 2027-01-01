@@ -15,6 +15,8 @@ using Xunit;
 // A call to a method of the window that draws is followed: its lines are in the call's place, so the list is the same
 // whether the window is one method or many. So are the methods named in `clicks` (they draw nothing). Where a cut would
 // change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees.
+// A function inside a method is listed where it stands, line by line; the methods named in `helpers` (they decide what is
+// drawn and draw nothing) the same way, after the drawing.
 // A text with values in it begins with $. Last come the window's own constants the lines name (choices of a popup,
 // limits, captions), each with its value.
 // Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters;
@@ -26,6 +28,7 @@ sealed class WindowOutline
     readonly ClassDeclarationSyntax window;
     readonly HashSet<string> followed;
     readonly Dictionary<string, string> until;
+    readonly string[] helpers;
     readonly List<string> lines = new List<string>();
     readonly Stack<string> inside = new Stack<string>();
     bool sparse;   // below `until`: only the statements that draw or leave
@@ -35,9 +38,11 @@ sealed class WindowOutline
 
     /// <param name="clicks">methods that hold what one click does, cut out of the drawing</param>
     /// <param name="until">per method, the beginning of the statement after which its lines are no longer listed</param>
-    public WindowOutline(ClassDeclarationSyntax window, IEnumerable<string> clicks = null, Dictionary<string, string> until = null)
+    /// <param name="helpers">methods that decide what is drawn and draw nothing, listed after the drawing</param>
+    public WindowOutline(ClassDeclarationSyntax window, IEnumerable<string> clicks = null, Dictionary<string, string> until = null, IEnumerable<string> helpers = null)
     {
         this.window = window;
+        this.helpers = (helpers ?? Enumerable.Empty<string>()).ToArray();
         this.until = until ?? new Dictionary<string, string>();
         var methods = window.Members.OfType<MethodDeclarationSyntax>().ToArray();
         Drawing = new HashSet<string>(methods.Where(method => method.DescendantNodes().Any(IsControl)).Select(method => method.Identifier.ValueText));
@@ -80,6 +85,7 @@ sealed class WindowOutline
     {
         lines.Clear();
         Follow(method, 0);
+        foreach (string helper in helpers) { var one = Method(helper); Function(helper, one.ParameterList, one.Body, one.ExpressionBody, 0); }
         // a constant can name another one: once more until nothing is added. A word in a caption names nothing.
         var constants = window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
             .SelectMany(field => field.Declaration.Variables).Where(one => one.Initializer != null).ToList();
@@ -189,6 +195,15 @@ sealed class WindowOutline
         inside.Pop();
     }
 
+    // A function that is called by its name, from wherever: its own lines under its head.
+    void Function(string name, ParameterListSyntax takes, BlockSyntax body, ArrowExpressionClauseSyntax arrow, int depth)
+    {
+        Line(depth, "function " + name + Text(takes));
+        inside.Push(name);
+        if (arrow != null) Expression(arrow.Expression, depth + 1); else Visit(body, depth + 1);
+        inside.Pop();
+    }
+
     // One statement of a block, and the depth of the next: what follows a `using var` stands inside it.
     int Next(StatementSyntax statement, int depth)
     {
@@ -255,6 +270,7 @@ sealed class WindowOutline
                 sparse = outer;
                 if (choice.Else != null) Inside("else", choice.Else.Statement);
                 return;
+            case LocalFunctionStatementSyntax function: Function(function.Identifier.ValueText, function.ParameterList, function.Body, function.ExpressionBody, depth); return;
             case UsingStatementSyntax scope:
                 string made = scope.Expression != null ? Say(scope.Expression) : string.Join(", ", scope.Declaration.Variables.Select(Say));
                 Inside(made == "new HorizontalScope()" ? "row" : Regex.Replace("using " + made, @"^using new EditorGUI\.DisabledScope\((.*)\)$", "greyed when $1"), scope.Statement);
@@ -281,6 +297,6 @@ sealed class WindowOutline
         Assert.False(statement.DescendantNodes().Any(node => Called(node, followed) && node.Parent is ExpressionStatementSyntax),
             "the list does not look into a " + statement.Kind() + ", and a method that draws is called in one at line " + (statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1) + ": teach WindowOutline.Visit that statement");
         if (statement is ReturnStatementSyntax) Line(depth, Say(statement) + " (from " + inside.Peek() + ")");   // what it skips depends on the method it stands in
-        else Line(depth, Say(statement));   // a break, a throw; a local function whole
+        else Line(depth, Say(statement));   // a break, a throw
     }
 }

@@ -26,86 +26,28 @@ public class ModelFactoryGuiTests
     static readonly Lazy<WindowOutline> outline = new Lazy<WindowOutline>(() => new WindowOutline(Window.Value, Clicks,
         new Dictionary<string, string> { { "DrawPreview", "var r = GUILayoutUtility.GetRect(" } }));   // after it: the mouse and the 3D picture
     static string Text(SyntaxNode node) => WindowOutline.Text(node);
+    static InvocationExpressionSyntax Call(SyntaxNode where, string starts) => WindowRules.Call(where, starts);
+    static string[] Under(SyntaxNode node) => WindowRules.Under(node);
 
     [Fact]
     public void The_window_draws_the_controls_of_its_list_in_that_order()
     {
-        string kept = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(WindowOutline.EditorFile(FileName))), "Tests", "ModelFactoryWindow.outline.txt");
-        string[] expected = File.ReadAllText(kept).Replace("\r\n", "\n").TrimEnd('\n').Split('\n'), actual = outline.Value.Of("OnGUI");
-        if (expected.SequenceEqual(actual)) return;
-        string now = Path.Combine(AppContext.BaseDirectory, "ModelFactoryWindow.outline.txt");
-        File.WriteAllText(now, string.Join("\r\n", actual) + "\r\n");
-        var differ = Differences(expected, actual);
-        Assert.True(false, "the Model Factory window draws something else than its list says: " + differ.Count + " lines differ (- the list, + the window).\n" + string.Join("\n", differ)
-            + "\nIf ALL of these are changes you meant, copy\n  " + now + "\nover\n  " + kept);
-    }
-
-    /// <summary>Every line that is in one list and not in the other, in order, with its number in the list it stands in.</summary>
-    static List<string> Differences(string[] was, string[] now)
-    {
-        var common = new int[was.Length + 1, now.Length + 1];   // the most lines both have, from line i and line j on
-        for (int i = was.Length - 1; i >= 0; i--)
-            for (int j = now.Length - 1; j >= 0; j--)
-                common[i, j] = was[i] == now[j] ? common[i + 1, j + 1] + 1 : Math.Max(common[i + 1, j], common[i, j + 1]);
-        var differ = new List<string>();
-        for (int i = 0, j = 0; i < was.Length || j < now.Length;)
-            if (i < was.Length && j < now.Length && was[i] == now[j]) { i++; j++; }
-            else if (j == now.Length || i < was.Length && common[i + 1, j] >= common[i, j + 1]) differ.Add("- " + (i + 1) + ": " + was[i++]);
-            else differ.Add("+ " + (j + 1) + ": " + now[j++]);
-        return differ;
+        WindowRules.DrawsItsList(FileName, "ModelFactoryWindow.outline.txt", "the Model Factory window", outline.Value);
     }
 
     [Fact]
     public void Every_line_that_differs_is_reported()
     {
-        Assert.Equal(new[] { "- 2: b", "+ 2: x", "- 5: e", "+ 6: f" }, Differences(new[] { "a", "b", "c", "d", "e", "g" }, new[] { "a", "x", "c", "d", "g", "f" }));
-        Assert.Empty(Differences(new[] { "a" }, new[] { "a" }));
-        Assert.Equal(new[] { "+ 1: a" }, Differences(new string[0], new[] { "a" }));
+        Assert.Equal(new[] { "- 2: b", "+ 2: x", "- 5: e", "+ 6: f" }, WindowRules.Differences(new[] { "a", "b", "c", "d", "e", "g" }, new[] { "a", "x", "c", "d", "g", "f" }));
+        Assert.Empty(WindowRules.Differences(new[] { "a" }, new[] { "a" }));
+        Assert.Equal(new[] { "+ 1: a" }, WindowRules.Differences(new string[0], new[] { "a" }));
     }
 
-    // A SETTING'S CONTROL SHOWS WHAT IT SETS. `cur.a = Slider("A", cur.b, ...)` compiles, and copies one setting over
-    // another each time the window is drawn. The list would hold that too once somebody accepted it; this does not. So for
-    // the window's own fields. What counts is what the control is handed, without its caption and tip and without the
-    // condition of an `a ? b : c`; a local handed to it stands for the value it began with. Not seen: a result that goes
-    // through a local first (`float bank = Slider(...); cur.turnBank = bank;`); the list alone holds those.
     [Fact]
     public void Every_setting_is_set_from_its_own_value()
     {
-        var own = new HashSet<string>(Window.Value.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(variable => variable.Identifier.ValueText));
-        // a rectangle, a click or "something changed" is no value the person edits
-        bool Edits(SyntaxNode node) => WindowOutline.IsControl(node) && !Regex.IsMatch(Text(((InvocationExpressionSyntax)node).Expression), @"\.(GetRect|GetControlRect|GetAspectRect|EndChangeCheck|Button|RepeatButton|DropdownButton)$");
-        bool Names(SyntaxNode where, string setting) => Regex.IsMatch(Text(new Handed().Visit(where)), @"(?<![\w.])" + Regex.Escape(setting) + @"\b");
-        bool Shows(SyntaxNode control, string setting) => ((InvocationExpressionSyntax)control).ArgumentList.Arguments.Any(argument => Names(argument, setting)
-            || argument.DescendantNodes().OfType<IdentifierNameSyntax>().Any(word => control.Ancestors().OfType<MethodDeclarationSyntax>().First().DescendantNodes().OfType<VariableDeclaratorSyntax>()
-                .Any(local => local.Identifier.ValueText == word.Identifier.ValueText && local.Initializer != null && Names(local.Initializer.Value, setting))));
-        var settings = Window.Value.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(set => (Regex.IsMatch(Text(set.Left), @"^cur\.\w+$") || own.Contains(Regex.Match(Text(set.Left), @"^\w+").Value)) && set.Right.DescendantNodesAndSelf().Any(Edits)).ToArray();
-        Assert.True(settings.Length > 30, "only " + settings.Length + " settings were found in the window: they are not being read as they should");
-        var wrong = settings.Where(set => !set.Right.DescendantNodesAndSelf().Where(Edits).Any(control => Shows(control, Text(set.Left)))).Select(set => "line " + LineOf(set) + ": " + Text(set.Left) + " is set by a control that is not handed its value").ToArray();
-        Assert.True(wrong.Length == 0, string.Join("\n", wrong) + "\nHand the control the setting it sets: with another value in it, drawing the window alone changes the setting.");
+        WindowRules.EverySettingIsSetFromItsOwnValue(Window.Value, 30);
     }
-
-    // What a control is handed as its value: no caption or tip, no condition of an `a ? b : c`.
-    sealed class Handed : CSharpSyntaxRewriter
-    {
-        static SyntaxNode Nothing => SyntaxFactory.IdentifierName("_");
-        public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) => Text(node.Type) == "GUIContent" ? Nothing : base.VisitObjectCreationExpression(node);
-        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Nothing;
-        public override SyntaxNode VisitConditionalExpression(ConditionalExpressionSyntax node) => base.VisitConditionalExpression(node.WithCondition(SyntaxFactory.IdentifierName("_")));
-    }
-
-    static int LineOf(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-
-    static InvocationExpressionSyntax Call(SyntaxNode where, string starts)
-    {
-        var calls = where.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(call => Text(call).StartsWith(starts, StringComparison.Ordinal)).ToArray();
-        Assert.True(calls.Length == 1, calls.Length + " calls begin with `" + starts + "`, not one");
-        return calls[0];
-    }
-
-    // The conditions a line stands under inside its method, the nearest first; "else: …" for the other branch.
-    static string[] Under(SyntaxNode node) =>
-        node.Ancestors().TakeWhile(ancestor => !(ancestor is MemberDeclarationSyntax)).OfType<IfStatementSyntax>()
-            .Where(choice => !choice.Condition.Span.Contains(node.Span)).Select(choice => (choice.Else != null && choice.Else.Span.Contains(node.Span) ? "else: " : "") + Text(choice.Condition)).ToArray();
 
     // REMOVE DELETES FILES, SO ITS ORDER IS HELD: the entry is the one selected in the list (not the name typed in the
     // field); its undo copy is complete, or the click ends; only then the registry; and the baked files go only after a
@@ -193,41 +135,10 @@ public class ModelFactoryGuiTests
         Assert.True(answers[0].SpanStart > Call(outline.Value.Method("RemoveSelectedEntry"), "SelectEntry(0)").SpanStart, "Remove answers yes before the window is put on <New>");
     }
 
-    // WHAT DRAWS IS CALLED WHERE THE LIST CAN FOLLOW IT: as a statement of its own, from OnGUI or a method it draws with.
-    // From anywhere else - a lambda, another event, a condition - or in builds that lack a symbol, it would draw or not
-    // draw without a line in the list.
     [Fact]
     public void What_draws_is_a_private_method_called_as_a_statement_of_the_drawing()
     {
-        var drawing = outline.Value.Drawing;
-        Assert.Contains("OnGUI", drawing);
-        int fileWide = Window.Value.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < Window.Value.SpanStart).Sum(trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia) ? 1 : trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia) ? -1 : 0);   // an #if round the whole file is no part's
-        foreach (string name in drawing.Concat(Clicks))
-        {
-            var method = outline.Value.Method(name);
-            bool click = Clicks.Contains(name);
-            Assert.True(!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.InternalKeyword)), name + " is `" + method.Modifiers + "`: another class could draw it");
-            Assert.True(!method.AttributeLists.Any(list => Text(list).Contains("Conditional")), name + " is [Conditional]: some builds would not call it");
-            int open = 0, holds = 0;   // the #if still open where the method begins, and the directives inside it
-            foreach (var trivia in method.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < method.Span.End))
-            {
-                bool begins = trivia.IsKind(SyntaxKind.IfDirectiveTrivia), ends = trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia);
-                if (trivia.SpanStart >= method.SpanStart) { if (begins || ends || trivia.IsKind(SyntaxKind.ElseDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia)) holds++; }
-                else open += begins ? 1 : ends ? -1 : 0;
-            }
-            Assert.True(open == fileWide && holds == 0, name + " stands in, or holds, an #if (at line " + LineOf(method) + "): some builds would not draw it");
-            var named = Window.Value.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name && token.Parent is SimpleNameSyntax && !(token.Parent.Parent is MemberAccessExpressionSyntax)).Select(token => token.Parent).ToArray();
-            Assert.True(name == "OnGUI" ? named.Length == 0 : named.Length > 0, name + " is called " + named.Length + " times");
-            foreach (var word in named)
-            {
-                string where = name + " at line " + LineOf(word);
-                var caller = word.Ancestors().OfType<MemberDeclarationSyntax>().First();
-                Assert.True(caller is MethodDeclarationSyntax from && drawing.Contains(from.Identifier.ValueText), where + " is not called from the drawing");
-                Assert.True(!word.Ancestors().TakeWhile(node => node != caller).Any(node => node is AnonymousFunctionExpressionSyntax || node is LocalFunctionStatementSyntax), where + " is called from a lambda or a local function: it draws when that runs");
-                Assert.True(word.Parent is InvocationExpressionSyntax call && (call.Parent is ExpressionStatementSyntax || click && call.Parent is IfStatementSyntax), where + " is not a statement of its own, so the list cannot follow it. A method that draws and hands back a value is not supported: let it return nothing and set the field itself");
-            }
-        }
-        Assert.DoesNotContain(Window.Value.Modifiers, modifier => modifier.IsKind(SyntaxKind.PartialKeyword));   // the reader reads one file
+        WindowRules.WhatDrawsIsCalledAsAStatement(Window.Value, outline.Value, Clicks);
     }
 
     // The list is what is drawn, however the window is cut into methods.
@@ -252,6 +163,9 @@ public class ModelFactoryGuiTests
         Assert.Equal(new[] { "GUILayout.Label(«{n} Go»)", "GUILayout.Label($«{n} Go»)" }, Lines("int n; const int Go = 1; void OnGUI() { GUILayout.Label(\"{n} Go\"); GUILayout.Label($\"{n} Go\"); }"));
         Assert.Equal(new[] { "with b = 2, a = 1, c = 3 by default", "GUILayout.Space(a)" }, Lines("void OnGUI() { A(b: 2, a: 1); } void A(int a, int b, int c = 3) { GUILayout.Space(a); }"));
         // a section that sets a parameter only it sees reads like the one method it was cut from, and does something else
+        // a function inside a method, and a helper the window asks, are listed under their own heads
+        Assert.Equal(new[] { "function Ok(int i)", "  if i > 2", "    return false (from Ok)", "  on", "function Twice(int i)", "  i * 2", "GUILayout.Space(Ok(n) ? 1 : 0)", "function Small(int i)", "  return i < 3 (from Small)" },
+            new WindowOutline(WindowOutline.Parse("class W { bool on; int n; void OnGUI() { bool Ok(int i) { if (i > 2) return false; on; } int Twice(int i) => i * 2; GUILayout.Space(Ok(n) ? 1 : 0); } bool Small(int i) { return i < 3; } }".Replace(" on; }", " on = on; }"), "W"), helpers: new[] { "Small" }).Of("OnGUI").Select(line => line.Replace("on = on", "on")));
         string cut = "void OnGUI() { int n = 1; A(n); if (n == 0) Leave(3); } void A(int n) { if (GUILayout.Button(\"Go\")) n = 0; }";
         Assert.Contains("A sets its parameter `n`", Assert.ThrowsAny<Exception>(() => Lines(cut)).Message);
         Assert.Contains("  n = 0", Lines(cut.Replace("A(n)", "A(ref n)").Replace("A(int n)", "A(ref int n)")));
