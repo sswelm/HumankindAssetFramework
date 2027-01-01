@@ -189,6 +189,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   (24 steps), the recoil (8) and the role clips (7). Its longest method is 82 lines. The old and the new code gave the same
   result, to the bit, on 54,755 runs and on the four recorded conversions that still have their source. See
   [Testing.md](docs/Testing.md), "The deploy conversion in named steps".
+- **The Model Workshop window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
+  `editor/ModelWorkshopWindow.cs`, one method of 660 lines that draws both the Model Cutter and the Model Fuser, is a
+  dozen lines that name the sections; each is a private method, 30 new ones. Tests came first: what the two windows draw
+  is kept as a list, as the Model Factory's is, and new tests hold that everything that writes a model by the rows first
+  asks whether they still describe the file. See [Testing.md](docs/Testing.md), "The Model Workshop window in named
+  sections".
 - **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
   `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is
   a private method, and so is what a click on Clone or Remove does. Tests came first: everything the window draws is
