@@ -556,7 +556,7 @@ namespace HumankindAssetFramework
                 "File-driven naval, air and security detection: reads " + NavalStealthRules.FileName + " from BepInEx/config. The file says which units are worn " +
                 "down by the regular stealth detection (\"land\"), the naval one, the air one, the security one (police, secret services) or the highest of several (per class: land, sea, air; and per " +
                 "unit), and who gives naval, air and security detection (a share of the regular detection per class, a fixed value per unit, district or " +
-                "infrastructure), and whether more units detect more. Hidden aircraft are also looked at where they strike. The Intelligence screen shows the values behind the regular one. Changes the simulation: in multiplayer every player " +
+                "infrastructure), whether more units detect more, how hard a hidden unit is to find, and whether a detector can fail. Hidden aircraft are also looked at where they strike. The Intelligence screen shows the values behind the regular one. Changes the simulation: in multiplayer every player " +
                 "needs the same file. Nothing is saved: remove the file and the game is vanilla on the next launch. Inert when the file is " +
                 "absent. false = ignore the file. See docs/Naval-Stealth-Detection.md.");
             NavalStealthPinText = Config.Bind("Stealth", "NavalStealthPinText", NavalStealthRules.DefaultPinText,

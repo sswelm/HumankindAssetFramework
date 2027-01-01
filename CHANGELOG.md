@@ -22,6 +22,14 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   A pawn definition without a number (`Era2_Common_Lembos`) is a name like any other. What an author chose is information now, not a
   warning: a formation replaced in the Formation Override window, a switched-off era grid, a technology in the Tech Requires
   All list with one prerequisite. A link for one unit that changes a formation of others is still a warning.
+- **A detector can fail, or detect double (2026-12-31; not yet seen in the game).** `"criticalDetection"` in
+  `haf_naval_stealth.json` has four numbers: the chance of a critical failure and what the detection is multiplied by then
+  (example: 0.1 and 0), and the same for a critical success (0.1 and 2). Every unit, aircraft on patrol and district rolls for
+  itself once a turn, when the game takes the stealth, and again for each air strike; infrastructure does not roll. What rolls is what a
+  `stealthThreshold` left. A hidden unit whose detectors all failed loses nothing that turn and regains nothing; an air strike
+  whose detectors all failed is anonymous. The screens keep showing the values without the roll. The rolls follow from the map's seed,
+  the turn and the detector, so nothing is saved, a loaded save rolls the same and so does every player's game. A file without it means what
+  it meant. See [Naval-Stealth-Detection](docs/Naval-Stealth-Detection.md#criticaldetection-can-a-detector-fail).
 - **An air strike is anonymous or it is not (2026-12-31; not yet seen in the game).** With `haf_naval_stealth.json` that is now a plain
   yes or no: hostile air detection at the target finds one of the aircraft, and the victim's report says who struck; it finds none,
   and the report says "Anonymous". Before, a bomber stayed anonymous until its stealth was worn down to 0. Being found still costs it that
