@@ -55,15 +55,22 @@ it (15 → 1–4) to actually *see* a short-range munition; watch at normal batt
 A `PresentationPawnDefinition` names two: **`Projectile`**, fired in a battle, and **`SecondProjectile`**, fired when the
 unit bombards on the map (aircraft drop it as their bomb). Give a unit the Bombard ability and it needs the second one
 too, and **on every pawn definition it can appear with**: the game keeps one per culture (`Era4_Asian_Common_Mortars_01`
-beside `Era4_Common_Mortars_01`), with the same model and another crew. In the unmodded game no mortar has one, because no mortar bombards.
+beside `Era4_Common_Mortars_01`), with the same model and another crew. No mortar of the unmodded game has one (read from its
+pawn definitions): mortars do not bombard there.
+
+Where the unmodded game has both, they are nearly the same asset. `Projectile_SiegeHowitzers_02`, for the map, is `_01` without its
+`Muzzle`: same speed, trail and impacts, and so are the second ones of the battleship and the cruise missile. The Guardians' is
+also slower (20 for 30). The Man-of-War and the Ironclad name one shell twice. So the normal shell is a fair stand-in for a missing second one.
 
 Left empty, the unmodded game launches a shell that is nothing. The hit counts at once, nothing is seen flying, and
-`PresentationProjectileManager.AddTrailParticles` throws a `NullReferenceException` every frame until the game is closed.
+`PresentationProjectileManager.AddTrailParticles` throws a `NullReferenceException` every frame for the rest of the session.
+It stops at that entry, so shells launched later do not move either.
 
-With HAF (2027-01-01; not yet seen in the game) such a unit **bombards with its normal `Projectile`**: same launch point and flight as the
+With HAF (2027-01-01; the error is gone in the game with ENC's mortar) such a unit **bombards with its normal `Projectile`**: same launch point and flight as the
 game computes for any other, at that shell's own speed. Nothing to set, and a `SecondProjectile` you did fill in is used as it
-is. The log names the unit once: `[Strike] LandUnit_… has no second shell in its pawn definition: it bombards with its normal one`.
-A unit with neither shell launches nothing, and the hit still counts.
+is. The log names each such definition once: `[Strike] pawn definition Era4_… has no second shell: this unit bombards with its normal one`.
+A unit with no usable shell launches nothing, and the hit still counts. The game holds both armies until the shell has landed, so
+a very slow shell (`speed` 1 to 4, as below for a battle) makes a bombardment over several tiles wait for it.
 
 ---
 

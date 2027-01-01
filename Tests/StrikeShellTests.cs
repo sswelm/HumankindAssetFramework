@@ -12,6 +12,7 @@ public class StrikeShellTests
     {
         object projectile, secondProjectile;
         public object SimpleAttackMecanimEvent = new object();
+        public object PresentationPawnDefinition = "Era4_Asian_Common_Mortars_01 (PresentationPawnDefinition)";
         public SubPawn(object normal, object second) { projectile = normal; secondProjectile = second; }
         public object Projectile => projectile;
         public object SecondProjectile => secondProjectile;
@@ -99,5 +100,32 @@ public class StrikeShellTests
         Assert.False(StrikeShell.HasShell(new Strike(null)));
         Assert.True(StrikeShell.HasShell(new Strike(new Shell())));
         Assert.True(StrikeShell.HasShell(new StrikeWithoutThatField()));   // a game update renamed it: launch as the game does
+    }
+
+    [Fact]
+    public void TheLogNamesThePawnDefinition_TheOneOfTheCulture()
+    {
+        Assert.Equal("Era4_Asian_Common_Mortars_01", StrikeShell.NameOf(new SubPawn(null, null)));
+        Assert.Equal("(unknown)", StrikeShell.NameOf(null));
+    }
+
+    // The hooks themselves, called as Harmony calls them (that they are applied to the game's methods is the drill's half).
+    static object Call(Type hook, string method, params object[] args) =>
+        hook.GetMethod(method, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Invoke(null, args);
+
+    [Fact]
+    public void TheLaunchHook_SkipsTheGamesLaunchOnlyWithoutAShell()
+    {
+        Assert.Equal(false, Call(typeof(Hk_ArtilleryLaunchPose), "Prefix", new Strike(null)));
+        Assert.Equal(true, Call(typeof(Hk_ArtilleryLaunchPose), "Prefix", new Strike(new Shell())));
+    }
+
+    [Fact]
+    public void TheShellIsTakenBackInAFinalizer_WhichAlsoRunsWhenTheGameThrows()
+    {
+        var sub = new SubPawn(new Shell(), null);
+        StrikeShell.LendTo(UnitWith(sub));
+        Call(typeof(Hk_StrikeShellLend), "Finalizer", sub);
+        Assert.Null(sub.SecondProjectile);
     }
 }
