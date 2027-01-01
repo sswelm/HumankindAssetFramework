@@ -86,6 +86,8 @@ static class NavalStealthGameDrill
     {
         object e = tController.GetMethod("AllocateSimulationEntity").MakeGenericMethod(T(SIM + type)).Invoke(null, null);
         // the id the sandbox would hand out (its registration is stubbed): the engine's reference lists are keyed by it
+        var guid = AccessTools.Field(e.GetType(), "GUID");   // the world's constants have none
+        guid?.SetValue(e, Activator.CreateInstance(guid.FieldType, new object[] { nextId }));   // the detectors' rolls are told apart by this one
         Set(e, "ClientUniqueId", nextId++);
         return e;
     }
@@ -858,7 +860,7 @@ static class NavalStealthGameDrill
         Console.WriteLine("runtime: " + (mono ? "Mono" : ".NET Framework") + (IntPtr.Size == 8 ? " 64-bit" : " 32-bit"));
         if (!mono) { Console.WriteLine("DRILL FAIL (this drill runs on Mono only: .NET Framework cannot load every type of the game's simulation assembly, and the engine scans them all)"); return 1; }
         string stage = Environment.GetEnvironmentVariable("HAF_DRILL_STAGE");
-        bool noFile = stage == "nofile", quantity = stage == "quantity", police = stage == "security", harder = stage == "threshold";   // quantity: the same world and file, and the number of units counts; security: the same, and spies are found by police; threshold: the same, and some hidden units are harder to find
+        bool noFile = stage == "nofile", critical = stage == "critical" || stage == "critical-quantity", quantity = stage == "quantity" || stage == "critical-quantity", police = stage == "security", harder = stage == "threshold";   // critical: the same world and file, and every detector rolls; quantity: the same, and the number of units counts; security: the same, and spies are found by police; threshold: the same, and some hidden units are harder to find
         framework = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Framework.dll"));
         firstpass = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Firstpass.dll"));
         dataAsm = Assembly.LoadFrom(Path.Combine(Managed, "Amplitude.Mercury.Data.dll"));
@@ -934,7 +936,8 @@ static class NavalStealthGameDrill
               ""navalDetection"": { ""shareOfRegular"": { ""land"": 0, ""sea"": 1, ""air"": 0, ""districts"": 0 },
                                     ""units"": { ""NavalUnit_Hunter"": 9, ""AirUnit_Patrol"": 2, ""NavalUnit_Typo"": 1 }, ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Listening"": 5 } },
               ""airDetection"": { ""shareOfRegular"": { ""air"": 1 }, ""units"": { ""LandUnit_Scout"": 3, ""AirUnit_Patrol"": 1, ""NavalUnit_Hunter"": 6 }, ""districts"": { ""Extension_Buoy"": 4 },
-                                  ""infrastructure"": { ""Infrastructure_Radar1"": 2, ""Infrastructure_Radar2"": 4, ""Infrastructure_Typo"": 9 } } @QUANTITY@ }"
+                                  ""infrastructure"": { ""Infrastructure_Radar1"": 2, ""Infrastructure_Radar2"": 4, ""Infrastructure_Typo"": 9 } } @QUANTITY@ @CRITICAL@ }"
+                .Replace("@CRITICAL@", critical ? @", ""criticalDetection"": { ""failureChance"": 0.25, ""successChance"": 0.25, ""successMultiplier"": 3 }" : "")
                 .Replace("@SPY@", police ? @", ""LandUnit_Spy"": ""security""" : "")
                 .Replace("@QUANTITY@", quantity ? @", ""unitQuantity"": { ""diminishingFactor"": 0.5 }" : police ? @", ""securityDetection"": { ""units"": { ""NavalUnit_Hunter"": 3, ""LandUnit_Typo"": 1 },
                     ""districts"": { ""Extension_Buoy"": 2 }, ""infrastructure"": { ""Infrastructure_Plain"": 4 } }" : harder ? Thresholds : ""));
@@ -972,6 +975,7 @@ static class NavalStealthGameDrill
             return Finish();
         }
 
+        if (critical) return Critical(quantity);
         if (quantity) return Quantity();
         if (police) return Security();
         if (harder) return Threshold();
@@ -1545,6 +1549,168 @@ static class NavalStealthGameDrill
         Changed(404); Round(404);
         said = $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)} {Hint(subArmy, 0)}";
         Check("SWITCHED OFF, the game's own value finds them again", said == "-6000 -6000 6 4 turns", said);
+        return Finish();
+    }
+
+    static void SetTurn(int turn) { object running = Field(T("Amplitude.Mercury.Sandbox.SandboxManager"), "Sandbox").GetValue(null); running.GetType().GetProperty("Turn", ALL).SetValue(running, turn, null); }
+    // one turn of the game from a full 21, for each of 600 turns: what each hidden army has lost
+    static int[][] Losses(int seed, params object[] armies)
+    {
+        Field(T("Amplitude.Mercury.Sandbox.Sandbox"), "WorldSeed").SetValue(null, seed);
+        var lost = armies.Select(_ => new int[600]).ToArray();
+        for (int turn = 0; turn < 600; turn++)
+        {
+            SetTurn(turn);
+            ResetStealth();
+            Turn();
+            for (int a = 0; a < armies.Length; a++) lost[a][turn] = 21000 - Value(armies[a], "StealthValue");
+        }
+        ResetStealth();
+        return lost;
+    }
+    static string Often(int[] lost) => string.Join(" ", lost.GroupBy(x => x).OrderBy(g => g.Key).Select(g => (g.Key / 1000.0).ToString(System.Globalization.CultureInfo.InvariantCulture) + "x" + g.Count()));
+    static bool About(int[] lost, int value, double share) => Math.Abs(lost.Count(x => x == value) - 600 * share) < 40;   // a quarter of 600 has a standard deviation of 11, a half 12
+    static bool Exactly(int[] lost, ICollection<int> possible) => new HashSet<int>(lost).SetEquals(possible);
+    // every loss that detectors rolling 0, 1 or 3 times their strength can make: groups of (strengths, factor), added up, on top of
+    // what does not roll. An army has 21 to lose
+    static HashSet<int> Totals(int steady, params int[][] groups)
+    {
+        var totals = new HashSet<int> { steady };
+        for (int g = 0; g + 1 < groups.Length; g += 2)
+        {
+            int[] strengths = groups[g]; double r = groups[g + 1][0] / 1000.0;
+            var group = new HashSet<int>();
+            for (int way = 0; way < Math.Pow(3, strengths.Length); way++)
+            {
+                double sum = 0, weight = 1;
+                foreach (double s in strengths.Select((x, i) => x * new[] { 0.0, 1, 3 }[way / (int)Math.Pow(3, i) % 3]).OrderByDescending(x => x)) { sum += s * weight; weight *= r; }
+                group.Add((int)Math.Floor(sum + 1e-6));
+            }
+            totals = new HashSet<int>(totals.SelectMany(a => group.Select(b => a + b)));
+        }
+        return new HashSet<int>(totals.Select(x => Math.Min(21000, x)));
+    }
+    static string Of(HashSet<int> possible) => " | possible " + string.Join(" ", possible.OrderBy(x => x));
+
+    // THE DETECTORS ROLL: a quarter fail (nothing), a quarter detect three times as much
+    static int Critical(bool quantity)
+    {
+        Console.WriteLine("--- HOOKED, WITH THE FILE, AND EVERY DETECTOR ROLLS" + (quantity ? ", AND THE NUMBER OF UNITS COUNTS ---" : " ---"));
+        int[] r = { quantity ? 500 : 0 };
+        Check("the feature is live and the log names the chances", NavalStealth.Live && log.Any(l => l.Contains("; each detector rolls every turn - failure 0.25 (x0), success 0.25 (x3).")), string.Join(" / ", log));
+        var lost = Losses(11, farSpy, subArmy, spyArmy, ghost, lone, farSub);
+        string said = Often(lost[0]);
+        Check("ONE SCOUT (5): the spy it watches loses 5 in half of the turns, nothing in a quarter (and regains nothing), 15 in a quarter",
+              lost[0].Distinct().Count() == 3 && About(lost[0], 0, 0.25) && About(lost[0], 5000, 0.5) && About(lost[0], 15000, 0.25), said);
+        // each detector on the first tile rolls for itself. naval: destroyer 3; patrol plane 2; buoy 2 (the scout gives none)
+        var naval = Totals(0, new[] { 3000 }, r, new[] { 2000 }, r, new[] { 2000 }, r);
+        said = Often(lost[1]) + Of(naval);
+        Check("DESTROYER 3, PATROL PLANE 2 AND BUOY 2 roll apart: the submarine loses every total three separate rolls can make, no other, and 8.75 on average",
+              Exactly(lost[1], naval) && Math.Abs(lost[1].Average() - 8750) < 600, said + " | average " + lost[1].Average().ToString("F0"));
+        // land: scout 5 and destroyer 3 (one group), the buoy's 1
+        var land = Totals(0, new[] { 5000, 3000 }, r, new[] { 1000 }, r);
+        Check("the land value: scout 5, destroyer 3 and buoy 1, " + (quantity ? "added with the factor" : "of which the better unit counts, so the destroyer steps in when the scout fails") + ": every possible total and no other", Exactly(lost[2], land), Often(lost[2]) + Of(land));
+        var air = Totals(0, new[] { 3000 }, r, new[] { 1000 }, r, new[] { 4000 }, r);
+        Check("the air value: scout 3, patrol 1, buoy 4", Exactly(lost[3], air), Often(lost[3]) + Of(air));
+        Check("a patrol plane alone (naval 2) rolls like any other: 0, 2 or 6", Exactly(lost[4], new[] { 0, 2000, 6000 }), Often(lost[4]));
+        Check("a submarine that nothing detects regains its 3 in every turn", lost[5].All(x => x == -3000), Often(lost[5]));
+        int together = Enumerable.Range(0, 600).Count(t => lost[0][t] == 0 && lost[4][t] == 0);
+        Check("the scout and the plane, each in its own territory, fail together about one time in sixteen", together > 15 && together < 65, together.ToString());
+        Check("the log says a critical roll, and neither whose unit it was nor where", log.Contains("Info: [NavalStealth] turn " + Array.IndexOf(lost[0], 15000) + ": critical roll - a hidden unit is worn down by 15 instead of 5"), log.FirstOrDefault(l => l.Contains("critical roll")));
+        Check("... for the first two hundred, and says that it stops", log.Count(l => l.Contains("critical roll - ")) == 200 && log.Count(l => l.Contains("200 critical rolls written")) == 1, log.Count(l => l.Contains("critical roll")).ToString());
+
+        Check("... and of a loss that no roll changed it says nothing", !log.Any(l => { var m = System.Text.RegularExpressions.Regex.Match(l, "worn down by (\\S+) instead of (\\S+)$"); return m.Success && m.Groups[1].Value == m.Groups[2].Value; }), log.FirstOrDefault(l => l.Contains("critical roll")));
+
+        var again = Losses(11, farSpy, subArmy);
+        Check("the same map and turns again: the same rolls, so a loaded save and another player's game agree", again[0].SequenceEqual(lost[0]) && again[1].SequenceEqual(lost[1]));
+        again = Losses(12, farSpy);
+        Check("another map: other rolls", !again[0].SequenceEqual(lost[0]) && About(again[0], 0, 0.25), Often(again[0]));
+
+        // the buoy under another id, and nothing else changed: it rolls by its own id, like a unit
+        var fGuid = Field(buoy.GetType(), "GUID");
+        object its = fGuid.GetValue(buoy);
+        fGuid.SetValue(buoy, Activator.CreateInstance(fGuid.FieldType, new object[] { 987654UL }));
+        again = Losses(11, farSpy, subArmy);
+        fGuid.SetValue(buoy, its);
+        int differ = Enumerable.Range(0, 600).Count(t => again[1][t] != lost[1][t]);
+        Check("a district rolls by its own id: another buoy on the same spot, and the submarine's losses change in about six turns of ten; the spy that only a scout watches loses the same", again[0].SequenceEqual(lost[0]) && differ > 300 && differ < 450, differ.ToString());
+
+        // everything that is SHOWN is without the dice, whatever the turn
+        var shown = new HashSet<string>();
+        Call(snapshot, "Start");
+        LoadDefinitions();
+        for (int turn = 0; turn < 30; turn++)
+        {
+            SetTurn(turn);
+            Changed(300 + turn);
+            Round(300 + turn);
+            shown.Add($"{Regen(spyArmy, 0)} {Regen(subArmy, 0)} {TurnsLeft(subArmy, 0)} {UnderDetection(farSpy)} {TurnsToFull(farSpy, 2) == int.MaxValue} {Exhausts(subArmy, records[0 * E + 1])} {Infiltration(spyArmy, 0)} {Copied(0)} {Own(0, 1)} {OwnAir(0, 1)} {Hint(farSpy, 2)} {Details(0, 0)}");
+        }
+        string normal = quantity ? "7500" : "6000";
+        Check("what the screens, the hint, the warnings and an infiltration read never rolls: one and the same for thirty turns", shown.Count == 1 && shown.First() == $"-{normal} -7000 3 True True 3 {normal} {normal} of 1 7000 8000 5 5 turns {normal} of 1, own 0, all 0 {normal} 1000", string.Join(" // ", shown));
+        Popup(0, 0);
+        Check("the popup says that the numbers are without it", about.EndsWith("\nEvery turn each unit, aircraft and district has a 25% chance to detect nothing and a 25% chance to detect 3 times as much. The numbers shown here do not include that."), about);
+
+        // a strike where one scout (air 3) watches
+        Func<object, string[]> strikes = squadron => Enumerable.Range(0, 200).Select(turn => { SetTurn(turn); ResetStealth(); return Strike(squadron, 1); }).ToArray();
+        var ghosts = strikes(ghost); var phantoms = strikes(phantom);
+        said = string.Join(", ", ghosts.GroupBy(x => x).OrderBy(g => g.Key).Select(g => g.Key + " x" + g.Count()));
+        Check("AN AIR STRIKE meets a detector that rolls too: one that fails has not found it and the strike stays anonymous, else it is seen and costs 3 or 9", ghosts.Distinct().OrderBy(x => x).SequenceEqual(new[] { "hidden 21", "seen 12", "seen 18" }) && ghosts.Count(x => x == "seen 18") > 75 && ghosts.Count(x => x == "seen 18") < 125, said);
+        int same = Enumerable.Range(0, 200).Count(i => ghosts[i] == phantoms[i]);
+        Check("two squadrons that strike the same place in the same turn are not seen or missed together", same > 40 && same < 110, same.ToString());
+        Check("... and the log has both numbers when they differ, one when they do not", log.Any(l => l.Contains("strike territory 2: air detection 9 there (critical roll, normally 3) - the strike by empire 0 is seen; its stealth goes from 21 to 12"))
+              && log.Any(l => l.Contains("strike territory 2: air detection 3 there - the strike")), log.LastOrDefault(l => l.Contains("strike territory")));
+
+        var fStatus = Field(buoy.GetType(), "DistrictStatus");
+        fStatus.SetValue(buoy, Enum.ToObject(fStatus.FieldType, 1));
+        Refresh();
+        lost = Losses(11, subArmy);
+        var two = Totals(0, new[] { 3000 }, r, new[] { 2000 }, r);
+        Check("an inactive buoy does not roll: destroyer and plane alone", Exactly(lost[0], two), Often(lost[0]) + Of(two));
+        fStatus.SetValue(buoy, Enum.ToObject(fStatus.FieldType, 0));
+        Refresh();
+
+        Build("Drill_Listening", "Infrastructure_Listening");
+        lost = Losses(11, subArmy, farSub);
+        naval = Totals(5000, new[] { 3000 }, r, new[] { 2000 }, r, new[] { 2000 }, r);
+        Check("INFRASTRUCTURE DOES NOT ROLL: a listening post (5) alone takes 5 in every turn, and 5 on top of every total of the others", lost[1].All(x => x == 5000) && Exactly(lost[0], naval), Often(lost[1]) + " | " + Often(lost[0]) + Of(naval));
+        Call(Get(city, "SettlementImprovements"), "Clear");
+
+        string written = File.ReadAllText(settings);
+        Action<string, string> with = (units, more) => { NavalStealth.UseForTests(R.Parse(written.Replace("\"LandUnit_Balloon\": \"air\"", "\"LandUnit_Balloon\": \"air\"" + units).TrimEnd().TrimEnd('}') + more + "}", out string wrong)); if (wrong != "") throw new Exception(wrong); NavalStealth.Live = true; };
+        with("", @", ""stealthThreshold"": { ""sea"": 2, ""units"": { ""LandUnit_Spy"": 2, ""AirUnit_Ghost"": 2 } }");
+        lost = Losses(11, subArmy, spyArmy, ghost, lone, corvetteArmy);
+        naval = Totals(0, new[] { 1000 }, r); land = Totals(0, new[] { 3000, 1000 }, r); air = Totals(0, new[] { 1000 }, r, new[] { 2000 }, r);
+        Check("THE THRESHOLD COMES FIRST, the roll is of what it left: of 3, 2 and 2 only the destroyer's 1 rolls for the submarine (0, 1 or 3); the spy's scout 3 and destroyer 1; the ghosts' scout 1 and buoy 2",
+              Exactly(lost[0], naval) && Exactly(lost[1], land) && Exactly(lost[2], air), Often(lost[0]) + Of(naval) + " || " + Often(lost[1]) + Of(land) + " || " + Often(lost[2]) + Of(air));
+        Check("... and an outdated detector has nothing to triple: the submarine under the patrol plane (2 - 2) regains 3 in every turn", lost[3].All(x => x == -3000), Often(lost[3]));
+        SetTurn(Array.IndexOf(lost[0], 3000)); ResetStealth();
+        said = $"{Regen(subArmy, 0)} {Regen(spyArmy, 0)}";
+        Check("... and what is shown is what it left, without the roll", said == "-1000 " + (quantity ? "-3500" : "-3000"), said);
+        shown.Clear();
+        for (int turn = 0; turn < 30; turn++) { SetTurn(turn); ResetStealth(); Publish(); shown.Add(Hint(subArmy, 0)); }
+        Check("... and the hint, which has a row of its own for an army with a threshold, never rolls", shown.Count == 1 && shown.First() == "1 21 turns", string.Join(" // ", shown));
+        ghosts = strikes(ghost);
+        Check("... and in a strike: 3 - 2 = 1, times 0, 1 or 3", ghosts.Distinct().OrderBy(x => x).SequenceEqual(new[] { "hidden 21", "seen 18", "seen 20" }) && log.Any(l => l.Contains("air detection 3 there past its threshold of 2 (critical roll, normally 1) - the strike")), string.Join(" ", ghosts.Distinct()));
+
+        with(", \"LandUnit_Spy\": \"security\"", @", ""securityDetection"": { ""units"": { ""LandUnit_Scout"": 4 }, ""districts"": { ""Extension_Buoy"": 2 } }");
+        lost = Losses(11, spyArmy);
+        var security = Totals(0, new[] { 4000 }, r, new[] { 2000 }, r);
+        Check("the security value rolls too: a scout's 4 and a buoy's 2 apart", Exactly(lost[0], security), Often(lost[0]) + Of(security));
+
+        // the third empire's hunter (naval 9) rolls as well, and whoever is best THEN leads
+        with("", "");
+        Protect(0, 2, false);
+        lost = Losses(11, subArmy);
+        naval = Totals(0, new[] { 3000 }, r, new[] { 2000 }, r, new[] { 2000 }, r);
+        var led = new HashSet<int>(naval.SelectMany(a => new[] { 0, 9000, 27000 }.Select(b => Math.Min(21000, Math.Max(a, b)))));
+        Check("two hostile empires: when the hunter that leads (9) fails, the first empire's 7 in all its rolls takes its place", Exactly(lost[0], led), Often(lost[0]) + Of(led));
+        Protect(0, 2, true);
+
+        Check("no warning or error in any of it, but for the wrong names in the file", !log.Any(l => l.StartsWith("Error") || l.StartsWith("Warning") && !l.Contains("(no effect)")), string.Join(" / ", log.Where(l => !l.StartsWith("Info"))));
+        NavalStealth.Settle(new InvalidOperationException("planted by the drill"));
+        lost = Losses(11, farSpy, subArmy);
+        Check("SWITCHED OFF: 5 and 6 in every turn, the game's own", lost[0].All(x => x == 5000) && lost[1].All(x => x == 6000), Often(lost[0]) + " | " + Often(lost[1]));
         return Finish();
     }
 

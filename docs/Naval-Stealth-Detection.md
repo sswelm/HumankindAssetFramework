@@ -44,12 +44,13 @@ Without the file nothing changes: the hooks are in place and the game's own code
      aircraft, ships no longer find aircraft (but for those two), and aircraft no longer find ships. The districts are the
      harbours and military districts that ENC's Computer Modem bonus gives 1 detection;
    - more units detect more, with `diminishingFactor` 0.5 ([below](#unitquantity-do-more-units-detect-more)). That
-     holds for land detection too.
+     holds for land detection too;
+   - every detector can fail for a turn, or detect double, 10% each ([below](#criticaldetection-can-a-detector-fail)).
 
    The numbers for air and security are first guesses, not balanced in play. For another mod, put in that mod's own names.
 3. Start the game. `BepInEx/LogOutput.log` has one `[NavalStealth]` line about the file, and after it the line
    `hooked 11 detection reads in 9 methods`. For the example the first one reads:
-   `[NavalStealth] haf_naval_stealth.json: revealed by - land land, sea naval, air air, 7 unit line(s); own values - naval 0 unit(s), 1 district(s), 0 infrastructure(s), air 4 unit(s), 3 district(s), 0 infrastructure(s), security 16 unit(s), 1 district(s), 5 infrastructure(s); the rest a share of the regular detection; every further unit counts for this much of the one before it: 0.5. ...`
+   `[NavalStealth] haf_naval_stealth.json: revealed by - land land, sea naval, air air, 7 unit line(s); own values - naval 0 unit(s), 1 district(s), 0 infrastructure(s), air 4 unit(s), 3 district(s), 0 infrastructure(s), security 16 unit(s), 1 district(s), 5 infrastructure(s); the rest a share of the regular detection; every further unit counts for this much of the one before it: 0.5; each detector rolls every turn - failure 0.1 (x0), success 0.1 (x2). ...`
 
    | The line about the file says | Meaning |
    |---|---|
@@ -91,7 +92,8 @@ name always beats the class.
     "infrastructure": { "Infrastructure_PublicOrder_Family01_02": 2 }
   },
   "unitQuantity": { "diminishingFactor": 0.5 },
-  "stealthThreshold": { "sea": 0, "units": { "NavalUnit_Era6_Common_NuclearSubmarines": 5 } }
+  "stealthThreshold": { "sea": 0, "units": { "NavalUnit_Era6_Common_NuclearSubmarines": 5 } },
+  "criticalDetection": { "failureChance": 0.1, "failureMultiplier": 0, "successChance": 0.1, "successMultiplier": 2 }
 }
 ```
 
@@ -239,6 +241,43 @@ submarine and nothing else changed, no ship finds it any more, but for one with 
 The numbers on the Intelligence screen are the ones **before** any threshold, because it differs per hidden unit; its popup names the units that
 have one. What a hidden army's own panel shows and the hint under the cursor go by what is left.
 
+### `criticalDetection`: can a detector fail?
+
+In the game a detector does the same every turn. With `criticalDetection` each one rolls. As the example has it:
+
+| Roll | Chance | The detector gives | Settings |
+|---|---|---|---|
+| critical failure | 10% | nothing | `failureChance` 0.1, `failureMultiplier` 0 |
+| normal | 80% (what is left) | its detection | |
+| critical success | 10% | double | `successChance` 0.1, `successMultiplier` 2 |
+
+- **All four numbers are yours.** The chances go from 0 to 1, together 1 at most. The multipliers go from 0 to 100, with
+  decimals (`"failureMultiplier": 0.5` = half). A name you leave out has: chances 0, `failureMultiplier` 0, `successMultiplier` 2.
+  With both chances 0, or no `criticalDetection` in the file, nobody rolls: the game's rule.
+- **Who rolls:** every unit, every aircraft on patrol and every working district (a radar station or a sonar buoy too), each for
+  itself. Infrastructure does not roll: it is the reliable part.
+- **When:** once a turn, when the game takes the stealth. One roll holds for everything the detector looks at that turn,
+  land, naval, air and security. At an [air strike](#an-air-strike) the detectors roll again, for each striking squadron apart.
+- **The threshold first, then the roll, then the sum.** What is multiplied is what the [threshold](#stealththreshold-outdated-detectors)
+  left: an outdated detector has nothing to double. Then, with [`unitQuantity`](#unitquantity-do-more-units-detect-more), the
+  units are sorted by what they rolled. If the strongest fails, the next takes its place. So a group covers a failure, and a lone detector does not.
+- **A hidden unit that every detector failed to find loses nothing that turn, and regains nothing either:** it is still being looked for.
+- **The screens show the values without the roll.** The game's counts of turns ("4 turns left") are therefore what
+  to expect, not a promise. When a roll changes what a hidden unit loses, `BepInEx/LogOutput.log` says so with the two
+  numbers, not whose unit it is or where, for the first two hundred times.
+- **Loading a save does not roll again.** The rolls follow from the map, the turn and the detector, like the game's own chance events: a
+  loaded save rolls the same, and in multiplayer every player's game does.
+
+What it does to destroyers of 3 with factor 0.5 and the table above, on average over many turns:
+
+| Destroyers | Without rolls | With rolls, on average | A turn in which all of them fail |
+|---|---|---|---|
+| 1 | 3 | 3 | 1 in 10 |
+| 2 | 4.5 | 4.77 | 1 in 100 |
+| 4 | 5.625 | 6.56 | 1 in 10,000 |
+
+More units gain more from it, because one of many that doubles goes to the front of the row. For less of that, lower `successChance`.
+
 ### How a territory's added values are made
 
 The game's own formula for the regular value, with the naval (or air, or security) numbers in it, and infrastructure added:
@@ -248,6 +287,7 @@ The game's own formula for the regular value, with the naval (or air, or securit
 - armies and aircraft on patrol: the best unit of each, or more with [`unitQuantity`](#unitquantity-do-more-units-detect-more);
 - a district counts only while it is working (not inactive, not damaged), as in the game;
 - against a unit with a [`stealthThreshold`](#stealththreshold-outdated-detectors) every one of them has that taken off first;
+- with [`criticalDetection`](#criticaldetection-can-a-detector-fail) what is left of each unit and district is multiplied by its roll;
 - infrastructure counts for the empire that has the city now: a city that is taken takes it along. A territory that
   belongs to no city has none;
 - the detection bonus is the same one the regular value gets (empire, territory and city bonuses).
@@ -280,6 +320,9 @@ the aircraft. With the file, hidden aircraft are looked at where they strike:
    hit in peacetime or an alliance, for example, or its standing with an independent people). If it finds none, the strike is
    **anonymous**. How much stealth the aircraft have left makes no difference.
 
+With [`criticalDetection`](#criticaldetection-can-a-detector-fail) the detectors at the target roll for the strike. One that fails has
+not found the aircraft (as long as `failureMultiplier` is 0): with a single radar station and a failure chance of 10%, one strike in ten that it would have seen stays anonymous.
+
 **Being found also costs stealth.** The detection that found an aircraft is taken off its stealth, as everywhere. A squadron that has
 none left is found at its base too, and strikes in the open everywhere until it has regained some. ENC's
 stealth bomber has 25 and regains 5 a turn. One strike a turn against a radar station of 10 leaves it 15, 10, 5 and nothing.
@@ -309,6 +352,8 @@ The log has a line for every strike that was seen because of air detection:
 
     [NavalStealth] hidden aircraft strike territory 41: air detection 10 there - the strike by empire 2 is seen; its stealth goes from 25 to 15
 
+After a critical roll it has both numbers: `air detection 20 there (critical roll, normally 10)`.
+
 (Run on the game's own code for the start of a strike and for the report that anti-air starts, 2026-12-31; not yet seen in the game.)
 
 ### Names
@@ -329,7 +374,7 @@ is easy to see; a file that was half read would run a rule nobody wrote.
 - A name that is no setting: `"revealdBy"`, or `"Sea"` with a capital. Setting names are lower case, exactly as
   shown (`shareOfRegular` has its two capitals). The words `"land"`, `"naval"`, `"air"` and `"security"` may be in any case.
 - A wrong value: `"sea": "sonar"`, `"land": "regular"` (the game's own value is called `"land"`), a negative number, a number in quotes (`"5"`).
-- A share above 100, a value above 10000, or a `diminishingFactor` above 1.
+- A share or a multiplier above 100, a value above 10000, a `diminishingFactor` or a chance above 1, or two chances that are more than 1 together.
 
 Good to know:
 
@@ -441,6 +486,10 @@ With `unitQuantity` the land value is the game's own, which the property engine 
 best one add, under the same detection bonus. For the screens HAF makes the game's pick of the best hostile empire again
 by that value, and puts pick and value in the four methods that copy the land value for a screen: in all of them or in none. If a game
 update changes one of them, every screen shows the game's own empire and number, with a warning in the log; the rule itself does not depend on them.
+
+With `criticalDetection` the two reads by which the game's turn takes the stealth ask for the rolled value, and all the
+others for the one without a roll. A roll is worked out from the map's seed, the turn and the detector's own id (for a strike the
+squadron's too), in whole numbers. Nothing is kept, so nothing is saved.
 
 An air strike has one more hook, behind the step of the game that notes whether the striking squadron is hidden
 (`AirStrike.IncludeAttackerParticipant`). It lowers the units through the game's own setter, refreshes the property

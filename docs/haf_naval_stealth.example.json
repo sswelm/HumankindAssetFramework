@@ -101,5 +101,13 @@
     "sea": 0,
     "air": 0,
     "units": { }
+  },
+
+  "criticalDetection": {
+    "comment": "Can a detector fail? Every turn each unit, aircraft on patrol and district rolls for itself: with failureChance (0.1 = 10%) its detection is multiplied by failureMultiplier (0 = it detects nothing), with successChance by successMultiplier (2 = double), else it is what it always is. A stealthThreshold is taken off first. They roll when hidden units lose their stealth, at the start of a turn, and again when hidden aircraft strike. The numbers on the screens are without the roll. Both chances 0 = nobody rolls, the game's own rule. Infrastructure does not roll.",
+    "failureChance": 0.1,
+    "failureMultiplier": 0,
+    "successChance": 0.1,
+    "successMultiplier": 2
   }
 }

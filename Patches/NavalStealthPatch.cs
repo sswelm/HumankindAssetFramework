@@ -32,7 +32,11 @@
 //      anyway; the LAND value stays the game's own, with what the further units add put on top (LandOf). The rule reads
 //      it through point 1. For the screens the game's pick of the best hostile empire and the three places that copy the
 //      land value for the main thread get the same number, all of them or none (Hk_NavalStealthLandShown).
-//   5. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
+//   5. CRITICAL ROLLS ("criticalDetection" in the file). Where stealth is taken - the two reads of the turn's loss, and
+//      the strike's own step - each unit, aircraft on patrol and district rolls (NavalStealthRules.Dice): RawLoss there,
+//      RawAgainst at the seven others. Whether an army is under detection is asked without the dice, so one that every
+//      detector failed to find loses nothing and does not regain either.
+//   6. THE SCREEN (main thread). The Intelligence screen's pin, its tooltip and the selected territory's line get the
 //      added values from that table behind the game's own text. Display only.
 //
 // All-or-none for the rule of point 1: every target method is checked BEFORE anything is patched (Prepare), and one that does not have the
@@ -140,6 +144,9 @@ namespace HumankindAssetFramework
             public readonly Func<object, int> ImprovementCount;
             public readonly Func<object, int, object> Improvement;   // (the city's list, i) -> what is built of family i, first to last
             public readonly Func<object, int> StealthLeft, StealthMost;
+            public readonly Func<object, object> UnitId, DistrictId;
+            public readonly Func<int> Seed, Turn;           // the map's random seed and the running turn: what the game rolls its own dice with
+            public readonly MethodBase TurnPass;            // of the targets, the one whose reads TAKE stealth
             public readonly List UnitList, ArmyList, DistrictList;
             public readonly Func<object, int> TerritoryIndex;
             public readonly MethodInfo Dirtyfy;
@@ -209,6 +216,8 @@ namespace HumankindAssetFramework
                 StealthMost = ReadNumber(UnitCollection, "StealthMax.FixedPointRawValue");
                 UnitDefinition = ReadValue(unit, "UnitDefinition");
                 UnitDetection = ReadNumber(unit, "StealthDetection.FixedPointRawValue");
+                UnitId = ReadValue(unit, "GUID");
+                DistrictId = ReadValue(district, "GUID");
                 UnitSpawnType = ReadValue(UnitDefinitionType, "SpawnType");
                 UnitName = ReadValue(UnitDefinitionType, "Name");
                 DistrictDefinition = ReadValue(district, "DistrictDefinition");
@@ -247,6 +256,11 @@ namespace HumankindAssetFramework
                 AllTerritories = NavalField(ancillary, "majorEmpireTerritories");
                 Running = NavalField(Need(GameBinding.SandboxManager, "SandboxManager"), "Sandbox");
                 Player = ReadNumber(sandbox, "LocalEmpireIndex");
+                FieldInfo seed = NavalField(sandbox, "WorldSeed");
+                if (!seed.IsStatic || seed.FieldType != typeof(int) || !Running.IsStatic) throw new InvalidOperationException("Sandbox.WorldSeed or SandboxManager.Sandbox is no longer what it was");
+                var turn = ReadNumber(sandbox, "Turn");
+                Seed = () => (int)seed.GetValue(null);
+                Turn = () => turn(Running.GetValue(null));
                 try
                 {
                     var pick = AccessTools.Method(ancillary, "GetBestStealthDetection", new[] { MajorEmpire, typeof(int), typeof(int) })
@@ -271,6 +285,7 @@ namespace HumankindAssetFramework
                     NavalMethod(ancillary, "NewTurnBegin_SendNotificationForArmiesWillBeRevealedSoon"),
                     NavalMethod(agents, "GiveInfiltrationExperienceGainFor"),
                 };
+                TurnPass = Targets[5];
                 // The hidden army each read belongs to, by declared type and in the method's own order. A method
                 // that takes the army as a parameter has one read; the three turn passes walk armies, then squadrons.
                 Subjects = new[]
@@ -382,14 +397,14 @@ namespace HumankindAssetFramework
                 if (cfg == null) { Plugin.Log.LogError($"[NavalStealth] {R.FileName} is not used and the game's own stealth rule runs: {problem}"); return; }
                 if (!cfg.Changes)
                 {
-                    Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: every unit is revealed by the regular detection and only the best one gives it, so the game's own rule runs.");
+                    Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: every unit is revealed by the regular detection, only the best one gives it and none rolls, so the game's own rule runs.");
                     return;
                 }
                 config = cfg;
                 wanted = true;
                 Plugin.Log.LogInfo($"[NavalStealth] {R.FileName}: revealed by - land {R.Word(cfg.RevealedBy[0])}, sea {R.Word(cfg.RevealedBy[1])}, air {R.Word(cfg.RevealedBy[2])}" +
                                    $", {cfg.UnitRevealedBy.Count} unit line(s); own values - {Lines("naval", cfg.Naval)}, {Lines("air", cfg.Air)}{(cfg.UsesSecurity ? ", " + Lines("security", cfg.Security) : "")}; " +
-                                   $"the rest a share of the regular detection; " + (cfg.CountsQuantity ? $"every further unit counts for this much of the one before it: {R.FactorWords(cfg)}" : "only the best unit counts") + (cfg.AnyThreshold ? $"; taken off each detector first - {R.ThresholdWords(cfg)}" : "") + $". Changes the simulation: in multiplayer every player needs the same file.");
+                                   $"the rest a share of the regular detection; " + (cfg.CountsQuantity ? $"every further unit counts for this much of the one before it: {R.FactorWords(cfg)}" : "only the best unit counts") + (cfg.AnyThreshold ? $"; taken off each detector first - {R.ThresholdWords(cfg)}" : "") + (cfg.RollsDice ? $"; each detector rolls every turn - {R.CriticalWords(cfg)}" : "") + $". Changes the simulation: in multiplayer every player needs the same file.");
                 string orphan = cfg.FoundByNothing;
                 string beyond = cfg.OutOfReach;
                 if (beyond != null)
@@ -537,7 +552,7 @@ namespace HumankindAssetFramework
             if (which < 0) throw new InvalidOperationException(original.Name + " is not a naval stealth target");
             var sites = FindSites(code, original, b, b.Subjects[which]);
             var live = ((Func<bool>)IsLive).Method;
-            var against = ((Func<object, object, int>)RawAgainst).Method;
+            var against = original == b.TurnPass ? ((Func<object, object, int>)RawLoss).Method : ((Func<object, object, int>)RawAgainst).Method;
             for (int s = sites.Count - 1; s >= 0; s--)
             {
                 int i = sites[s].Index;
@@ -570,7 +585,12 @@ namespace HumankindAssetFramework
         /// and (when the number of units counts) the land value are found over the same hostile empires, each of which
         /// may be led by another one.
         /// </summary>
-        public static int RawAgainst(object best, object collection)
+        public static int RawAgainst(object best, object collection) => Against(best, collection, false);
+
+        /// <summary>The same where the turn's pass takes the stealth: each detector rolls, when the file asks for that.</summary>
+        public static int RawLoss(object best, object collection) => Against(best, collection, true);
+
+        static int Against(object best, object collection, bool taken)
         {
             var b = bind;
             int regular = b.Regular(best);
@@ -582,24 +602,40 @@ namespace HumankindAssetFramework
                 if (b.StealthMost(collection) <= 0) return regular;
                 var hidden = KindOf(b, cfg, collection);
                 bool plainLand = hidden.Kind == R.Kind.Land && !hidden.AnyThreshold;
-                if (plainLand && !cfg.CountsLandQuantity) return regular;
+                bool rolls = taken && cfg.RollsDice;
+                if (plainLand && !cfg.CountsLandQuantity && !rolls) return regular;
                 object observer = b.EmpireEntity(b.EmpireReference(collection));
                 if (observer == null || !b.MajorEmpire.IsInstanceOfType(observer)) return regular;
                 object territory = b.TerritoryEntity(b.TerritoryReference(best));
                 if (territory == null) return regular;
-                if (plainLand)   // most armies: no need to look at the districts, the city and the two other values
+                if (plainLand && !rolls)   // most armies: no need to look at the districts, the city and the two other values
                 {
                     LedByLand(b, cfg, b.Ancillary.GetValue(null), observer, b.TerritoryIndex(territory), -1, out int land);
                     return land;
                 }
-                var against = BestAgainst(b, cfg, observer, territory, hidden);
-                return R.Against(hidden.Kind, cfg.CountsLandQuantity || hidden[R.LandValue] > 0 ? against.Land : regular, against.Naval, against.Air, against.Security);
+                var against = BestAgainst(b, cfg, observer, territory, hidden, default);
+                int normal = R.Against(hidden.Kind, cfg.CountsLandQuantity || hidden[R.LandValue] > 0 ? against.Land : regular, against.Naval, against.Air, against.Security);
+                if (!rolls || normal <= 0) return normal;   // a roll makes nothing out of nothing
+                against = BestAgainst(b, cfg, observer, territory, hidden, new R.Dice(cfg, b.Seed(), b.Turn(), 0));
+                int rolled = R.Against(hidden.Kind, against.Land, against.Naval, against.Air, against.Security);
+                if (rolled != normal) SayRolled(b, rolled, normal);
+                return rolled;
             }
             catch (Exception ex)
             {
                 Plugin.LogOnceWarning("navalstealth:rule:" + ex.GetType().Name, "[NavalStealth] the naval and air rule failed - the regular detection is used for this read (first occurrence): " + ex);
                 return regular;
             }
+        }
+
+        // Whose army and where is not said: the log is no spy. A long game has thousands of these, so only the first ones are written.
+        const int MostRollsSaid = 200;
+        static int rollsSaid;   // simulation thread only
+        static void SayRolled(Bind b, int rolled, int normal)
+        {
+            if (rollsSaid > MostRollsSaid) return;
+            if (rollsSaid++ == MostRollsSaid) Plugin.Log.LogInfo($"[NavalStealth] {MostRollsSaid} critical rolls written, the further ones of this launch are not");
+            else Plugin.Log.LogInfo($"[NavalStealth] turn {b.Turn()}: critical roll - a hidden unit is worn down by {R.Number(rolled)} instead of {R.Number(normal)}");
         }
 
         static Facts FactsOf(Bind b, R.Config cfg, object definition)
@@ -669,35 +705,37 @@ namespace HumankindAssetFramework
         sealed class Sources
         {
             [ThreadStatic] static Sources mine;
-            public static Sources Empty() { var s = mine ?? (mine = new Sources()); s.count = 0; return s; }
+            public static Sources Empty() { var s = mine ?? (mine = new Sources()); s.count = 0; s.bestLand = 0; return s; }
             long[] land = new long[16], naval = new long[16], air = new long[16], security = new long[16];
             int count;
+            long bestLand;   // before any roll, as it is in the game's own value
 
-            public void Add(Bind b, R.Config cfg, object unit, in R.Hidden past)
+            public void Add(Bind b, R.Config cfg, object unit, in R.Hidden past, in R.Dice dice)
             {
                 var f = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
                 if (f == null) return;
                 if (count == land.Length) { Array.Resize(ref land, count * 2); Array.Resize(ref naval, count * 2); Array.Resize(ref air, count * 2); Array.Resize(ref security, count * 2); }
                 int regular = b.UnitDetection(unit);
-                land[count] = R.Past(regular, past[R.LandValue]);
-                naval[count] = R.Past(R.UnitGives(cfg.Naval, f.Name, f.Class, regular), past[R.NavalValue]);
-                air[count] = R.Past(R.UnitGives(cfg.Air, f.Name, f.Class, regular), past[R.AirValue]);
-                security[count++] = R.Past(R.UnitGives(cfg.Security, f.Name, f.Class, regular), past[R.SecurityValue]);
+                int roll = dice.Any ? dice.Roll(Convert.ToUInt64(b.UnitId(unit))) : R.One;   // one roll, whatever it looks for
+                bestLand = Math.Max(bestLand, regular);
+                land[count] = R.Past(regular, past[R.LandValue], roll);
+                naval[count] = R.Past(R.UnitGives(cfg.Naval, f.Name, f.Class, regular), past[R.NavalValue], roll);
+                air[count] = R.Past(R.UnitGives(cfg.Air, f.Name, f.Class, regular), past[R.AirValue], roll);
+                security[count++] = R.Past(R.UnitGives(cfg.Security, f.Name, f.Class, regular), past[R.SecurityValue], roll);
             }
 
-            /// <summary>What they give together. Land = only what the units BEHIND the best one add: the best is in the game's own
-            /// value. Past a threshold the game's own value is of no use, and it is all of them.</summary>
+            /// <summary>What they give together. Land = only what that is more (after a failed roll: less) than the best one's
+            /// normal detection, which is in the game's own value. Past a threshold the game's own value is of no use, and it is all of them.</summary>
             public Sum Together(R.Config cfg, in R.Hidden past) => new Sum
             {
                 Naval = R.Together(naval, count, cfg.QuantityFactor[R.NavalValue]),
                 Air = R.Together(air, count, cfg.QuantityFactor[R.AirValue]),
                 Security = R.Together(security, count, cfg.QuantityFactor[R.SecurityValue]),
-                Land = past[R.LandValue] > 0 ? R.Together(land, count, cfg.QuantityFactor[R.LandValue])
-                     : cfg.CountsLandQuantity ? R.Together(land, count, cfg.QuantityFactor[R.LandValue]) - R.Together(land, count, 0) : 0,
+                Land = R.Together(land, count, cfg.QuantityFactor[R.LandValue]) - (past[R.LandValue] > 0 ? 0 : bestLand),
             };
         }
 
-        static Sum ByArmies(Bind b, R.Config cfg, object empireTerritory, in R.Hidden past)
+        static Sum ByArmies(Bind b, R.Config cfg, object empireTerritory, in R.Hidden past, in R.Dice dice)
         {
             var sources = Sources.Empty();
             object armies = b.Armies(empireTerritory);
@@ -706,24 +744,24 @@ namespace HumankindAssetFramework
                 object a = b.ArmyList.Item(armies, i);
                 object units = a == null ? null : b.Units(a);
                 for (int u = 0, m = units == null ? 0 : b.UnitList.Count(units); u < m; u++)
-                    sources.Add(b, cfg, b.UnitList.Item(units, u), past);
+                    sources.Add(b, cfg, b.UnitList.Item(units, u), past, dice);
             }
             return sources.Together(cfg, past);
         }
 
-        static Sum ByPatrols(Bind b, R.Config cfg, object empireTerritory, in R.Hidden past)
+        static Sum ByPatrols(Bind b, R.Config cfg, object empireTerritory, in R.Hidden past, in R.Dice dice)
         {
             var sources = Sources.Empty();
             object squadrons = b.Squadrons(empireTerritory);   // the units on patrol over the territory
             for (int i = 0, n = squadrons == null ? 0 : b.UnitList.Count(squadrons); i < n; i++)
-                sources.Add(b, cfg, b.UnitList.Item(squadrons, i), past);
+                sources.Add(b, cfg, b.UnitList.Item(squadrons, i), past, dice);
             return sources.Together(cfg, past);
         }
 
-        static int LandOf(Bind b, R.Config cfg, object empireTerritory, Sum armies, Sum patrols)
+        static int LandOf(Bind b, object empireTerritory, Sum armies, Sum patrols, long districts)
         {
             int regular = b.Regular(empireTerritory);
-            return cfg.CountsLandQuantity ? R.Land(regular, armies.Land, patrols.Land, b.Factor(empireTerritory)) : regular;
+            return armies.Land == 0 && patrols.Land == 0 && districts == 0 ? regular : R.Land(regular, armies.Land, patrols.Land, districts, b.Factor(empireTerritory));
         }
 
         // ---- the land value on the game's own screens, simulation thread ----
@@ -752,7 +790,7 @@ namespace HumankindAssetFramework
         {
             var b = bind; var cfg = config;
             if (!ScreenLand) return b.Regular(record);
-            try { return LandOf(b, cfg, record, ByArmies(b, cfg, record, default), ByPatrols(b, cfg, record, default)); }
+            try { return LandOf(b, record, ByArmies(b, cfg, record, default, default), ByPatrols(b, cfg, record, default, default), 0); }
             catch (Exception ex) { ScreensOff(ex.ToString()); return b.Regular(record); }
         }
 
@@ -781,7 +819,7 @@ namespace HumankindAssetFramework
             {
                 object record = all[first + i];
                 if (i == excluded || record == null || !CanDetect(b, observer, observerIndex, i)) continue;
-                int land = LandOf(b, cfg, record, ByArmies(b, cfg, record, default), ByPatrols(b, cfg, record, default));
+                int land = LandOf(b, record, ByArmies(b, cfg, record, default, default), ByPatrols(b, cfg, record, default, default), 0);
                 if (best == null || land > most) { best = record; most = land; }
             }
             return best;
@@ -820,12 +858,14 @@ namespace HumankindAssetFramework
         }
 
         /// <summary>One empire's values in one territory, from who stands there and what is built there right now. Against a
-        /// hidden army with thresholds (<paramref name="past"/>, the city's too): what every detector has left, added up.</summary>
-        static Given GivenBy(Bind b, R.Config cfg, object empireTerritory, int empire, City city, in R.Hidden past)
+        /// hidden army with thresholds (<paramref name="past"/>, the city's too): what every detector has left, added up. With
+        /// <paramref name="dice"/> each unit and district rolls first; the city's infrastructure does not.</summary>
+        static Given GivenBy(Bind b, R.Config cfg, object empireTerritory, int empire, City city, in R.Hidden past, in R.Dice dice)
         {
             var given = new Given();
             if (empireTerritory == null) return given;
-            Sum army = ByArmies(b, cfg, empireTerritory, past), squadron = ByPatrols(b, cfg, empireTerritory, past), district = new Sum();
+            Sum army = ByArmies(b, cfg, empireTerritory, past, dice), squadron = ByPatrols(b, cfg, empireTerritory, past, dice), district = new Sum();
+            long bestLand = 0;   // the best district's before any roll, as it is in the game's own value
             object districts = b.Districts(empireTerritory);
             for (int i = 0, n = districts == null ? 0 : b.DistrictList.Count(districts); i < n; i++)
             {
@@ -835,16 +875,18 @@ namespace HumankindAssetFramework
                 object definition = b.DistrictDefinition(d);
                 string name = definition == null ? null : definitionNames.GetOrAdd(definition, x => b.DistrictName(x)?.ToString() ?? "");
                 int regular = b.DistrictDetection(d);
-                district.Raise(R.Past(R.DistrictGives(cfg.Naval, name, regular), past[R.NavalValue]), R.Past(R.DistrictGives(cfg.Air, name, regular), past[R.AirValue]),
-                               R.Past(R.DistrictGives(cfg.Security, name, regular), past[R.SecurityValue]));
-                district.Land = Math.Max(district.Land, R.Past(regular, past[R.LandValue]));
+                int roll = dice.Any ? dice.Roll(Convert.ToUInt64(b.DistrictId(d))) : R.One;
+                bestLand = Math.Max(bestLand, regular);
+                district.Raise(R.Past(R.DistrictGives(cfg.Naval, name, regular), past[R.NavalValue], roll), R.Past(R.DistrictGives(cfg.Air, name, regular), past[R.AirValue], roll),
+                               R.Past(R.DistrictGives(cfg.Security, name, regular), past[R.SecurityValue], roll));
+                district.Land = Math.Max(district.Land, R.Past(regular, past[R.LandValue], roll));
             }
             bool its = city.Empire == empire;
             int factor = b.Factor(empireTerritory);
             given.Naval = R.Territory(army.Naval, squadron.Naval, district.Naval, its ? city.Naval : 0, factor);
             given.Air = R.Territory(army.Air, squadron.Air, district.Air, its ? city.Air : 0, factor);
             given.Security = R.Territory(army.Security, squadron.Security, district.Security, its ? city.Security : 0, factor);
-            given.Land = past[R.LandValue] > 0 ? R.Territory(army.Land, squadron.Land, district.Land, 0, factor) : LandOf(b, cfg, empireTerritory, army, squadron);
+            given.Land = past[R.LandValue] > 0 ? R.Territory(army.Land, squadron.Land, district.Land, 0, factor) : LandOf(b, empireTerritory, army, squadron, district.Land - bestLand);
             return given;
         }
 
@@ -862,7 +904,7 @@ namespace HumankindAssetFramework
         /// The best hostile naval, air and land value against the observer in one territory. The records are
         /// taken from the very array the game's GetBestStealthDetection reads, [territory x empires + empire], and walked like it.
         /// </summary>
-        static Given BestAgainst(Bind b, R.Config cfg, object observer, object territory, in R.Hidden past)
+        static Given BestAgainst(Bind b, R.Config cfg, object observer, object territory, in R.Hidden past, in R.Dice dice)
         {
             var best = new Given();
             object ancillary = b.Ancillary.GetValue(null);
@@ -875,7 +917,7 @@ namespace HumankindAssetFramework
             for (int i = 0; i < empires; i++)
             {
                 if (!CanDetect(b, observer, observerIndex, i)) continue;
-                var given = GivenBy(b, cfg, all[first + i], i, city, past);
+                var given = GivenBy(b, cfg, all[first + i], i, city, past, dice);
                 best.Raise(given.Naval, given.Air, given.Security);
                 if (given.Land > best.Land) best.Land = given.Land;
             }
@@ -936,6 +978,8 @@ namespace HumankindAssetFramework
         /// target finds ONE of the aircraft that take part and can be found by the air value. How much stealth they have
         /// left has no say in it. Being found costs them stealth as everywhere, in the game's own three steps (each unit, a
         /// refresh, the status).
+        /// Each strike has rolls of its own, by the squadron: a detector that fails has not found it, and two squadrons at
+        /// one place are not seen or missed together.
         /// Nobody finds them: the strike stays anonymous, in its report too when anti-air or a patrol fired (Report below).
         /// A NUCLEAR strike is announced to every empire with its sender, so it is left alone.
         /// ABOARD A SHIP THAT IS HIDDEN ITSELF nothing is taken: the game strips a ship of its stealth when the squadron
@@ -949,7 +993,8 @@ namespace HumankindAssetFramework
             if (owner == null || !b.MajorEmpire.IsInstanceOfType(owner) || (bool)s.Nuclear.Invoke(strike, null)) return;
             int index = s.TerritoryOf(strike);
             object territory = TerritoryAt(b, index);
-            int plain = territory == null ? 0 : BestAgainst(b, cfg, owner, territory, default).Air;
+            var dice = cfg.RollsDice ? new R.Dice(cfg, b.Seed(), b.Turn(), Convert.ToUInt64(b.Id(squadron))) : default(R.Dice);
+            int plain = territory == null ? 0 : BestAgainst(b, cfg, owner, territory, default, dice).Air;
             if (plain <= 0) return;
 
             var airPast = new Dictionary<int, int> { [0] = plain };   // threshold -> the air detection left there
@@ -960,7 +1005,7 @@ namespace HumankindAssetFramework
                 var facts = unit == null ? null : FactsOf(b, cfg, b.UnitDefinition(unit));
                 if (facts == null || !R.SeenStriking(facts.RevealedBy)) continue;
                 if (!airPast.TryGetValue(facts.Threshold, out int found))
-                    airPast[facts.Threshold] = found = BestAgainst(b, cfg, owner, territory, R.Hidden.Of(R.Kind.Air, facts.Threshold)).Air;
+                    airPast[facts.Threshold] = found = BestAgainst(b, cfg, owner, territory, R.Hidden.Of(R.Kind.Air, facts.Threshold), dice).Air;
                 if (found <= 0) continue;   // no detector gets past its threshold: as if nobody watched
                 if (found > air) { air = found; threshold = facts.Threshold; }
                 exposed.Add((unit, R.AfterStrike(s.UnitStealth(unit), found)));
@@ -978,7 +1023,8 @@ namespace HumankindAssetFramework
                 s.Refresh();
                 s.Status.Invoke(null, new object[] { squadron, true });
             }
-            Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {R.Shown(air)} there{(threshold > 0 ? $" past its threshold of {R.Shown(threshold)}" : "")} - the strike by empire {b.EmpireIndex(owner)} is seen; " +
+            int normal = cfg.RollsDice ? BestAgainst(b, cfg, owner, territory, R.Hidden.Of(R.Kind.Air, threshold), default).Air : air;
+            Plugin.Log.LogInfo($"[NavalStealth] hidden aircraft strike territory {index}: air detection {R.Shown(air)} there{(threshold > 0 ? $" past its threshold of {R.Shown(threshold)}" : "")}{(air != normal ? $" (critical roll, normally {R.Shown(normal)})" : "")} - the strike by empire {b.EmpireIndex(owner)} is seen; " +
                                (apart ? "aboard a hidden ship, so nothing is taken from either" : $"its stealth goes from {R.Shown(had)} to {R.Shown(b.StealthLeft(squadron))}"));
         }
 
@@ -1079,7 +1125,7 @@ namespace HumankindAssetFramework
                     var city = first == null ? new City { Empire = -1 } : CityOf(b, cfg, b.TerritoryEntity(b.TerritoryReference(first)), default);
                     for (int i = 0; i < e; i++)
                     {
-                        var given = GivenBy(b, cfg, all[ti * e + i], i, city, default);
+                        var given = GivenBy(b, cfg, all[ti * e + i], i, city, default, default);
                         // the land value is there for one thing only: a further unit changes it, and the game's own does not move
                         for (int v = 0; v < R.Published; v++) data[At(e, t, v, false, ti, i)] = v == R.LandValue && !cfg.CountsLandQuantity ? 0 : given[v];
                     }
@@ -1119,7 +1165,7 @@ namespace HumankindAssetFramework
                 for (int v = 0; v < R.Added && !any; v++) any = (army.Kind & R.KindOf(v)) != 0 && data[At(e, t, v, true, ti, empire)] > 0;
                 object territory = any && all[ti * e] != null ? b.TerritoryEntity(b.TerritoryReference(all[ti * e])) : null;
                 if (territory == null) continue;
-                var against = BestAgainst(b, cfg, observer, territory, army);
+                var against = BestAgainst(b, cfg, observer, territory, army, default);
                 data[row + ti] = R.Against(army.Kind, against.Land, against.Naval, against.Air, against.Security);
             }
         }
@@ -1242,7 +1288,7 @@ namespace HumankindAssetFramework
         }
 
         // ---- test seams ----
-        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; unitFacts.Clear(); definitionNames.Clear(); table = null; publishedFrame = -1; }
+        internal static void UseForTests(R.Config cfg) { config = cfg; wanted = cfg != null; if (cfg == null) Live = false; rollsSaid = 0; unitFacts.Clear(); definitionNames.Clear(); table = null; publishedFrame = -1; }
     }
 
     [HarmonyPatch] internal static class Hk_NavalStealthRule

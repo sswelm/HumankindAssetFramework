@@ -14,7 +14,9 @@
 # and a failure reported after going live switches the whole feature off. A second run, in a process of its own,
 # applies the hooks WITHOUT a file: all nine rewritten methods must give the unhooked numbers. A third run has a file
 # whose diminishingFactor is above 0: every further unit in a territory counts for that part of the one before it. A fourth
-# run has a file with security detection: spies are found by it alone, and a city's police gives it.
+# run has a file with security detection: spies are found by it alone, and a city's police gives it. A fifth has stealth
+# thresholds. The last two have critical rolls, without and with the number of units counting: 600 turns each, in which every
+# total the detectors' separate rolls can make must come and no other, while every screen stays the same.
 # What is not the game's code: the drill's descriptors (a unit's detection and stealth pool, a copy of the game's
 # formula for a territory's detection: the game's data bundles are not loaded), the unit, district and infrastructure definitions,
 # the three-tile world, and five stubs (an entity registering with the sandbox, the refresh callback, the invisible
@@ -37,6 +39,7 @@ EXPECT_NOFILE=20
 EXPECT_QUANTITY=49
 EXPECT_SECURITY=31
 EXPECT_THRESHOLD=41
+EXPECT_CRITICAL=42
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the naval stealth hooks were NOT drilled)"; exit 3; }
@@ -79,7 +82,7 @@ judge() {   # judge <label> <expected checks> <rc> <output>: the runtime, the dr
 
 # The stage is this script's to set, never the shell's (a stage left exported from a hand run would run twice and pass).
 # A scratch folder per stage: the plugin reads haf_naval_stealth.json from it, and the second stage must find none.
-mkdir -p "$TMPD/full" "$TMPD/nofile" "$TMPD/quantity" "$TMPD/security" "$TMPD/threshold"
+mkdir -p "$TMPD/full" "$TMPD/nofile" "$TMPD/quantity" "$TMPD/security" "$TMPD/threshold" "$TMPD/critical" "$TMPD/critical-quantity"
 OUT=$(HAF_DRILL_STAGE=full "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/full" 2>&1); rc=$?
 judge "the hooks with a file" "$EXPECT_FULL" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=nofile "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/nofile" 2>&1); rc=$?
@@ -90,4 +93,8 @@ OUT=$(HAF_DRILL_STAGE=security "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "
 judge "spies are found by security" "$EXPECT_SECURITY" "$rc" "$OUT"
 OUT=$(HAF_DRILL_STAGE=threshold "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/threshold" 2>&1); rc=$?
 judge "some hidden units are harder to find" "$EXPECT_THRESHOLD" "$rc" "$OUT"
-echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_QUANTITY + $EXPECT_SECURITY + $EXPECT_THRESHOLD checks"
+for stage in critical critical-quantity; do
+  OUT=$(HAF_DRILL_STAGE=$stage "$WTMP/mono-host.exe" "$UNITY/MonoBleedingEdge" "$WEXE" "$WMANAGED" "$WTMP/$stage" 2>&1); rc=$?
+  judge "every detector rolls ($stage)" "$EXPECT_CRITICAL" "$rc" "$OUT"
+done
+echo "PASS — naval stealth hooks against the game assemblies on Unity's 64-bit Mono, $EXPECT_FULL + $EXPECT_NOFILE + $EXPECT_QUANTITY + $EXPECT_SECURITY + $EXPECT_THRESHOLD + 2 x $EXPECT_CRITICAL checks"

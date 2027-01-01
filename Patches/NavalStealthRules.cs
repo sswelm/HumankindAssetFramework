@@ -22,6 +22,10 @@
 //   * how HARD a hidden unit is to find ("stealthThreshold", 2026-12-31) - per class, and per unit name: that much is
 //     taken off every single detector (unit, district, infrastructure) before anything is added up or multiplied, and
 //     one with nothing left does not count. So a crowd of outdated ships finds no more than one of them. 0 = as before.
+//   * whether a detector is RELIABLE ("criticalDetection", 2026-12-31) - each unit, aircraft on patrol and district
+//     then rolls: it detects nothing, as always, or double. What it rolls multiplies what the threshold left of it.
+//     Rolled where stealth is TAKEN (once a turn, and by an air strike) and nowhere else: every number on a screen
+//     is the one without the dice. Infrastructure does not roll. Both chances 0 = as before.
 // Without the file every rule here is unused and the game is vanilla.
 //
 // Every number is the game's fixed point: an int holding thousandths (2000 = 2). The arithmetic is the game's own
@@ -182,8 +186,14 @@ namespace HumankindAssetFramework
                 }
             }
 
+            // ---- can a detector fail, or do better than it should ----
+            /// <summary>Thousandths: how often a detector fails and how often it succeeds beyond itself, and what its detection
+            /// is multiplied by then. Both chances 0 = every detector does what it always does, the game's rule.</summary>
+            public int FailureChance, SuccessChance, FailureMultiplier = 0, SuccessMultiplier = 2 * One;
+            public bool RollsDice => FailureChance > 0 || SuccessChance > 0;
+
             /// <summary>False when the file changes nothing: every read is then the game's own.</summary>
-            public bool Changes => AnyTarget || CountsQuantity || AnyThreshold;
+            public bool Changes => AnyTarget || CountsQuantity || AnyThreshold || RollsDice;
 
             /// <summary>False when no unit can ever be worn down by an added value.</summary>
             public bool AnyTarget
@@ -351,8 +361,28 @@ namespace HumankindAssetFramework
                             else if (q.Name != "comment") { problem = $"stealthThreshold.{q.Name} is not a setting (the settings are land, sea, air and units, in lower case)"; return null; }
                         }
                         break;
+                    case "criticalDetection":
+                        if (!(p.Value is JObject critical)) { problem = "\"criticalDetection\" is not an object"; return null; }
+                        foreach (var q in critical.Properties())
+                        {
+                            if (q.Name == "comment") continue;
+                            bool chance = q.Name == "failureChance" || q.Name == "successChance";
+                            if (!chance && q.Name != "failureMultiplier" && q.Name != "successMultiplier")
+                            { problem = $"criticalDetection.{q.Name} is not a setting (the settings are failureChance, failureMultiplier, successChance and successMultiplier)"; return null; }
+                            int highest = chance ? One : MaxShare;
+                            if (!TryThousandths(q.Value, highest, out int v)) { problem = $"criticalDetection.{q.Name}: {Shown(q.Value)} is not a number from 0 to {highest / One}"; return null; }
+                            switch (q.Name)
+                            {
+                                case "failureChance": cfg.FailureChance = v; break;
+                                case "failureMultiplier": cfg.FailureMultiplier = v; break;
+                                case "successChance": cfg.SuccessChance = v; break;
+                                default: cfg.SuccessMultiplier = v; break;
+                            }
+                        }
+                        if (cfg.FailureChance + cfg.SuccessChance > One) { problem = "criticalDetection: failureChance and successChance together are more than 1"; return null; }
+                        break;
                     default:
-                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity and stealthThreshold)";
+                        problem = $"\"{p.Name}\" is not a setting (the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity, stealthThreshold and criticalDetection)";
                         return null;
                 }
             }
@@ -438,7 +468,10 @@ namespace HumankindAssetFramework
             each.Add(cfg.UnitThreshold.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " unit line(s)");
             return string.Join(", ", each);
         }
-        static string Number(int thousandths) => (thousandths / (decimal)One).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        /// <summary>The critical rolls for the log: "failure 0.1 (x0), success 0.1 (x2)".</summary>
+        internal static string CriticalWords(Config cfg) =>
+            $"failure {Number(cfg.FailureChance)} (x{Number(cfg.FailureMultiplier)}), success {Number(cfg.SuccessChance)} (x{Number(cfg.SuccessMultiplier)})";
+        internal static string Number(int thousandths) => (thousandths / (decimal)One).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>A kind in the file's own words: "land", "naval+air".</summary>
         internal static string Word(Kind kind)
@@ -482,6 +515,46 @@ namespace HumankindAssetFramework
 
         /// <summary>What one detector has left against a hidden unit with this threshold. 0 = it does not count.</summary>
         internal static long Past(long detection, int threshold) => Math.Max(0, detection - threshold);
+
+        /// <summary>The same, times what the detector rolled (thousandths; One = nothing special): the roll is of what is LEFT, so
+        /// an outdated detector has nothing to double.</summary>
+        internal static long Past(long detection, int threshold, int roll) => Past(detection, threshold) * roll / One;
+
+        /// <summary>
+        /// One turn's (or one strike's) dice. Nothing is kept: what a detector rolls follows from the map's seed, the turn, the
+        /// detector's id and the event, like the game's own random events. So every player's game rolls the same, a loaded save
+        /// rolls again what it rolled, and no roll says anything about the next. default(Dice) = no dice.
+        /// </summary>
+        internal readonly struct Dice
+        {
+            readonly ulong start; readonly int failure, success, failed, critical;
+            /// <summary>True when there is something to roll.</summary>
+            public bool Any => failure > 0 || success > 0;
+            /// <summary><paramref name="what"/> is 0 for the turn's own pass, or the id of the squadron that strikes.</summary>
+            public Dice(Config cfg, int seed, int turn, ulong what)
+            {
+                failure = cfg.FailureChance; success = cfg.SuccessChance; failed = cfg.FailureMultiplier; critical = cfg.SuccessMultiplier;
+                start = Mix(Mix(((ulong)(uint)seed << 32) | (uint)turn) ^ what);
+            }
+            /// <summary>What this detector's detection is multiplied by, in thousandths.</summary>
+            public int Roll(ulong detector)
+            {
+                if (!Any) return One;
+                int rolled = (int)(Mix(start ^ detector) % One);   // 0 to 999
+                return rolled < failure ? failed : rolled >= One - success ? critical : One;
+            }
+            // the finalizer of SplitMix64: neighbouring ids and turns give unrelated numbers. Integers only: the same on every machine.
+            static ulong Mix(ulong x)
+            {
+                unchecked
+                {
+                    x += 0x9E3779B97F4A7C15UL;
+                    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
+                    x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
+                    return x ^ (x >> 31);
+                }
+            }
+        }
 
         /// <summary>
         /// How a whole hidden army or squadron is found: the values that find one of its units, and for each value the LOWEST
@@ -550,10 +623,14 @@ namespace HumankindAssetFramework
             return sum / One;
         }
 
-        /// <summary>One empire's land detection in one territory when the number of units counts: the game's own value, and
-        /// on top what the units and the aircraft behind the best one add, under the same detection factor.</summary>
-        internal static int Land(int regularRaw, long moreFromUnits, long moreFromAircraft, int factorRaw) =>
-            (int)Math.Min(int.MaxValue, regularRaw + (long)UnderFactor(moreFromUnits + moreFromAircraft, factorRaw));
+        /// <summary>One empire's land detection in one territory when the number of units counts, or its detectors rolled: the
+        /// game's own value, and what the units, the aircraft and the districts make other than the best of each (which are in
+        /// that value), under the same detection factor. After a failed roll that is less than nothing; the value stays 0 or more.</summary>
+        internal static int Land(int regularRaw, long units, long aircraft, long districts, int factorRaw)
+        {
+            long other = units + aircraft + districts;
+            return other >= 0 ? (int)Math.Min(int.MaxValue, regularRaw + (long)UnderFactor(other, factorRaw)) : (int)Math.Max(0, regularRaw - (long)UnderFactor(-other, factorRaw));
+        }
 
         /// <summary>One empire's naval or air detection in one territory: the game's own formula for the regular value,
         /// (best army + best squadron + best district) x the empire's detection factor, with the sum of the city's
@@ -635,8 +712,26 @@ namespace HumankindAssetFramework
                 sb.Append('.');
             }
             Thresholds(sb, cfg);
+            Rolls(sb, cfg);
             return sb.ToString();
         }
+        // "Every turn each unit, aircraft and district has a 10% chance to detect nothing and a 10% chance to detect double. ..."
+        static void Rolls(System.Text.StringBuilder sb, Config cfg)
+        {
+            if (!cfg.RollsDice) return;
+            sb.Append("\nEvery turn each unit, aircraft and district has ");
+            if (cfg.FailureChance > 0) sb.Append(Chance(cfg.FailureChance)).Append(TimesWord(cfg.FailureMultiplier));
+            if (cfg.FailureChance > 0 && cfg.SuccessChance > 0) sb.Append(" and ");
+            if (cfg.SuccessChance > 0) sb.Append(Chance(cfg.SuccessChance)).Append(TimesWord(cfg.SuccessMultiplier));
+            sb.Append(". The numbers shown here do not include that.");
+        }
+        static string Chance(int thousandths)
+        {
+            string p = Percent(thousandths);
+            bool vowel = p[0] == '8' || p.StartsWith("11", StringComparison.Ordinal) || p.StartsWith("18", StringComparison.Ordinal);   // an eight, an eleven, an eighteen
+            return (vowel ? "an " : "a ") + p + " chance to detect ";
+        }
+        static string TimesWord(int multiplier) => multiplier == 0 ? "nothing" : multiplier == 2 * One ? "double" : Number(multiplier) + " times as much";
         // "Harder to find: Nuclear Submarines (5) and all other ships (2), but not Steam Submarines. ...": the highest first
         static void Thresholds(System.Text.StringBuilder sb, Config cfg)
         {

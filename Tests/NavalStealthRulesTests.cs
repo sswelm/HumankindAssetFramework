@@ -48,6 +48,7 @@ namespace HumankindAssetFramework.Tests
             }
             Assert.True(cfg.AnyTarget);
             Assert.False(cfg.CountsQuantity);   // the best unit alone, the game's rule: an older file means what it meant
+            Assert.False(cfg.RollsDice);
             Assert.Null(cfg.FoundByNothing);
             Assert.False(cfg.AnyInfrastructure);
         }
@@ -663,12 +664,19 @@ namespace HumankindAssetFramework.Tests
         [Fact]
         public void TheLandValueIsTheGamesOwnWithTheFurtherUnitsOnTop_UnderTheSameFactor()
         {
-            Assert.Equal(6000, R.Land(6000, 0, 0, 1000));
-            Assert.Equal(8000, R.Land(6000, 1500, 500, 1000));
-            Assert.Equal(12000, R.Land(9000, 1500, 500, 1500));
-            Assert.Equal(6000, R.Land(6000, 1500, 500, 0));
-            Assert.Equal(int.MaxValue, R.Land(int.MaxValue, int.MaxValue, int.MaxValue, 1500));
-            Assert.Equal(1500000000, R.Land(0, 1500000000, 1500000000, 500));   // scaled first, cut to an int after
+            Assert.Equal(6000, R.Land(6000, 0, 0, 0, 1000));
+            Assert.Equal(8000, R.Land(6000, 1500, 500, 0, 1000));
+            Assert.Equal(12000, R.Land(9000, 1500, 500, 0, 1500));
+            Assert.Equal(6000, R.Land(6000, 1500, 500, 0, 0));
+            Assert.Equal(int.MaxValue, R.Land(int.MaxValue, int.MaxValue, int.MaxValue, 0, 1500));
+            Assert.Equal(1500000000, R.Land(0, 1500000000, 1500000000, 0, 500));   // scaled first, cut to an int after
+            Assert.Equal(9000, R.Land(6000, 0, 0, 3000, 1000));
+            // a detector that failed takes away what it had given, and never more than all of it
+            Assert.Equal(1000, R.Land(6000, -5000, 0, 0, 1000));
+            Assert.Equal(1500, R.Land(9000, -5000, 1000, -1000, 1500));
+            Assert.Equal(0, R.Land(6000, -5000, 0, -1000, 1000));
+            Assert.Equal(0, R.Land(6000, -5000, -5000, -1000, 1000));
+            Assert.Equal(0, R.Land(int.MaxValue, long.MinValue / 8, 0, 0, 1500));
             Assert.Equal(1500000000, R.Territory(R.Together(new[] { 1500000000L, 1500000000L }, 2, 1000), 0, 0, 0, 500));
         }
 
@@ -851,7 +859,7 @@ namespace HumankindAssetFramework.Tests
         [InlineData(@"{ ""securityDetection"": 5 }", "\"securityDetection\" is not an object")]
         [InlineData(@"{ ""securityDetection"": { ""police"": 5 } }", "securityDetection.police is not a setting")]
         [InlineData(@"{ ""securityDetection"": { ""infrastructure"": { ""X"": -1 } } }", "securityDetection.infrastructure.X: -1 is not a number")]
-        [InlineData(@"{ ""securityDetectoin"": {} }", "the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity and stealthThreshold")]
+        [InlineData(@"{ ""securityDetectoin"": {} }", "the settings are revealedBy, navalDetection, airDetection, securityDetection, unitQuantity, stealthThreshold and criticalDetection")]
         public void AWrongSecuritySettingIsRefused(string json, string says)
         {
             Assert.Null(R.Parse(json, out string problem));
@@ -963,6 +971,128 @@ namespace HumankindAssetFramework.Tests
             var cfg = Read(@"{ ""revealedBy"": { ""units"": { ""LandUnit_Spy"": ""security"" } }, " + three + " }");
             Assert.Equal(-1, cfg.OneFactor);
             Assert.EndsWith("Land 50%, Naval 50%, Air 50%, Security 0%.", R.Explain(cfg));
+        }
+
+        // ---- critical rolls ----
+
+        const string TheTable = @"{ ""criticalDetection"": { ""comment"": """", ""failureChance"": 0.1, ""failureMultiplier"": 0, ""successChance"": 0.1, ""successMultiplier"": 2 } }";
+
+        [Fact]
+        public void EveryNumberOfTheCriticalRollsIsRead()
+        {
+            var cfg = Read(@"{ ""criticalDetection"": { ""failureChance"": 0.15, ""failureMultiplier"": 0.25, ""successChance"": 0.05, ""successMultiplier"": 3.5 } }");
+            Assert.Equal(new[] { 150, 250, 50, 3500 }, new[] { cfg.FailureChance, cfg.FailureMultiplier, cfg.SuccessChance, cfg.SuccessMultiplier });
+            Assert.True(cfg.RollsDice);
+            Assert.Equal("failure 0.15 (x0.25), success 0.05 (x3.5)", R.CriticalWords(cfg));
+            cfg = Read(@"{ ""criticalDetection"": { ""failureChance"": 0.1 } }");   // nothing and double, when only a chance is set
+            Assert.Equal(new[] { 100, 0, 0, 2000 }, new[] { cfg.FailureChance, cfg.FailureMultiplier, cfg.SuccessChance, cfg.SuccessMultiplier });
+            Assert.True(cfg.RollsDice);
+            Assert.True(Read(@"{ ""criticalDetection"": { ""successChance"": 0.1 } }").RollsDice);
+            Assert.False(Read(@"{ ""criticalDetection"": { ""failureMultiplier"": 0.5, ""successMultiplier"": 9 } }").RollsDice);
+        }
+
+        [Theory]
+        [InlineData(@"{ ""criticalDetection"": true }", "\"criticalDetection\" is not an object")]
+        [InlineData(@"{ ""criticalDetection"": { ""failureChance"": 10 } }", "criticalDetection.failureChance: 10 is not a number from 0 to 1")]
+        [InlineData(@"{ ""criticalDetection"": { ""successChance"": -0.1 } }", "criticalDetection.successChance: -0.1 is not a number from 0 to 1")]
+        [InlineData(@"{ ""criticalDetection"": { ""failureMultiplier"": ""half"" } }", "criticalDetection.failureMultiplier: \"half\" is not a number from 0 to 100")]
+        [InlineData(@"{ ""criticalDetection"": { ""successMultiplier"": 101 } }", "criticalDetection.successMultiplier: 101 is not a number from 0 to 100")]
+        [InlineData(@"{ ""criticalDetection"": { ""chance"": 0.1 } }", "criticalDetection.chance is not a setting")]
+        [InlineData(@"{ ""criticalDetection"": { ""failureChance"": 0.6, ""successChance"": 0.401 } }", "criticalDetection: failureChance and successChance together are more than 1")]
+        public void AWrongCriticalSettingSwitchesTheFileOff(string json, string said)
+        {
+            Assert.Null(R.Parse(json, out string problem));
+            Assert.StartsWith(said, problem);
+        }
+
+        [Fact]
+        public void AFileThatOnlyRollsStillChangesTheGame()
+        {
+            const string vanilla = @"{ ""revealedBy"": { ""sea"": ""land"", ""air"": ""land"" }, ""criticalDetection"": { ""failureChance"": ";
+            Assert.True(Read(vanilla + "0.1 } }").Changes);
+            Assert.False(Read(vanilla + "0 } }").Changes);
+            Assert.NotNull(Read(@"{ ""criticalDetection"": { ""failureChance"": 0.5, ""successChance"": 0.5 } }"));   // together exactly 1: never an ordinary turn
+        }
+
+        [Fact]
+        public void TheRollsComeAsOftenAsTheFileSays_OverDetectorsTurnsAndMaps()
+        {
+            var cfg = Read(TheTable);
+            const int n = 40000;
+            // neighbouring ids in one turn, one detector turn after turn, one detector on neighbouring maps, and strikes: every way a game walks
+            var walks = new Func<int, int>[]
+            {
+                i => new R.Dice(cfg, 7, 100, 0).Roll((ulong)i + 5000),
+                i => new R.Dice(cfg, 7, i, 0).Roll(5000),
+                i => new R.Dice(cfg, i, 100, 0).Roll(5000),
+                i => new R.Dice(cfg, 7, 100, (ulong)i + 1).Roll(5000),
+            };
+            foreach (var walk in walks)
+            {
+                var rolled = Enumerable.Range(0, n).Select(walk).ToArray();
+                Assert.Equal(new[] { 0, 1000, 2000 }, rolled.Distinct().OrderBy(x => x));
+                Assert.InRange(rolled.Count(x => x == 0), 3800, 4200);      // 10%: 4000, three standard deviations are 180
+                Assert.InRange(rolled.Count(x => x == 2000), 3800, 4200);
+                int runs = Enumerable.Range(1, n - 1).Count(i => rolled[i] == 0 && rolled[i - 1] == 0);
+                Assert.InRange(runs, 330, 470);                              // two failures in a row: 1%, so no memory
+            }
+        }
+
+        [Fact]
+        public void TheSameRollIsTheSameOnEveryMachine_AndTwoDetectorsRollApart()
+        {
+            var cfg = Read(TheTable);
+            var one = Enumerable.Range(0, 1000).Select(turn => new R.Dice(cfg, -5, turn, 0).Roll(77)).ToArray();
+            var other = Enumerable.Range(0, 1000).Select(turn => new R.Dice(cfg, -5, turn, 0).Roll(78)).ToArray();
+            int both = Enumerable.Range(0, 1000).Count(i => one[i] == 0 && other[i] == 0);
+            Assert.InRange(both, 1, 25);    // each fails about 100 times, together about 10
+            // written down once: a change of these numbers is a change of the simulation between two builds of HAF
+            Assert.Equal("111111120211121112111211111112011101111201111111211001112101", string.Concat(one.Take(60).Select(x => x / 1000)));
+        }
+
+        [Fact]
+        public void TheChancesAtTheirEnds()
+        {
+            var never = new R.Dice(Read("{}"), 1, 2, 3);
+            Assert.False(never.Any);
+            Assert.False(default(R.Dice).Any);
+            Assert.Equal(1000, default(R.Dice).Roll(9));
+            var fails = new R.Dice(Read(@"{ ""criticalDetection"": { ""failureChance"": 1, ""failureMultiplier"": 0.5 } }"), 1, 2, 3);
+            var doubles = new R.Dice(Read(@"{ ""criticalDetection"": { ""successChance"": 1 } }"), 1, 2, 3);
+            for (ulong id = 0; id < 3000; id++)
+            {
+                Assert.Equal(1000, never.Roll(id));
+                Assert.Equal(500, fails.Roll(id));
+                Assert.Equal(2000, doubles.Roll(id));
+            }
+        }
+
+        [Fact]
+        public void TheRollIsOfWhatTheThresholdLeft()
+        {
+            Assert.Equal(10000, R.Past(10000, 5000, 2000));   // a destroyer of 10 against a threshold of 5, doubled: 10, not 15
+            Assert.Equal(5000, R.Past(10000, 5000, 1000));
+            Assert.Equal(0, R.Past(10000, 5000, 0));
+            Assert.Equal(0, R.Past(3000, 5000, 2000));        // outdated: nothing to double
+            Assert.Equal(0, R.Past(5000, 5000, 100000));
+            Assert.Equal(1125, R.Past(2250, 0, 500));
+            Assert.Equal(3, R.Past(7, 0, 500));               // cut, as the game's own product
+            Assert.Equal(1002, R.Past(1337, 0, 750));
+            // the highest a fixed value (10000) or a share (a hundred times an int) and a multiplier (100) can make still fits
+            Assert.Equal(100L * 100 * int.MaxValue, R.Past(100L * int.MaxValue, 0, 100000));
+        }
+
+        [Theory]
+        [InlineData(@"""failureChance"": 0.1, ""successChance"": 0.1", "a 10% chance to detect nothing and a 10% chance to detect double.")]
+        [InlineData(@"""failureChance"": 0.125, ""failureMultiplier"": 0.5", "a 12.5% chance to detect 0.5 times as much.")]
+        [InlineData(@"""successChance"": 0.05, ""successMultiplier"": 3", "a 5% chance to detect 3 times as much.")]
+        [InlineData(@"""failureChance"": 0.08, ""successChance"": 0.11", "an 8% chance to detect nothing and an 11% chance to detect double.")]
+        [InlineData(@"""failureChance"": 0.18, ""successChance"": 0.8", "an 18% chance to detect nothing and an 80% chance to detect double.")]
+        [InlineData(@"""failureChance"": 0.018", "a 1.8% chance to detect nothing.")]
+        public void ThePopupSaysHowOftenADetectorFails(string settings, string said)
+        {
+            Assert.Equal(R.Explain(Read("{}")) + "\nEvery turn each unit, aircraft and district has " + said + " The numbers shown here do not include that.",
+                         R.Explain(Read("{ \"criticalDetection\": { " + settings + " } }")));
         }
     }
 }
