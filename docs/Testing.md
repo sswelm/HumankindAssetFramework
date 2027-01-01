@@ -9313,6 +9313,47 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
   place. Not clicked: the buttons whose lines did not change (Pick, Browse, Bake, Save settings, Reset, the Animation Lab,
   Validate pack), and no setting was changed by mouse. The temporary project has no models, so the preview stayed empty.
 
+### The deploy conversion in named steps
+
+`BlenderDeploy.Decide` in `editor/BlenderDeploy.cs` was one method of 1,370 lines. Since 2027-01-01 it makes a
+`Conversion` and runs it. `Steps()` is the list: 24 steps in the order of `deploy_convert.py`, from `ImportSource` to
+`HandOver`. A step that can refuse the file answers `false`, and the conversion stops there. Two parts that were blocks
+inside the method have a class of their own: `RecoilTail` (the script's 5d, 8 steps) and `RoleClips` (7c, 7 steps). What
+several steps share is a field, listed at the head of its class with what it holds. The longest method is `RideCoMovers`,
+82 lines. The file went from 2,154 lines to 2,425 and stays one file, because the drills and the test project name it in
+their compile lists.
+
+**Changing a step.** A line inside one: nothing to do in the tests. A new step: call it in the class's list and add it to
+`Steps` in `Tests/BlenderDeployStepsTests.cs`. One that can throw `NotPortedException` is started through `Ported(...)`
+and named in that test's second list as well.
+
+**What the tests hold** (`Tests/BlenderDeployStepsTests.cs`): the steps and their order, each started once; that no step's
+refusal is dropped (`StripParts();` for `if (!StripParts()) return;` builds); which steps may meet what the port leaves to
+Blender by throwing; that no local hides a field; and that a field is set by the first step that names it. 19 planted
+faults each fail a test by name; the unplanted file and three harmless edits pass.
+
+**What was checked** (one-off scripts outside the repository, unless a path is named):
+
+- *Line for line:* the new file was made by a script that moves the old lines by number and stops if one is used twice
+  or not at all. Texts and comments were compared apart from that: every message is the same, and two comment lines were reworded.
+- *Old against new, directly:* the drill's sources compiled twice, with master's file (`86d05edd`) and with the new one.
+  Each run writes down all a caller can see: every public field of the result as bits, which objects are shared, then
+  `ArmAt`, `Finish` and `ProbeAt` and the result after each. The jobs are the 237 deploy fixtures as they are, and with one
+  argument changed at a time, also on top of a job with a fire window, a retarget, a leg scale and a wheel: 54,755 runs,
+  the same in all. So are 432 recoil jobs with arcs so tight that the arm's turn changes sign (149 of them do), and the four recorded
+  conversions whose source is still there.
+- *Is the comparison able to fail?* Nine faults planted in the new file. Eight are seen. The ninth, `current` not set in
+  `Finish`, changes nothing, since the role clips set it before anything reads it. The comparison's first version was
+  blind: it wrote every dictionary down as empty, so it compared no key and no pose, and said "the same" 54,755 times.
+  The planted sign of the arm, which it did not see, gave it away. All numbers here are from the repaired one.
+- *Review:* one independent reader compared old and new and found no change in behaviour. What it found is corrected: two
+  arrays of the bake that lived as long as the result, comments that said too much, a test that refused a step cut in two,
+  and a test that let the decisions-only guard slip behind the bake.
+
+**Limits.** The order of the statements inside a step is not held by the tests, nor that the right value goes into the
+right field; those are for the drill. Nothing was run in the author's editor on screen or in the game. Found on the way and left as it was: a fire
+window has no limit here (Review-Backlog.md).
+
 ### A tiled cell holds the picture's own range
 
 A material whose texture coordinates run over more than 1.5 tiles is *tiled*: the bake maps its whole run linearly

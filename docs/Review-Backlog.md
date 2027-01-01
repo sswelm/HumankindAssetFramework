@@ -1298,9 +1298,9 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
 - **Maintainability**: ~~the static bake's `BuildInner` grew from 635 to 904 lines in ten days~~ (**SPLIT 2026-12-28**:
   `UniversalBaker.StaticBake`, 25 stage methods in a file of its own, 29 real bakes the same from the old code and the
   new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines: **SPLIT 2026-12-30**, 22 stage methods, 45 real
-  cases the same; "The animated bake in named stages"); measured 2026-12-30, the longest methods left are
-  `BlenderDeploy.Decide` (1,370 lines, not listed before; its file is unchanged since 2026-11-09) and the `OnGUI` of the
-  Animation Lab (755) and Model Workshop (661); ~~`OnGUI` of the Model Factory, 809 lines~~ (**SPLIT 2026-12-31**: 38 lines
+  cases the same; "The animated bake in named stages"); ~~`BlenderDeploy.Decide`, 1,370 lines~~ (**SPLIT 2027-01-01**:
+  three classes of steps, the longest method 82 lines; Testing.md, "The deploy conversion in named steps"); the longest
+  methods left are the `OnGUI` of the Animation Lab (755) and Model Workshop (661); ~~`OnGUI` of the Model Factory, 809 lines~~ (**SPLIT 2026-12-31**: 38 lines
   and 18 methods; Testing.md, "The Model Factory window in named sections"); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for
@@ -1308,6 +1308,10 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   (**SPLIT 2026-12-30**: `BlenderVehicleRig.Stage4Run`, 19 stage methods, 385 jobs the same from the old code and the
   new; Testing.md, "The action stage in named stages"); about 119 new tests pin a source LINE (`Assert.Contains`) - the line beside a pinned one
   passes, so a pin is a last guard, never the main one.
+- **A fire window has no limit in the deploy conversion** (found 2027-01-01, older than that; not fixed).
+  `SnapshotFireWindow` in `editor/BlenderDeploy.cs` walks every frame from a segment's start to its end, and the limit of
+  20,000 frames is only asked later, by the role clips. A mistyped end (`9000000`) keeps the editor busy, and Cancel is
+  not asked in between. The limit belongs before the walk; such a job goes to Blender today as well, only later.
 
 ## From the 2026-09-14 critical review (confirmed in source, unfixed)
 

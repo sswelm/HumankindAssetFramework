@@ -869,7 +869,7 @@ public class BlenderDeployTests
         Assert.Equal(r.AfterRecoil[r.Armature.Name], r.AfterBind[r.Armature.Name]);
         // a job whose script exits in the recoil step binds nothing
         var exit = BlenderDeploy.Decide(s.M, "0|24|||||26|34|1|||4|5|1".Split('|'), null, true);
-        Assert.Null(exit.Fallback); Assert.True(exit.ExitAtRecoil); Assert.Empty(exit.Bound); Assert.Empty(exit.BindLog);
+        Assert.Null(exit.Fallback); Assert.True(exit.ExitAtRecoil); Assert.Empty(exit.Bound); Assert.Empty(exit.BindLog); Assert.NotNull(exit.AfterRecoil); Assert.NotNull(exit.ArmAt);
     }
 
     [Fact]
