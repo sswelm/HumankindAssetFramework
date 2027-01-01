@@ -202,21 +202,19 @@ public static partial class GlbDisconnectedParts
         // The ray is bounded to a hair on either side of the face's plane: twice the column's skin. This also lets a
         // covered face keep its winding when another part of its sheet votes to turn; a distant ceiling is not a
         // coplanar front. Alpha-tested and blended faces cannot supply that front in either tree.
-        bool LiesOnAFront(int f) => LiesOnAFront(f, new Vec3 { X = 0, Y = 1, Z = 0 });
+        bool LiesOnAFront(int f) => LiesOnAFront(f, new Vec3 { X = 0, Y = 1, Z = 0 }, null, coplanarFront: false);
 
         // ...and the same question toward any side: a ray along `toward` from a hair behind the face.
-        bool LiesOnAFront(int f, Vec3 toward) => LiesOnAFront(f, toward, null);
-
         // `own`: the group's own faces to ask, null for those as they stood when the direction pass began
-        bool LiesOnAFront(int f, Vec3 toward, TriBvh own)
+        bool LiesOnAFront(int f, Vec3 toward, TriBvh own = null, bool coplanarFront = true)
         {
             Vec3 c = FScale(FAdd(FAdd(P(f, 0), P(f, 1)), P(f, 2)), 1.0 / 3.0);
             EnsureOccluders();
             double hair = 2e-6 * Math.Max(1.0, modelTop - modelBottom);
             if (own == null) own = EnsureOwnFronts();
             Vec3 o = FSub(c, FScale(toward, hair));
-            if (own.Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, null, null, 2 * hair)) return true;
-            return fileCache.RayTree().Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, ownNodeSkip, null, 2 * hair);
+            if (own.Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, null, null, 2 * hair, coplanarFront: coplanarFront)) return true;
+            return fileCache.RayTree().Blocked(o.X, o.Y, o.Z, toward.X, toward.Y, toward.Z, ownNodeSkip, null, 2 * hair, coplanarFront: coplanarFront);
         }
 
         // Does anything of the model, whichever way it is wound, stand between the face's centroid and a far camera in
