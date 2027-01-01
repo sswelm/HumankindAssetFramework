@@ -538,6 +538,46 @@ public static class BakeFeatureTest
                 }
             }
 
+            // ---- PARTS STACKED ON DIFFERENT TILES OF ONE PICTURE (2026-12-31, AtlasTileRules.FoldFaces; the Iowa's
+            //      railings, whose wires went invisible): eight strips, each inside its own tile, over eight tiles of a
+            //      128 px picture. That run is too long for a window; the bake used to squeeze it into two repeats, and
+            //      most strips read another part of the picture. Every strip must show its own. ----
+            foreach (bool alongU in new[] { false, true })
+            {
+                string tag = "stacked" + (alongU ? "u" : "v");
+                string row = "parts stacked on different tiles of a picture each show their own place in it (along " + (alongU ? "U" : "V") + ")";
+                var c = Cfg(tag, WriteStackedSheet(tmp, tag, alongU, 128)); c.materialMode = MaterialMode.Multi;
+                var m = Bake(c, used, out var rStacked);
+                var t = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/" + c.resourceName + "_Atlas.asset");
+                if (m == null || t == null) { Check(res, ref pass, ref fail, row, false, "no mesh or no atlas (" + rStacked.error + ")"); continue; }
+                string fault = StackedSheetFault(m, t, alongU, out bool readable);
+                if (!readable) { Skip(res, row, "baked atlas not CPU-readable"); skip++; }
+                else Check(res, ref pass, ref fail, row, fault == null, fault ?? "all eight strips preserve their mapped colours and cutout");
+            }
+
+            {
+                const string tag = "stackedoutlier";
+                var c = Cfg(tag, WriteStackedSheet(tmp, tag, false, 128, crossingOutlier: true));
+                c.materialMode = MaterialMode.Multi;
+                var m = Bake(c, used, out var rStacked);
+                float ratio = float.NaN;
+                if (m != null)
+                {
+                    float[] positions = StackedSheetPositions(m);
+                    Vector2[] uv = m.uv;
+                    float SpanV(float x)
+                    {
+                        var values = Enumerable.Range(0, uv.Length).Where(i => Mathf.Abs(positions[i] - x) < 0.6f)
+                            .Select(i => uv[i].y).ToArray();
+                        return values.Length < 4 ? float.NaN : values.Max() - values.Min();
+                    }
+                    ratio = SpanV(16f) / SpanV(0.5f);
+                }
+                float expected = (StackedStrips - 0.1f) / 0.9f;
+                Check(res, ref pass, ref fail, "a face excluded from the UV span still prevents folding when it crosses a tile",
+                    Mathf.Abs(ratio - expected) < 0.05f, m == null ? rStacked.error : $"crossing strip to ordinary strip UV span ratio {ratio:0.00}, expected {expected:0.00}");
+            }
+
             // Both height-mapped bakes should pack the same images. The 64 px colour sheet had only one repeat
             // before windows were introduced, even with the tiled source UVs.
             {
@@ -998,6 +1038,84 @@ public static class BakeFeatureTest
         WriteBandPicture(Path.Combine(d, name + "_bands.png"), TiledSheetBands, alongU, side);
         WriteAlbedo(Path.Combine(d, name + "_plain.png"), new Color(0.6f, 0.6f, 0.62f), side);
         return Path.Combine(d, name + ".obj");
+    }
+
+    // The stacked-sheet fixture (see its row): eight unit squares at x 0, 2 .. 14, material `bands`, square k mapped from
+    // 0.05 to 0.95 of tile k - 7 along the bands; and a second material at x 20, so the bake packs an atlas and the
+    // reading can tell a mirrored model.
+    const int StackedStrips = 8;
+    static readonly Color32[] StackedSheetBands = TiledSheetBands.Select((c, i) =>
+        new Color32(c.r, c.g, c.b, (byte)(i == 1 || i == 2 ? 255 : 0))).ToArray();
+
+    static string WriteStackedSheet(string dir, string name, bool alongU, int side, bool crossingOutlier = false)
+    {
+        var d = Path.Combine(dir, name); Directory.CreateDirectory(d);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new StringBuilder();
+        sb.AppendLine("mtllib " + name + ".mtl");
+        void Square(float x, float from, float to, float size = 1f)
+        {
+            foreach (var (dx, dy) in new[] { (0f, 0f), (1f, 0f), (1f, 1f), (0f, 1f) })
+            {
+                float across = dx == 0f ? 0.1f : 0.9f, along = dy == 0f ? from : to;
+                sb.AppendLine(string.Format(inv, "v {0} {1} 0", x + dx * size, dy * size));
+                sb.AppendLine(string.Format(inv, "vt {0} {1}", alongU ? along : across, alongU ? across : along));
+            }
+        }
+        for (int k = 0; k < StackedStrips; k++) Square(2f * k, k - 7 + 0.05f, k - 7 + 0.95f);
+        // The small strip exceeds the span estimator's stretch threshold. The bake still renders it.
+        if (crossingOutlier) Square(16f, -8f, 2f, 0.05f);
+        Square(20f, 0f, 1f);
+        void Faces(int first) { sb.AppendLine($"f {first}/{first} {first + 1}/{first + 1} {first + 2}/{first + 2}"); sb.AppendLine($"f {first}/{first} {first + 2}/{first + 2} {first + 3}/{first + 3}"); }
+        sb.AppendLine("usemtl bands"); for (int k = 0; k < StackedStrips; k++) Faces(4 * k + 1);
+        int next = 4 * StackedStrips + 1;
+        if (crossingOutlier) { Faces(next); next += 4; }
+        sb.AppendLine("usemtl plain"); Faces(next);
+        File.WriteAllText(Path.Combine(d, name + ".obj"), sb.ToString());
+        File.WriteAllText(Path.Combine(d, name + ".mtl"), $"newmtl bands\nmap_Kd {name}_bands.png\nnewmtl plain\nmap_Kd {name}_plain.png\n");
+        WriteBandPicture(Path.Combine(d, name + "_bands.png"), StackedSheetBands, alongU, side);
+        WriteAlbedo(Path.Combine(d, name + "_plain.png"), new Color(0.6f, 0.6f, 0.62f), side);
+        return Path.Combine(d, name + ".obj");
+    }
+
+    static float[] StackedSheetPositions(Mesh mesh)
+    {
+        var b = mesh.bounds;
+        int axis = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
+        var positions = mesh.vertices.Select(p => (p[axis] - b.min[axis]) / b.size[axis] * 21f).ToArray();
+        return positions.Any(x => x > 1.5f && x < 3.5f) ? positions : positions.Select(x => 21f - x).ToArray();
+    }
+
+    // What is wrong with the stacked-sheet fixture's bake, or null: every strip, read at the middle of the picture's four
+    // bands (the baked coordinate rises with the mapped one along a strip).
+    static string StackedSheetFault(Mesh mesh, Texture2D atlas, bool alongU, out bool readable)
+    {
+        readable = false;
+        Color32[] px;
+        try { px = atlas.GetPixels32(); } catch { return null; }
+        if (px.Length == 0) return null;
+        readable = true;
+        Vector2[] uv = mesh.uv;
+        if (uv.Length == 0 || uv.Length != mesh.vertexCount) return "the baked mesh has no texture coordinates";
+        float[] at = StackedSheetPositions(mesh);
+        for (int k = 0; k < StackedStrips; k++)
+        {
+            var mine = Enumerable.Range(0, uv.Length).Where(i => at[i] > 2f * k - 0.5f && at[i] < 2f * k + 1.5f).Select(i => uv[i]).ToArray();
+            if (mine.Length < 4) return $"strip {k} was not found in the baked mesh";
+            Vector2 low = mine.Aggregate(Vector2.Min), high = mine.Aggregate(Vector2.Max);
+            for (int band = 0; band < StackedSheetBands.Length; band++)
+            {
+                float along = ((band + 0.5f) / StackedSheetBands.Length - 0.05f) / 0.9f;
+                var where = alongU ? new Vector2(Mathf.Lerp(low.x, high.x, along), (low.y + high.y) * 0.5f) : new Vector2((low.x + high.x) * 0.5f, Mathf.Lerp(low.y, high.y, along));
+                Color32 texel = px[Mathf.Clamp((int)(where.y * atlas.height), 0, atlas.height - 1) * atlas.width + Mathf.Clamp((int)(where.x * atlas.width), 0, atlas.width - 1)];
+                Color32 want = StackedSheetBands[band];
+                if ((texel.a >= 128) != (want.a >= 128)) return $"strip {k} at band {band} has alpha {texel.a}, expected {want.a}";
+                if (want.a < 128) continue;
+                int off = Mathf.Max(Mathf.Abs(texel.r - want.r), Mathf.Max(Mathf.Abs(texel.g - want.g), Mathf.Abs(texel.b - want.b)));
+                if (off > 60) return $"strip {k} at band {band} shows ({texel.r}, {texel.g}, {texel.b}), {off} off";
+            }
+        }
+        return null;
     }
 
     static void WriteBandPicture(string path, Color32[] bands, bool alongU, int side, (int first, int end) cutoutRows = default)

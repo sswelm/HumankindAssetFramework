@@ -28,6 +28,13 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
     keeps the FBX's opacity and uses the material's own colour.
   - Picking an `.fbx` again whose copy was written before this asks before the copy is replaced. The Vehicle Lab
     and the Model Factory, reading an `.fbx` directly, are unchanged.
+- **Model Factory: railings and other thin see-through parts no longer vanish in the bake** (2026-12-31, a battleship:
+  "after the bake the railing and all the lines become invisible"). One small picture held a single wire, and the
+  ship's rails were laid out on it over 8 repeats, one above the other. The picture was too small to hold that range,
+  so the bake squeezed it: most rails then read its see-through part, and were cut away in the preview and in game.
+  When every face stays within 0.05 of its own tile, the bake folds each face into one copy of the picture. The Console
+  reports `folded face by face` for that axis. This applies to static bakes with source UVs and ordinary atlas cells.
+  **Bake the model again** to get it.
 - **Model Factory: a part keeps its own place in a picture that another part repeats** (2026-12-29, an Sd.Kfz. 251
   half-track: "a texture issue with the dark circles in the final bake, where they get clustered, while in the Vehicle
   Lab it looks fine"). The model's wheels and its track band use one picture, and the band repeats it 1.85 times along
