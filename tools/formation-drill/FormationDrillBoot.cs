@@ -29,6 +29,8 @@ public static class FormationDrillBoot
             rc = (int)Assembly.LoadFrom(work + "/bin/HumankindAssetFramework.Tests.dll").GetType("FormationGameDrill").GetMethod("Run").Invoke(null, new object[] { work, prefab, EditorUtility.IsPersistent(prefab) });
         }
         catch (Exception ex) { File.WriteAllText(work + "/crash.txt", ex.ToString()); }
+        // Unity saves what has changed when it closes, and crashes on a prefab file that holds components of the game
+        if (!AssetDatabase.DeleteAsset("Assets/Formation3D.prefab")) rc = 3;
         EditorApplication.Exit(rc);
     }
 }

@@ -41,7 +41,7 @@ cp "$ROOT/bin/Release/HumankindAssetFramework.dll" "$ROOT/bin/Release/Haf.Schema
 # named as the plugin's InternalsVisibleTo grants: the drill applies the internal hook classes directly
 dotnet "$UNITY/DotNetSdkRoslyn/csc.dll" -nologo -noconfig -nostdlib -langversion:latest -target:library -out:"$WTMP/bin/HumankindAssetFramework.Tests.dll" \
   -r:"$API/mscorlib.dll" -r:"$API/System.dll" -r:"$API/System.Core.dll" -r:"$API/Facades/netstandard.dll" \
-  -r:"$WMANAGED/UnityEngine.CoreModule.dll" -r:"$WMANAGED/Amplitude.Mercury.Data.dll" -r:"$WMANAGED/Amplitude.Framework.dll" -r:"$WMANAGED/Assembly-CSharp.dll" \
+  -r:"$WMANAGED/UnityEngine.dll" -r:"$WMANAGED/UnityEngine.CoreModule.dll" -r:"$WMANAGED/Amplitude.Mercury.Data.dll" -r:"$WMANAGED/Amplitude.Framework.dll" -r:"$WMANAGED/Assembly-CSharp.dll" \
   -r:"$WTMP/bin/HumankindAssetFramework.dll" -r:"$WROOT/References/BepInEx.dll" -r:"$WROOT/References/0Harmony.dll" \
   "$WROOT/tools/formation-drill/FormationGameDrill.cs" > "$TMPD/compile.log" 2>&1
 rc=$?; [ "$rc" -eq 0 ] || { cat "$TMPD/compile.log"; echo 'FAIL — the drill did not compile'; exit 1; }

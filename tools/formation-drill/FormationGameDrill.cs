@@ -1,6 +1,6 @@
 using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Reflection;
 using Amplitude.Mercury; using Amplitude.Mercury.Data; using Amplitude.Mercury.Data.World; using Amplitude.Mercury.Presentation;
-using HarmonyLib; using HumankindAssetFramework; using UnityEngine;
+using HarmonyLib; using HumankindAssetFramework; using UnityEngine; using Application = UnityEngine.Application;
 // Formations of more pawns than the game has places for (Patches/FormationOverridePatch.cs, EnsureInstanceCapacity), on
 // the installed game's own GameObjectPool, Formation3D and FormationHelper, with a real prefab FILE of nine places: Unity
 // treats a file differently from an object in the scene, and that difference was the fault (ten errors at every start
@@ -60,6 +60,7 @@ public static class FormationGameDrill
         o = new StreamWriter(work + "/result.txt");
         Application.logMessageReceived += (text, stack, type) => { if (type != LogType.Log) unity.Add(type + ": " + text); };
         Plugin.Log = new BepInEx.Logging.ManualLogSource("drill"); Plugin.Log.LogEvent += (s, e) => haf.Add(e.Level + ": " + e.Data);
+        AccessTools.Property(typeof(BepInEx.Paths), "ConfigPath").SetValue(null, work); AccessTools.Property(typeof(BepInEx.Paths), "BepInExConfigPath").SetValue(null, work + "/BepInEx.cfg");     // BepInEx's own loader sets these
         var config = new BepInEx.Configuration.ConfigFile(work + "/drill.cfg", true);
         Plugin.VerboseLog = config.Bind("General", "VerboseLog", true);
         Plugin.FormationOverrideOn = config.Bind("Formations", "FormationOverride", true);
