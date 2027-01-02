@@ -167,7 +167,7 @@ run() { echo "STEP $*"; case "$1" in "plugin unit tests"*) echo "CULTURE_VARS=[$
 run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
 '''
         unity_labels = ("Animation Lab previews (Unity)", ".max reader on every .max", "Vehicle Generate in Unity",
-                        "Yield Icons window (Unity)", "parity row verdicts and cancellation")
+                        "Yield Icons window (Unity)", "formations of more than nine pawns", "parity row verdicts and cancellation")
         for mode in ("push", "parity", "unity", "all"):
             self.env["HAF_GATE"] = mode
             self.env["HAF_ORACLE"] = "live"
@@ -187,7 +187,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
                 self.assertEqual("STEP " + label in result.stdout, mode == "unity", result.stdout)
             if mode == "unity":
                 step_lines = [line for line in result.stdout.splitlines() if line.startswith("STEP ")]
-                self.assertEqual(len(step_lines), 20, result.stdout)
+                self.assertEqual(len(step_lines), 21, result.stdout)
                 for line in step_lines:
                     self.assertIn("LANE " + line[5:].split(" (")[0], result.stdout)
                 self.assertRegex(result.stdout, r"STEP parity row verdicts[^\n]*parity_row_unity_drill\.sh --self-test\n")
