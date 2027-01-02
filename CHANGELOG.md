@@ -10,6 +10,19 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Two errors of our own at every start of the game are gone (2027-01-01; not yet seen in the game).** The first recording of the
+  Game Flight Recorder listed what the log had been saying all along. Ten times *Cannot instantiate objects with a parent which
+  is persistent*: HAF added places for formations of more than nine pawns to the game's template, which Unity refuses. Each unit
+  now gets the extra places itself, when its formation needs them; see [Formations](docs/Formations.md#the-9-story-the-vanilla-dummy-pool-ceiling).
+  Eight times *a normal and its tangent have an incorrect angle*: the corners of a district's foundation. It takes a
+  re-bake of the district to go away.
+- **The warnings that were no warnings are gone from the log (2027-01-01; not yet seen in the game).** More than a hundred lines
+  in every game said nothing that needed attention, and hid what did. Most came from Harmony: for every field of the game that was
+  first looked up as a property, and for every part of a district that was asked for the fields of other parts. An independent
+  people that is called after a nation is no longer reported as that nation sharing its colours with the other independents.
+  A pawn definition without a number (`Era2_Common_Lembos`) is a name like any other. What an author chose is information now, not a
+  warning: a formation replaced in the Formation Override window, a switched-off era grid, a technology in the Tech Requires
+  All list with one prerequisite. A link for one unit that changes a formation of others is still a warning.
 - **Every push now runs the map view and rotation drill (2027-01-01).** The saved map view, free rotation and the
   turned yield icons hook the game's own camera and renderer, and the drill that holds them ran only in the Unity mode, which a
   person has to start. It is now the last game drill of the push. Two things came with it: `PollListTests` fails when a

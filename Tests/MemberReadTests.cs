@@ -131,5 +131,57 @@ namespace HumankindAssetFramework.Tests
             Assert.Equal(0f, UniversalInject.MemberFloat(h, "Angle", 99f));      // present 0 beats the fallback
             Assert.Equal(99f, UniversalInject.MemberFloat(h, "Gone", 99f));      // absent yields the fallback
         }
+
+        class Below { int hidden = 5; protected int Made => 6; public int Both => 7; internal int Value() => hidden; }
+        class Above : Below { public int Plain = 8; }
+
+        // Harmony writes a line in the log for every property it does not find. Here that is the normal case.
+        [Fact]
+        public void A_field_is_read_without_a_line_in_the_log_and_a_name_that_is_nothing_gets_one()
+        {
+            var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            EventHandler<HarmonyLib.Tools.Logger.LogEventArgs> listen = (o, a) => { if (a.Message.Contains(nameof(Above))) said.Enqueue(a.Message); };
+            var channels = HarmonyLib.Tools.Logger.ChannelFilter;
+            HarmonyLib.Tools.Logger.ChannelFilter = channels | HarmonyLib.Tools.Logger.LogChannel.Warn;      // as in the game: BepInEx shows the warnings
+            HarmonyLib.Tools.Logger.MessageReceived += listen;
+            try
+            {
+                var o = new Above();
+                Assert.Equal(8, UniversalInject.GetMember(o, "Plain"));
+                Assert.Equal(5, UniversalInject.GetMember(o, "hidden"));     // private, in the class below
+                Assert.Equal(6, UniversalInject.GetMember(o, "Made"));
+                Assert.Equal(7, UniversalInject.GetMember(o, "Both"));
+                Assert.Empty(said);
+                Assert.Null(UniversalInject.GetMember(o, "Renamed"));
+                Assert.Contains("Renamed", Assert.Single(said));
+            }
+            finally { HarmonyLib.Tools.Logger.MessageReceived -= listen; HarmonyLib.Tools.Logger.ChannelFilter = channels; }
+        }
+
+        class Node : Below { public int Pairs = 9; }
+
+        // The walk through a district's parts asks every part for the fields of every kind of part.
+        [Fact]
+        public void The_district_walk_finds_what_AccessTools_finds_and_a_miss_gets_no_line_in_the_log()
+        {
+            var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            EventHandler<HarmonyLib.Tools.Logger.LogEventArgs> listen = (o, a) => { if (a.Message.Contains(nameof(Node))) said.Enqueue(a.Message); };
+            var channels = HarmonyLib.Tools.Logger.ChannelFilter;
+            HarmonyLib.Tools.Logger.ChannelFilter = channels | HarmonyLib.Tools.Logger.LogChannel.Warn;
+            HarmonyLib.Tools.Logger.MessageReceived += listen;
+            try
+            {
+                foreach (var name in new[] { "Pairs", "hidden" })       // its own, and a private one of the class below
+                {
+                    Assert.NotNull(DistrictInject.GFA(typeof(Node), name));
+                    Assert.Equal(HarmonyLib.AccessTools.Field(typeof(Node), name), DistrictInject.GFA(typeof(Node), name));
+                }
+                Assert.Null(DistrictInject.GFA(typeof(Node), "levelBuildItems"));
+                Assert.Empty(said);
+                Assert.Null(HarmonyLib.AccessTools.Field(typeof(Node), "levelBuildItems"));
+                Assert.Single(said);                                     // the line this is about
+            }
+            finally { HarmonyLib.Tools.Logger.MessageReceived -= listen; HarmonyLib.Tools.Logger.ChannelFilter = channels; }
+        }
     }
 }

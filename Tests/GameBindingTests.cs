@@ -81,7 +81,7 @@ namespace HumankindAssetFramework.Tests
         public void Cached_ResolvesSimpleName()
         {
             // AccessTools-style simple-name (namespace-less) resolution — the game has a few short-name-only types,
-            // and this is what Hk_FormationPrefabExtend needs (it broke when ResolveType only did full names).
+            // and this is what EntityFactoryControllerSettings needs (a hook broke when ResolveType only did full names).
             Assert.Same(typeof(System.Text.StringBuilder), GameBinding.Cached("StringBuilder"));
         }
 

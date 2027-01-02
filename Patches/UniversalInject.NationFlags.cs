@@ -592,24 +592,7 @@ namespace HumankindAssetFramework
                 var snaps = GameBinding.InteropSnapshots;
                 var game = snaps == null ? null : AccessTools.Field(snaps, "GameSnapshot")?.GetValue(null);
                 var data = game == null ? null : GetMember(game, "PresentationData");
-                var infos = data == null ? null : GetMember(data, "EmpireInfo") as Array;
-                if (infos == null) { SetNationOwners(null); return; }
-                var owners = new List<NationFlagDescriptors.Owner>(infos.Length);
-                foreach (var info in infos)
-                {
-                    if (info == null) continue;
-                    if (!(GetMember(info, "PrimaryColor") is UnityEngine.Color c1) || !(GetMember(info, "SecondaryColor") is UnityEngine.Color c2) || !(GetMember(info, "TertiaryColor") is UnityEngine.Color c3))
-                    {
-                        SetNationOwners(null);
-                        Plugin.LogOnceWarning("nationflag:colours", "[NationFlag] an empire's colours could not be read (game update?) - no nation flags");
-                        return;
-                    }
-                    owners.Add(new NationFlagDescriptors.Owner
-                    {
-                        Primary = PackOwnerColour(c1), Secondary = PackOwnerColour(c2), Third = PackOwnerColour(c3),
-                        Nation = GetMember(info, "CurrentFactionDefinitionName")?.ToString() ?? "",
-                    });
-                }
+                var owners = data == null ? null : OwnersOf(data);
                 SetNationOwners(owners);
             }
             catch (Exception ex)
@@ -617,6 +600,33 @@ namespace HumankindAssetFramework
                 SetNationOwners(null);
                 Plugin.LogOnceWarning("nationflag:owners", "[NationFlag] the empires could not be read (logged once): " + ex.Message);
             }
+        }
+
+        /// <summary>The colours and the nation of every empire, as the game's presentation has them; null when they cannot be read.
+        /// The independent peoples come after the players' empires. All of them wear one colour set, also one that is called after a
+        /// nation (`Civilization_Era5_BritishEmpire`): that name is no claim on the flag, and no nation on the colours of the other independents.</summary>
+        internal static List<NationFlagDescriptors.Owner> OwnersOf(object data)
+        {
+            var infos = GetMember(data, "EmpireInfo") as Array;
+            if (infos == null) return null;
+            int nations = MemberInt(data, "NumberOfMajorEmpires", int.MaxValue);
+            var owners = new List<NationFlagDescriptors.Owner>(infos.Length);
+            for (int i = 0; i < infos.Length; i++)
+            {
+                object info = infos.GetValue(i);
+                if (info == null) continue;
+                if (!(GetMember(info, "PrimaryColor") is UnityEngine.Color c1) || !(GetMember(info, "SecondaryColor") is UnityEngine.Color c2) || !(GetMember(info, "TertiaryColor") is UnityEngine.Color c3))
+                {
+                    Plugin.LogOnceWarning("nationflag:colours", "[NationFlag] an empire's colours could not be read (game update?) - no nation flags");
+                    return null;
+                }
+                owners.Add(new NationFlagDescriptors.Owner
+                {
+                    Primary = PackOwnerColour(c1), Secondary = PackOwnerColour(c2), Third = PackOwnerColour(c3),
+                    Nation = i < nations ? GetMember(info, "CurrentFactionDefinitionName")?.ToString() ?? "" : "",
+                });
+            }
+            return owners;
         }
 
         /// <summary>The empires as read from the game: whose colours are whose, and a number for each nation.</summary>

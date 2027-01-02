@@ -349,7 +349,9 @@ namespace HumankindAssetFramework
                 // NOTES in haf_load_report.txt (and a warning each); the tables themselves are unchanged in shape.
                 var tuning = PackTuning.Parse(packs.Select(p => new KeyValuePair<string, string>(p.modId, p.text)).ToList());
                 foreach (var w in tuning.Warnings) Plugin.Log.LogWarning("[Resize] " + w);
-                foreach (var n in tuning.Notes) Plugin.Log.LogWarning("[Resize] cross-pack: " + n);
+                foreach (var n in tuning.Notes)
+                    if (tuning.Chosen.Contains(n)) Plugin.Log.LogInfo("[Resize] " + n);
+                    else Plugin.Log.LogWarning("[Resize] cross-pack: " + n);
                 resolution.AddRange(tuning.Notes.Select(n => "TUNING: " + n));
                 unitScaleRules.Clear(); unitScaleRules.AddRange(tuning.ScaleRules);
                 eraGridRows.Clear(); foreach (var kv in tuning.EraGridRows) eraGridRows[kv.Key] = kv.Value;

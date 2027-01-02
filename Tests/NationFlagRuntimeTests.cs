@@ -702,5 +702,23 @@ namespace HumankindAssetFramework.Tests
             Owners((DutchColours, Dutch));
             Assert.NotEqual(BaseDesc, Pawn(pm2, e2, DutchColours));
         }
+
+        class FakeEmpire { public UnityEngine.Color PrimaryColor, SecondaryColor, TertiaryColor; public string CurrentFactionDefinitionName; }
+        class FakeGame { public FakeEmpire[] EmpireInfo; public int NumberOfMajorEmpires; }
+
+        [Fact]
+        public void An_independent_people_called_after_a_nation_does_not_claim_its_flag()
+        {
+            FakeEmpire Empire(float red, string nation) { var c = new UnityEngine.Color(red, 0, 0, 1); return new FakeEmpire { PrimaryColor = c, SecondaryColor = c, TertiaryColor = c, CurrentFactionDefinitionName = nation }; }
+            // as in a game of turn 180: two of the independent peoples have a nation's name, and all of them the same colours
+            var game = new FakeGame { NumberOfMajorEmpires = 2, EmpireInfo = new[] { Empire(0.1f, Dutch), Empire(0.2f, "Civilization_Era6_USSR"), Empire(0.9f, "IndependentPeople_Era1_Olmecs"), Empire(0.9f, Dutch), null, Empire(0.9f, "Civilization_Era5_Mexico") } };
+            var owners = UniversalInject.OwnersOf(game);
+            Assert.Equal(new[] { Dutch, "Civilization_Era6_USSR", "", "", "" }, owners.Select(o => o.Nation));
+            Assert.Empty(NationFlagDescriptors.BuildOwners(owners).Shared);
+
+            game.EmpireInfo[1] = Empire(0.9f, "Civilization_Era6_USSR");      // a player's empire in the independents' colours: still said
+            Assert.Contains("Civilization_Era6_USSR", NationFlagDescriptors.BuildOwners(UniversalInject.OwnersOf(game)).Shared);
+            Assert.Null(UniversalInject.OwnersOf(new object()));
+        }
     }
 }

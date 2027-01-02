@@ -5,6 +5,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 
 ## 0.5.7 — unreleased
 
+- **District Factory: a foundation no longer makes the game log eight errors at every start** (*a normal and its
+  tangent have an incorrect angle*, one for each corner of the block). Bake the district again and rebuild the mod to be rid of
+  them; nothing changes in how it looks (2027-01-01).
 - **Vehicle Lab: a reduced surface can keep its texture in place** (2027-01-01, on the USS Iowa: "large detailed texture
   map on a surface that get reduced in vertices tend to get distorted quite ugly"). Each reduce dial in **Vertices control** has a new
   **texture** box (**All** and **None** above the dials). A ticked group is cut with a method that counts how far the picture slides and

@@ -105,4 +105,15 @@ public class PackTuningTests
         var r = UniversalInject.PackTuning.Parse(new[] { P("a", "{}"), P("b", null) });
         Assert.Empty(r.ScaleRules); Assert.Empty(r.EraGridRows); Assert.Empty(r.FormationBySize); Assert.Empty(r.Notes); Assert.Empty(r.Warnings);
     }
+
+    [Fact]
+    public void A_switched_off_grid_is_the_author_s_choice_and_an_override_by_another_pack_is_not()
+    {
+        var r = UniversalInject.PackTuning.Parse(new[] {
+            P("a", "{\"formationThresholds\":[{\"threshold\":1.0,\"formation\":\"Line\"}],\"eraGrid\":[{\"unitEra\":1,\"scales\":[1,0.5]}],\"eraGridEnabled\":false}"),
+            P("b", "{\"formationThresholds\":[{\"threshold\":2.0,\"formation\":\"Column\"}]}") });
+        Assert.Equal(2, r.Notes.Count);
+        Assert.Contains("DISABLED", Assert.Single(r.Chosen));
+        Assert.Contains(r.Notes, n => r.Chosen.Contains(n));
+    }
 }

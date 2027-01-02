@@ -219,8 +219,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_PropRegister),           // EXPERIMENTAL: register our prop MeshCollections at AnimationLoad, before pawn resolution (opt-in)
                 typeof(Hk_ProjectileOverride),     // EXPERIMENTAL: re-point a unit's Projectile at our baked ProjectileAsset (kamikaze drone) at AnimationLoad (opt-in)
                 typeof(Hk_MuzzleRelocate),         // muzzleBone: redirect the muzzle-flash bone lookup (donor weapon socket missing on our renamed rig) to OUR bone (2026-07-24)
-                typeof(Hk_FormationPrefabExtend),  // FORMATION axis: grow Formation3DPrefab's dummy pool before the pool clones it, so >9-pawn custom formations fit (2026-07-27)
-                typeof(Hk_FormationInstanceExtend),// FORMATION axis: top up a live pooled Formation3D when its definition outgrows it (belt-and-braces for the prefab surgery) (2026-07-27)
+                typeof(Hk_FormationInstanceExtend),// FORMATION axis: top up a live pooled Formation3D when its definition outgrows it, so >9-pawn formations fit (2026-07-27; since 2027-01-01 the only step: the prefab is left alone)
                 typeof(Hk_FormationSpawnDiag),     // FORMATION axis TEMP diagnostic: log dummies/pawns/health at InstantiatePawns for >9-dummy formations (2026-07-27)
                 typeof(Hk_FormationPawnScale),     // FORMATION axis: per-model Scale from the registry link (pawn root localScale -> GPU TRS) (2026-07-28)
                 typeof(Hk_SandboxSave), typeof(Hk_SandboxLoad),  // FACING PERSIST: capture each army's FormationAngle on save, restore on load (the standard save has no facing) (2026-08-01)
@@ -506,13 +505,13 @@ namespace HumankindAssetFramework
                                   "rebuilds each custom PresentationFormationDefinition at runtime (dummy positions + the six per-orientation " +
                                   "grids), adds it to the live formation database at load, and repoints each linked unit's formation " +
                                   "reference — changing how MANY pawn models the unit displays (pawn count = ceil(health% x dummy count)). " +
-                                  "Also grows the Formation3D dummy pool when a custom formation is bigger than the vanilla prefab allows. " +
+                                  "Also gives a unit the extra places it needs when its custom formation is bigger than the vanilla prefab allows. " +
                                   "No baked assets, fully reversible: remove the registry entry and the game is vanilla on next launch. " +
                                   "Inert when the registry file is absent or empty.");
             FormationReinstantiateOn = Config.Bind("Formations", "FormationReinstantiate", true,
                                   "After the formation override applies, re-run the game's own UpdatePawns on any already-spawned unit of a " +
                                   "repointed type so it rebuilds its pawn grid at the new dummy count. Fixes units (e.g. the player's starting " +
-                                  "units) that spawned DURING load, before the override + Formation3D-prefab growth landed, so they were stuck at " +
+                                  "units) that spawned DURING load, before the override landed, so they were stuck at " +
                                   "the vanilla count. Costs a one-time visible pawn 're-form' pop on those units. Turn off to keep the count units " +
                                   "had when they first rendered.");
 
