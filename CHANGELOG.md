@@ -215,6 +215,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   ([Testing](docs/Testing.md)). Not checked: the window in the editor, a
   Vehicle Lab Generate or a bake of such a shell, a skeleton that changes the model's shape.
 
+- **The deploy conversion in named steps (2027-01-01; no change in behaviour meant, none found).** `BlenderDeploy.Decide`,
+  the 1,370-line method that turns an animated model into a deploying unit, is three classes now: the conversion
+  (24 steps), the recoil (8) and the role clips (7). Its longest method is 82 lines. The old and the new code gave the same
+  result, to the bit, on 54,755 runs and on the four recorded conversions that still have their source. See
+  [Testing.md](docs/Testing.md), "The deploy conversion in named steps".
 - **The Model Workshop window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
   `editor/ModelWorkshopWindow.cs`, one method of 668 lines that draws both the Model Cutter and the Model Fuser, is a
   dozen lines that name the sections; each is a private method, 31 new ones. Tests came first: what the two windows draw
