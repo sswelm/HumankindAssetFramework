@@ -35,6 +35,27 @@ class FbxInputTests(unittest.TestCase):
         self.assertEqual(sources, [])
         self.assertEqual(missing, [])
 
+    def test_throwaway_bakes_are_left_out_and_said(self):
+        factory = self.root / 'Assets/FactorySource'
+        names = ('__smoketest__14of34_fbx_Lembos', '__feat_Fuse', '__convgate__Model', 'Lembos', 'My__smoketest__')
+        for name in names:
+            (factory / name / 'anim').mkdir(parents=True)
+            (factory / name / 'anim' / (name + '_anim.fbx')).write_bytes(b'clip')
+        (self.root / 'Assets/__smoketest__loose.fbx').write_bytes(b'loose')
+        files, sources, missing = collect(self.root)
+        self.assertEqual(files, [(factory / n / 'anim' / (n + '_anim.fbx')).as_posix() for n in ('Lembos', 'My__smoketest__')])
+        self.assertEqual(sources, [])
+        self.assertEqual(len(missing), 1)
+        self.assertIn('3 folder(s) with a throwaway name (__...) left out, NOT drilled', missing[0])
+
+    def test_a_recipe_source_is_drilled_whatever_its_folder_is_called(self):
+        source = self.root / 'Assets/__mine/source.fbx'
+        source.parent.mkdir()
+        source.write_bytes(b'input')
+        self.recipe({'srcFile': str(source)})
+        files, sources, missing = collect(self.root)
+        self.assertEqual((files, sources), ([], [source.as_posix()]))
+
     def test_missing_optional_sources_are_named(self):
         self.recipe({'srcFile': 'missing.fbx', 'srcFile2': 'missing.glb'})
         files, sources, missing = collect(self.root)
