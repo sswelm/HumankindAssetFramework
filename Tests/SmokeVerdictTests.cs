@@ -66,6 +66,21 @@ namespace HumankindAssetFramework.Tests
             Assert.Contains("no unit on the map", reason);
         }
 
+        [Theory]
+        [InlineData("Era6_Common_TankDestroyers_DRILL", "Era6_Common_TankDestroyers_01")]
+        [InlineData("Era6_Common_TankDestroyersX", "Era6_Common_TankDestroyers_01")]
+        [InlineData("Era2_Common_Lembos", null)]                         // a mod's own unit, like nothing that is loaded
+        [InlineData("Era6_Common_TankDestroyers_02", null)]              // numbered: another unit, simply not on the map
+        public void Uninjected_ANameWithoutANumber_NamesTheUnitItResembles_WithoutAVerdict(string pawn, string like)
+        {
+            var e = new ModelEntry { resourceName = "X", pawnDescription = pawn };
+            var seen = new List<string> { "Era6_Common_Tank_01", "Era6_Common_TankDestroyers_01", "Era2_Common_Trireme_01" };
+            var reason = UniversalInject.UninjectedReason(e, seen, Entries(e), out bool mismatch);
+            Assert.False(mismatch);
+            Assert.StartsWith("no unit on the map", reason);
+            if (like == null) Assert.DoesNotContain("wrong name", reason); else Assert.Contains("'" + like + "'", reason);
+        }
+
         [Fact]
         public void Uninjected_WithoutTheEntryList_KeepsTheOldConservativeWording()
         {

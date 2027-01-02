@@ -45,6 +45,28 @@ namespace HumankindAssetFramework
             }
             return null;
         }
+        // The same for a field: AccessTools.Field without its line in the log.
+        static FieldInfo QuietField((Type, string) k)
+        {
+            for (var t = k.Item1; t != null; t = t.BaseType)
+            {
+                var found = t.GetField(k.Item2, AccessTools.all);
+                if (found != null) return found;
+            }
+            return null;
+        }
+        static readonly Func<(Type, string), FieldInfo> probeField = QuietField;
+
+        /// <summary>CachedField for a walk over things of many kinds, which asks each for fields that only some have: a miss is an
+        /// answer there, not a mistake. A renamed field is the catalog's to report (GameBinding), so the name must be in it.</summary>
+        internal static FieldInfo ProbeField(Type t, string name) => fieldCache.GetOrAdd((t, name), probeField);
+
+        /// <summary>GetMember for a diagnostic dump, which tries several names on a thing of unknown kind. Not cached.</summary>
+        static object ProbeMember(object o, string name)
+        {
+            if (o == null) return null;
+            try { var k = (o.GetType(), name); var p = QuietProperty(k); return p != null ? p.GetValue(o) : QuietField(k)?.GetValue(o); } catch { return null; }
+        }
         static readonly Func<(Type, string), FieldInfo> resolveField = k => AccessTools.Field(k.Item1, k.Item2);
         static MemberInfo CachedMember(Type t, string name) => memberCache.GetOrAdd((t, name), resolveMember);
         // internal since 2026-08-23: DistrictInject's recursive Fx-tree walk needs AccessTools' base-type-walking

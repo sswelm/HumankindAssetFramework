@@ -79,7 +79,7 @@ public static class FormationGameDrill
         Check("control: twelve do not", without == "IndexOutOfRangeException", without);
         pool.ReturnObject(f);
 
-        // ==== with it, as the plugin applies it ====
+        // ==== with it (this hook alone; that the plugin lists it is HookListTests') ====
         new Harmony("drill").CreateClassProcessor(typeof(Hk_FormationInstanceExtend)).Patch();
         unity.Clear(); haf.Clear();
         pool = new GameObjectPool<Formation3D>(prefab, 4, parent);

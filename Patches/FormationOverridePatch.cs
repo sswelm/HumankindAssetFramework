@@ -96,12 +96,12 @@ namespace HumankindAssetFramework
         static int lastTryFrame;
         static bool dbWaitLogged;
         // POST-APPLY RE-INSTANTIATION (2026-07-28): a unit that spawned BEFORE the override landed built its pawn grid off
-        // the OLD formation (e.g. 9 dummies) and keeps it — the plugin grows the Formation3D prefab + overwrites the
+        // the OLD formation (e.g. 9 dummies) and keeps it — the plugin overwrites the
         // formation, but an already-spawned unit doesn't rebuild (the AI armies that spawned later got 12; the player's
         // starting Warriors, spawned during load before the override applied, stayed 9). A bundle rebuild can't fix this —
-        // the 9-slot cap is the vanilla Formation3D PREFAB, which only the plugin grows at runtime. So once the override is
+        // the 9-slot cap is the vanilla Formation3D PREFAB; a unit gets more places only when it is formed (EnsureInstanceCapacity). So once the override is
         // applied, force each live unit of a repointed type to re-run the game's own UpdatePawns (ReleasePawns +
-        // InstantiatePawns -> re-inits the formation via the grown prefab -> the full dummy count).
+        // InstantiatePawns -> re-inits the formation, topped up -> the full dummy count).
         static bool appliedAny;                                            // ≥1 entry applied this session — arm re-instantiation
         static int reformScanFrame;                                        // throttle counter for the live-unit scan
         [SessionScoped(Manual = "FormationOverride.OnAnimationLoad")] static readonly HashSet<object> reformed = new HashSet<object>();  // units already re-formed (or logged) this session, once each
@@ -360,7 +360,7 @@ namespace HumankindAssetFramework
 
         // Walk the live armies (same path as UniversalInject's post-load respawn) and, for every unit whose
         // PresentationUnitDefinition matches a repointed entry, re-run the game's own UpdatePawns ONCE so it rebuilds its
-        // pawn grid at the new dummy count (the plugin's Formation3D-prefab growth + formation overwrite are live by now).
+        // pawn grid at the new dummy count (the formation overwrite is live by now).
         // Throttled; idempotent per unit (tracked in `reformed`); skips units already at/above the entry's count (they
         // spawned after the override — re-forming them would be a pointless visible pop).
         static void MaybeReinstantiate()

@@ -89,7 +89,8 @@ also a manual **Re-read** button. If in doubt, delete + recreate the link.
   touch `_Rogue`. If a "Warriors" unit shows the wrong count, confirm which definition it is.
 - **Overwriting a vanilla formation name affects every unit using it.** The plugin overwrites the named formation's
   data in place (the registry is the source of truth), so if you reuse a vanilla name like `Formation_Scatter_Spaced_12`,
-  every unit referencing that name gets your layout. Use a unique name to scope it to one unit. The log warns loudly.
+  every unit referencing that name gets your layout. Use a unique name to scope it to one unit. The
+  log says so; it is a warning when the link is for one unit only.
 
 ## The >9 story (the vanilla dummy-pool ceiling)
 

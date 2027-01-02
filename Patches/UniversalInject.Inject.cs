@@ -442,9 +442,9 @@ namespace HumankindAssetFramework
                         string Probe(object it) =>
                             it as string
                             ?? (it is UnityEngine.Object uo ? uo.name : null)
-                            ?? GetMember(it, "Name") as string
-                            ?? GetMember(it, "BoneName") as string
-                            ?? GetMember(it, "MeshName") as string;
+                            ?? ProbeMember(it, "Name") as string
+                            ?? ProbeMember(it, "BoneName") as string
+                            ?? ProbeMember(it, "MeshName") as string;
                         if (first is string || first is UnityEngine.Object || Probe(first) != null)
                         {
                             var names = new List<string>();
@@ -1442,7 +1442,7 @@ namespace HumankindAssetFramework
                             for (int i = 0; i < a.Length && i < 8; i++)
                             {
                                 var el = a.GetValue(i);
-                                var nm = GetMember(el, "MeshName") ?? GetMember(el, "meshName") ?? GetMember(el, "Name") ?? (el as UnityEngine.Object)?.name;
+                                var nm = ProbeMember(el, "MeshName") ?? ProbeMember(el, "meshName") ?? ProbeMember(el, "Name") ?? (el as UnityEngine.Object)?.name;
                                 parts.Add(nm?.ToString() ?? el?.GetType().Name ?? "null");
                             }
                             disp = $"[{a.Length}] {{{string.Join(", ", parts)}}}";

@@ -604,7 +604,7 @@ namespace HumankindAssetFramework
 
         /// <summary>The colours and the nation of every empire, as the game's presentation has them; null when they cannot be read.
         /// The independent peoples come after the players' empires. All of them wear one colour set, also one that is called after a
-        /// nation (`Civilization_Era5_BritishEmpire`): that name is no claim on the flag, and no collision with the empire itself.</summary>
+        /// nation (`Civilization_Era5_BritishEmpire`): that name is no claim on the flag, and no nation on the colours of the other independents.</summary>
         internal static List<NationFlagDescriptors.Owner> OwnersOf(object data)
         {
             var infos = GetMember(data, "EmpireInfo") as Array;

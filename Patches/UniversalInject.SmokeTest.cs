@@ -265,8 +265,18 @@ namespace HumankindAssetFramework
                 mismatch = true;
                 return $"pawnDescription '{pd}' matches NOTHING the game loaded — it loaded '{nearest}', which '{pd}' only extends (stray suffix '{pd.Substring(nearest.Length)}'?) — fix pawnDescription; the unit renders as its donor";
             }
-            return "no unit on the map this session";
+            // A name without a number may be a mod's own (Era2_Common_Lembos), so the pre-flight says nothing of it. Say here which
+            // unit of the game it resembles, without a verdict: Era6_Common_TankDestroyers_X beside Era6_Common_TankDestroyers_01.
+            string like = null;
+            if (!NumberAtEnd.IsMatch(pd))
+                foreach (var n in seenAddonNames)
+                {
+                    string bare = NumberAtEnd.Replace(n, "");
+                    if (bare.Length < n.Length && pd.StartsWith(bare, StringComparison.OrdinalIgnoreCase) && (like == null || n.Length > like.Length)) like = n;
+                }
+            return "no unit on the map this session" + (like == null ? "" : $" (or a wrong name: '{pd}' does not match the '{like}' the game loaded)");
         }
+        static readonly System.Text.RegularExpressions.Regex NumberAtEnd = new System.Text.RegularExpressions.Regex("_[0-9]{2}$");
 
         internal static void GatherEntryFacts(ModelEntry e, SmokeFacts f) => GatherEntryFacts(e, f, null, null);
         internal static void GatherEntryFacts(ModelEntry e, SmokeFacts f, ICollection<string> seenAddonNames) => GatherEntryFacts(e, f, seenAddonNames, null);

@@ -157,5 +157,31 @@ namespace HumankindAssetFramework.Tests
             }
             finally { HarmonyLib.Tools.Logger.MessageReceived -= listen; HarmonyLib.Tools.Logger.ChannelFilter = channels; }
         }
+
+        class Node : Below { public int Pairs = 9; }
+
+        // The walk through a district's parts asks every part for the fields of every kind of part.
+        [Fact]
+        public void The_district_walk_finds_what_AccessTools_finds_and_a_miss_gets_no_line_in_the_log()
+        {
+            var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            EventHandler<HarmonyLib.Tools.Logger.LogEventArgs> listen = (o, a) => { if (a.Message.Contains(nameof(Node))) said.Enqueue(a.Message); };
+            var channels = HarmonyLib.Tools.Logger.ChannelFilter;
+            HarmonyLib.Tools.Logger.ChannelFilter = channels | HarmonyLib.Tools.Logger.LogChannel.Warn;
+            HarmonyLib.Tools.Logger.MessageReceived += listen;
+            try
+            {
+                foreach (var name in new[] { "Pairs", "hidden" })       // its own, and a private one of the class below
+                {
+                    Assert.NotNull(DistrictInject.GFA(typeof(Node), name));
+                    Assert.Equal(HarmonyLib.AccessTools.Field(typeof(Node), name), DistrictInject.GFA(typeof(Node), name));
+                }
+                Assert.Null(DistrictInject.GFA(typeof(Node), "levelBuildItems"));
+                Assert.Empty(said);
+                Assert.Null(HarmonyLib.AccessTools.Field(typeof(Node), "levelBuildItems"));
+                Assert.Single(said);                                     // the line this is about
+            }
+            finally { HarmonyLib.Tools.Logger.MessageReceived -= listen; HarmonyLib.Tools.Logger.ChannelFilter = channels; }
+        }
     }
 }

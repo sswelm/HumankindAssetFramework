@@ -16,9 +16,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   now gets the extra places itself, when its formation needs them; see [Formations](docs/Formations.md#the-9-story-the-vanilla-dummy-pool-ceiling).
   Eight times *a normal and its tangent have an incorrect angle*: the corners of a district's foundation. It takes a
   re-bake of the district to go away.
-- **The warnings that were no warnings are gone from the log (2027-01-01; not yet seen in the game).** About ninety lines at every start
-  said nothing that needed attention, and hid what did. Some seventy came from Harmony, for every field of the game that was
-  first looked up as a property. An independent people that is called after a nation no longer "shares its colours" with the nation itself.
+- **The warnings that were no warnings are gone from the log (2027-01-01; not yet seen in the game).** More than a hundred lines
+  in every game said nothing that needed attention, and hid what did. Most came from Harmony: for every field of the game that was
+  first looked up as a property, and for every part of a district that was asked for the fields of other parts. An independent
+  people that is called after a nation is no longer reported as that nation sharing its colours with the other independents.
   A pawn definition without a number (`Era2_Common_Lembos`) is a name like any other. What an author chose is information now, not a
   warning: a formation replaced in the Formation Override window, a switched-off era grid, a technology in the Tech Requires
   All list with one prerequisite. A link for one unit that changes a formation of others is still a warning.

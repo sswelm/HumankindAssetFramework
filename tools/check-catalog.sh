@@ -150,7 +150,7 @@ EOF
 # ---- HELPERS: every HAF helper that takes a game MEMBER NAME as its string argument (2026-09-14, one place) ----
 # The alternation the extractor uses is built from this list. Bare names are word-anchored so `Int(` does not match
 # `ToInt32(`; the Harmony/BCL accessor shapes are appended verbatim.
-HELPERS="GetMember SetMember GetMemberOrNull CallMethod CachedField CachedProp GFA GF Mem Member Int
+HELPERS="GetMember SetMember GetMemberOrNull CallMethod CachedField ProbeField ProbeMember CachedProp GFA GF Mem Member Int
          MemberBool MemberFloat MemberInt MemberLong MemberUInt TryMemberFloat TryMemberLong TryMemberInt TryMemberUInt TryMemberULong
          BumpIntField SetIntField ScaleTrsTranslation SetFreshElementReference DumpMatrices InvokeNoArg"
 # (object, string …) helpers whose body reaches a reader but whose string is NOT a member name. Their own by-name

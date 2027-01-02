@@ -505,13 +505,13 @@ namespace HumankindAssetFramework
                                   "rebuilds each custom PresentationFormationDefinition at runtime (dummy positions + the six per-orientation " +
                                   "grids), adds it to the live formation database at load, and repoints each linked unit's formation " +
                                   "reference — changing how MANY pawn models the unit displays (pawn count = ceil(health% x dummy count)). " +
-                                  "Also grows the Formation3D dummy pool when a custom formation is bigger than the vanilla prefab allows. " +
+                                  "Also gives a unit the extra places it needs when its custom formation is bigger than the vanilla prefab allows. " +
                                   "No baked assets, fully reversible: remove the registry entry and the game is vanilla on next launch. " +
                                   "Inert when the registry file is absent or empty.");
             FormationReinstantiateOn = Config.Bind("Formations", "FormationReinstantiate", true,
                                   "After the formation override applies, re-run the game's own UpdatePawns on any already-spawned unit of a " +
                                   "repointed type so it rebuilds its pawn grid at the new dummy count. Fixes units (e.g. the player's starting " +
-                                  "units) that spawned DURING load, before the override + Formation3D-prefab growth landed, so they were stuck at " +
+                                  "units) that spawned DURING load, before the override landed, so they were stuck at " +
                                   "the vanilla count. Costs a one-time visible pawn 're-form' pop on those units. Turn off to keep the count units " +
                                   "had when they first rendered.");
 

@@ -474,9 +474,9 @@ namespace HumankindAssetFramework
         //   Why not just swap in GF? Because it is not the same lookup: GF is Type.GetField, which does NOT see a
         //   PRIVATE field inherited from a base type, while AccessTools.Field walks the hierarchy and does. Swapping
         //   would silently change which nodes the descent can see — the exact thing being debugged. So the fix keeps
-        //   AccessTools' resolution EXACTLY and only memoizes it: identical FieldInfo, one dict hit on a repeat, and
-        //   the HarmonyX warning fires at most once per (type, member) per process instead of once per visit.
-        internal static FieldInfo GFA(Type t, string n) => UniversalInject.CachedField(t, n);
+        //   AccessTools' resolution EXACTLY and memoizes it: identical FieldInfo, one dict hit on a repeat. Since
+        //   2027-01-02 without the HarmonyX warning too: once per (type, member) was still some forty lines a game.
+        internal static FieldInfo GFA(Type t, string n) => UniversalInject.ProbeField(t, n);
         static void CollectLeaves(object mat, List<object> outLeaves, int depth, HashSet<object> visited)
         {
             if (mat == null || depth > 8 || !visited.Add(mat)) return;
