@@ -10,6 +10,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A unit without a second shell bombards with its normal one (2027-01-01, user, on ENC's mortar; the error is gone in the game).**
+  A pawn definition has one shell for a battle and a second one for a bombardment on the map, and there is a definition per culture. ENC
+  gave the mortar the Bombard ability and the second shell on one definition only. The game then launched nothing and threw a
+  `NullReferenceException` every frame from that shot on. HAF now lends such a unit its normal shell while the game
+  prepares the strike, and a strike without any shell is not launched. Units that have a second shell are untouched. See
+  [Projectiles](docs/Projectiles.md#two-shells-a-battle-and-a-map-bombardment).
 - **Every push now runs the map view and rotation drill (2027-01-01).** The saved map view, free rotation and the
   turned yield icons hook the game's own camera and renderer, and the drill that holds them ran only in the Unity mode, which a
   person has to start. It is now the last game drill of the push. Two things came with it: `PollListTests` fails when a

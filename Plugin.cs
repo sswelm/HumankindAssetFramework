@@ -228,6 +228,7 @@ namespace HumankindAssetFramework
                 typeof(Hk_CameraMatrixBound), typeof(Hk_CameraMatrixBoundPlain), typeof(Hk_IconPassFetched),  // ICON TURN: the tile yield icons turn with a turned map (CameraIconTurn.cs, 2026-12-29)
                 typeof(Hk_ArtilleryAimPrep),  // BATTLE TURN: arm the strike's aim overrides + ONE shared release clock before flip/teleport/schedules — keeps anim, sound, smoke, shell in lockstep (2026-08-05)
                 typeof(Hk_ArtilleryLaunchPose), // BATTLE TURN: re-capture + re-aim the shell's spawn pose at FIRE time (vanilla captures it pre-pivot; the transform never turns with the eased model) (2026-08-05)
+                typeof(Hk_StrikeShellLend),   // MAP BOMBARD: a unit whose pawn definition has no second shell bombards with its normal one (vanilla launches a null shell and then throws every frame) (2027-01-01)
                 typeof(Hk_ArtilleryHold),     // BATTLE TURN (verified): MAP BOMBARD — add the striker's remaining turn-ease time to the artillery launch/hit schedules (2026-08-05, docs/Turn-Ease.md)
                 typeof(Hk_BombardAnimHold),   // BATTLE TURN (verified): defer the bombard's TeleportToSimpleAttack so the donor muzzle flash + shot SOUND also wait for the turn (2026-08-05)
                 typeof(Hk_BattleHullAim),     // BATTLE TURN: arm the aim override for OUR turretless land/ship models when a battle volley is choreographed — vanilla never hull-aims vehicles (2026-08-06)
