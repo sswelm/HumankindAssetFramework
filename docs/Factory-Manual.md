@@ -440,6 +440,8 @@ their settings and work together**:
   unit buffer (F8, *GPU mesh buffer*). The baked files stay in the mod. No re-bake: **Save settings**, then restart
   the game; untick and save to bring it back. The same switch as the Animation Lab's *Disable override*. The game's
   log and `haf_load_report.txt` name the models that are off; the F8 Units table does not list them.
+  To keep a model and give its room free only in games without its unit, see
+  [LoadOnFirstUse](Vertex-Budget.md#load-a-model-when-its-unit-first-appears-loadonfirstuse).
 - **Hide donor meshes** *(Pick)* — comma-separated name substrings of the **donor unit's extra parts** to hide (e.g. a
   leftover rotor). **Pick** reads the donor fragment names the plugin logged to `BepInEx\LogOutput.log` — so **launch the
   game once** with the model injected, then Pick. Runtime-only (takes effect on reload, no re-bake). *Can't* hide a

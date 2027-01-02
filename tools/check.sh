@@ -557,6 +557,7 @@ push_step run_lane "exit status (no gate script reads a status from the end of a
 # (until 2027-01-01). Uses the Unity compiler and reference assemblies. SKIP without the project.
 push_step run_bg "Workshop golden drill (the Bake Tests' Workshop row outside Unity: split, tear and fuse recipe GLBs against their goldens; changed inputs are not judged; SKIP without the project)" env HAF_EDITOR_ROOT="$ROOT" bash "$ROOT/tools/workshop_golden_drill.sh" --gate
 push_step run_lane "Workshop golden drill self-test (stand-in sources: four at once say what one after another says; a source that fails, crashes, ends silently, is killed or is moved after its verdict is never lost)" bash "$ROOT/tools/workshop_golden_drill.sh" --self-test
+push_step run_lane "Unity recent projects tests (a drill's temporary project leaves Unity Hub's list and nothing else does, on a registry key of the test's own)" python "$ROOT/Tests/test_unity_recent_projects.py"
 # The game drill's own statuses, without the game: a missing folder is a SKIP and never a PASS, a folder that is not the
 # game's is a FAIL that names it, every pass sets its own stage (the second review of PR #312: none of it was tested).
 push_step run_lane "TechRequireAll drill script tests (a missing game is a SKIP, a wrong folder a named FAIL, every pass sets its stage)" python "$ROOT/Tests/test_tech_drill_script.py"
@@ -622,8 +623,20 @@ push_step run_lane "tech card image game drill (the tech screen's card image hoo
 # when either the game or the Unity editor is missing. After the card image drill on the same lane: both build the
 # plugin, and never at once.
 push_step run_lane "naval stealth game drill (the naval and air detection values against the installed game's assemblies on Unity's Mono: the game's turn pass takes the naval value from a submarine, the air one from a stealth plane and the regular one from a spy, a unit's own line, a mixed army, a city's infrastructure, another empire leading, no file is vanilla; SKIP without the game or the Unity editor)" bash "$ROOT/tools/naval_stealth_game_drill.sh"
+# A MODEL'S MESHES STORED WHEN ITS UNIT APPEARS (2027-01-01, [Buffers] LoadOnFirstUse). The unit suite holds the
+# bookkeeping (LazyMeshes); this runs the hooks inside the game's own registration, load, unload and upload code. Near
+# the end of the lane: it builds the plugin like the drills beside it.
+push_step run_lane "load on first use game drill (the mesh hooks against the installed game's assemblies on Unity's Mono: a held model gets its skeleton number and no mesh, its unit's appearance stores the meshes, the game's own skeletons and props are untouched, a second game in one run; SKIP without the game or the Unity editor)" bash "$ROOT/tools/lazy_meshes_game_drill.sh"
+# THE CAMERA AND YIELD ICON HOOKS AGAINST THE GAME'S OWN CODE (on the push since 2027-01-01; until then in the Unity mode, which
+# only a person starts). The unit suite holds the geometry and the side-file; the hooks - the view kept over save, quit and load,
+# free map rotation, the icons turned with the map - run only here, on the game's camera code with a real Camera. A review of
+# 2027-01-01 planted faults in them: the unit suite passed, this drill failed by name. It boots Unity on a
+# temporary project, takes that project out of Unity Hub's list again, and SKIPs without the game or the editor. Last on the
+# lane: it builds the plugin like the drills before it.
+push_step run_lane "map view and rotation game drill (the camera and yield icon hooks against the installed game's assemblies in a temporary Unity project: the view comes back after save, quit and load, a full circle, face north, a cinematic, the icons turn along; SKIP without the game or the Unity editor)" bash "$ROOT/tools/camera_view_game_drill.sh"
 
 # ==== THE UNITY MODE (HAF_GATE=unity; 2026-12-21, review 8) ====
+# (The map view drill moved from here to the push on 2027-01-01.)
 # Twenty Unity drills and the .max reader drill ran only when someone typed their names: review 8 found 21 of 45 drills
 # wired to no gate, five of the eight that month's features added among them, and planted defects that only those
 # drills would have failed. They are too slow and too heavy for the push (each boots Unity on a throwaway project; the
@@ -635,7 +648,6 @@ push_step run_lane "naval stealth game drill (the naval and air detection values
 unity_step run_lane "Animation Lab previews (Unity)" bash "$ROOT/tools/animationlab_unity_drill.sh"
 unity_step run_lane "bake commit safety on real files (Unity)" bash "$ROOT/tools/bake_commit_unity_drill.sh"
 unity_step run_lane "Bake Tests runner kernel (Unity)" bash "$ROOT/tools/bake_tests_kernel_unity_drill.sh"
-unity_step run_lane "map view persistence against the game's assemblies (Unity's Mono; SKIP without the game)" bash "$ROOT/tools/camera_view_game_drill.sh"
 unity_step run_lane "definition lists and their caches (Unity)" bash "$ROOT/tools/definition_caches_unity_drill.sh"
 unity_step run_lane "empire flag tint bake step (Unity)" bash "$ROOT/tools/flag_tint_unity_drill.sh"
 unity_step run_lane ".max reader on every .max of HAF_MAX_ROOTS (SKIP without them)" bash "$ROOT/tools/max_drill.sh"
