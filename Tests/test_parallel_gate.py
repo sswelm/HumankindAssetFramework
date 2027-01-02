@@ -179,7 +179,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             self.assertEqual(result.returncode, 0, result.stderr)
             mark = f"{blender.stat().st_size} {int(blender.stat().st_mtime)}" if mode in ("parity", "all") else ""
             self.assertIn(f"BLENDER_MARK=[{mark}]", result.stdout)
-            for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "exit status"):
+            for label in ("plugin build", "plugin unit tests", "native kernels drill", "TechRequireAll game drill", "yield cluster game drill", "tech link game drill", "map view and rotation game drill", "exit status"):
                 self.assertEqual("STEP " + label in result.stdout, mode in ("push", "all"), result.stdout)
             # the Unity mode (review 8): its own steps only, every one on the lane (one Unity editor at a time), and in no
             # other mode - "all" is push and parity, not the hour of Unity drills
@@ -187,7 +187,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
                 self.assertEqual("STEP " + label in result.stdout, mode == "unity", result.stdout)
             if mode == "unity":
                 step_lines = [line for line in result.stdout.splitlines() if line.startswith("STEP ")]
-                self.assertEqual(len(step_lines), 21, result.stdout)
+                self.assertEqual(len(step_lines), 20, result.stdout)
                 for line in step_lines:
                     self.assertIn("LANE " + line[5:].split(" (")[0], result.stdout)
                 self.assertRegex(result.stdout, r"STEP parity row verdicts[^\n]*parity_row_unity_drill\.sh --self-test\n")
@@ -207,7 +207,7 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
             # started beside the drills, the first built the project at the same moment as the buffer hook drill (the
             # review of PR #312), and two of them at once would do the same to each other.
             if mode in ("push", "all"):
-                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-5:]
+                tail = [line for line in result.stdout.splitlines() if line.startswith("STEP ")][-7:]
                 self.assertTrue(tail[0].startswith("STEP TechRequireAll game drill"), tail[0])
                 self.assertRegex(tail[0], r"\) bash \S+/tools/tech_requires_all_game_drill\.sh$")   # the label, then exactly this command
                 self.assertIn("LANE TechRequireAll game drill", result.stdout)
@@ -223,6 +223,12 @@ run_bg() { run "$@"; }; run_lane() { echo "LANE $1"; run "$@"; }
                 self.assertTrue(tail[4].startswith("STEP naval stealth game drill"), tail[4])
                 self.assertRegex(tail[4], r"\) bash \S+/tools/naval_stealth_game_drill\.sh$")
                 self.assertIn("LANE naval stealth game drill", result.stdout)
+                self.assertTrue(tail[5].startswith("STEP load on first use game drill"), tail[5])
+                self.assertRegex(tail[5], r"\) bash \S+/tools/lazy_meshes_game_drill\.sh$")
+                self.assertIn("LANE load on first use game drill", result.stdout)
+                self.assertTrue(tail[6].startswith("STEP map view and rotation game drill"), tail[6])
+                self.assertRegex(tail[6], r"\) bash \S+/tools/camera_view_game_drill\.sh$")
+                self.assertIn("LANE map view and rotation game drill", result.stdout)
 
     def test_gate_stop_request_signals_the_shell_before_it_takes_a_lock(self):
         self.env["HAF_GATE_CANCEL_FILE"] = (self.path / "cancel").as_posix()

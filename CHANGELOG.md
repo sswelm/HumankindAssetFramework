@@ -10,6 +10,20 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Every push now runs the map view and rotation drill (2027-01-01).** The saved map view, free rotation and the
+  turned yield icons hook the game's own camera and renderer, and the drill that holds them ran only in the Unity mode, which a
+  person has to start. It is now the last game drill of the push. Two things came with it: `PollListTests` fails when a
+  per-frame poll loses its line in `Plugin.Update` (the drill calls the polls itself, and the unit suite passed without
+  the line), and the drills that open Unity on every push now take their temporary project out of Unity Hub's list of recent
+  projects. See [Testing](docs/Testing.md).
+- **A model can wait for its unit before it takes room on the GPU (2027-01-01; two short runs in the game, 42 % of the buffer filled where it was 91 %; a
+  unit type that first appears during play not seen yet).** The pawn layer's index buffer ends at 16,777,216 and gives no room back during a game, and every model of the pack was stored at start. In one late game 45 of
+  78 models had no unit on the map and took 49 % of it. `[Buffers] LoadOnFirstUse` (off by default) registers a model with its
+  skeleton alone and stores its meshes when its unit first appears; the log gives the milliseconds that costs. Leaving out the
+  game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. A review after the merge found that the models seen in one game were stored
+  again at the start of the next one in the same run; they now wait again when the game is left (not seen in the game yet). The warning
+  about a full buffer now names the setting, and a failed smoke test says how many models wait. See
+  [Vertex-Budget](docs/Vertex-Budget.md#load-a-model-when-its-unit-first-appears-loadonfirstuse).
 - **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01).** The reduce dials
   used Blender's collapse, which weighs the shape alone: on a flat hull every vertex is free, so the plating lines were
   dragged out of place. With a dial's **texture** box ticked, that group is cut with HAF's own collapse instead
@@ -197,10 +211,10 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   the window draws. See
   [Testing.md](docs/Testing.md), "The Animation Lab window in named sections".
 - **The Model Workshop window in named sections (2027-01-01; no change in behaviour meant, none found).** `OnGUI` of
-  `editor/ModelWorkshopWindow.cs`, one method of 660 lines that draws both the Model Cutter and the Model Fuser, is a
-  dozen lines that name the sections; each is a private method, 30 new ones. Tests came first: what the two windows draw
-  is kept as a list, as the Model Factory's is, and new tests hold that everything that writes a model by the rows first
-  asks whether they still describe the file. See [Testing.md](docs/Testing.md), "The Model Workshop window in named
+  `editor/ModelWorkshopWindow.cs`, one method of 668 lines that draws both the Model Cutter and the Model Fuser, is a
+  dozen lines that name the sections; each is a private method, 31 new ones. Tests came first: what the two windows draw
+  is kept as a list, as the Model Factory's is, and new tests hold that Split, Fuse, Cut and the marks buttons first ask
+  whether the rows still describe the file (all but Load marks, which never did). See [Testing.md](docs/Testing.md), "The Model Workshop window in named
   sections".
 - **The Model Factory window in named sections (2026-12-31; no change in behaviour meant, none found).** `OnGUI` of
   `editor/ModelFactoryWindow.cs`, one method of 809 lines, is 38 lines that name the window's rows and sections; each is

@@ -397,6 +397,66 @@ namespace HumankindAssetFramework
         }
     }
 
+    // [Buffers] LoadOnFirstUse: a held skeleton is numbered without storing its meshes (LazyMeshes.cs has the reasons).
+    // Applied always, inert while nothing is held; a failure lets the game load the skeleton as it always did.
+    [HarmonyPatch]
+    internal static class Hk_LazyMeshes
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.SkeletonAsset;   // DeclaredMethod: Skeleton's own override, not the MeshCollection.Load below it that props use
+            return t != null ? AccessTools.DeclaredMethod(t, "Load") : null;
+        }
+        static bool Prefix(object __instance, int __2)
+        {
+            try { return !LazyMeshes.Skip(__instance, __2); }
+            catch (Exception ex) { Plugin.LogOnceWarning("lazy-meshes", "[Buffers] LoadOnFirstUse: a skeleton could not be held back and is loaded as usual (logged once): " + ex); return true; }
+        }
+    }
+
+    // ...and what the first use costs on the frame: the time the layer takes to send its content to the GPU. Said in the log
+    // only for an upload that follows a first use. It is the call's time on the main thread; the GPU's own copy is not in it.
+    [HarmonyPatch]
+    internal static class Hk_LazyMeshUpload
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.ContentLayer;
+            return t != null ? AccessTools.DeclaredMethod(t, "Apply", Type.EmptyTypes) : null;
+        }
+        static void Prefix(object __instance, out long __state)
+            => __state = LazyMeshes.Awaits(__instance) ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        static void Postfix(object __instance, long __state)
+        {
+            if (__state == 0L) return;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - __state) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            int models = LazyMeshes.Uploaded(__instance);
+            Plugin.Log?.LogInfo(Plugin.Inv($"[Buffers] the pawn layer was sent to the GPU again for {models} model(s) on first use: {ms:0.0} ms on the main thread"));
+        }
+    }
+
+    // ...and the end of the layer: leaving a game destroys its presentation, the layer's buffers with it. The models seen in that
+    // game wait for their unit again, or the next game would start with all of them stored.
+    [HarmonyPatch]
+    internal static class Hk_LazyMeshLayerGone
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.ContentLayer;
+            return t != null ? AccessTools.DeclaredMethod(t, "Unload", Type.EmptyTypes) : null;
+        }
+        static void Postfix(object __instance)
+        {
+            try
+            {
+                if (UniversalInject.GetMember(__instance, "name") as string != BufferRules.PawnLayer) return;
+                int n = LazyMeshes.LayerGone();
+                if (n > 0) Plugin.Log?.LogInfo($"[Buffers] LoadOnFirstUse: the pawn layer was emptied with its game; {n} stored model(s) wait for their unit again");
+            }
+            catch (Exception ex) { Plugin.LogOnceWarning("lazy-meshes-gone", "[Buffers] LoadOnFirstUse: the models of the game that was left stay stored in the next one (logged once): " + ex); }
+        }
+    }
+
     // THE DROP, SEEN WHERE IT HAPPENS (2026-10-31). ContentLayer.Register hands every mesh to the encoder; a mesh the
     // vertex or index buffer cannot hold (or one the encoder rejects) comes back as FxOneMeshStruct.DefaultValue() -
     // VertexCount 0 - and the layer stores THAT: the mesh never draws, the engine's own error goes to its Diagnostics,

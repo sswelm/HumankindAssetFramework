@@ -127,9 +127,9 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   editor the window drew the same before and after, and settings and buttons answered clicks the same (the bake, the
   registry and the dialogs were stand-ins). Not yet opened in the author's own.
 - **Model Cutter and Model Fuser: the window, no change in behaviour meant, none found** (2027-01-01). The code that
-  draws both windows was one method of 660 lines; it is a dozen lines now, and each section is a method of its own. In a
-  test editor buttons, settings and keys answered the same before and after (the converters and file pickers were
-  stand-ins). Not yet opened in the author's own.
+  draws both windows was one method of 668 lines; it is a dozen lines now, and each section is a method of its own. In a
+  test editor buttons, settings and keys answered the same before and after (converters, file pickers, popups and
+  dialogs were stand-ins). Not yet opened in the author's own.
 - **Model Factory: the window, no change in behaviour meant, none found** (2026-12-31). The code that draws the Model
   Factory was one method of 809 lines; it is a list of 38 lines now, and each row and section is a method of its own.
   In a test editor the window drew the same before and after, and settings and buttons answered clicks the same

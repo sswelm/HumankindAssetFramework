@@ -108,16 +108,16 @@ public class BufferRulesTests
     public void Below_the_index_ceiling_the_fill_warning_advises_the_override_as_it_did()
     {
         const string asBefore = " Raise Buffers.BufferOverrides (e.g. \"MeshWithSkeletonParticleIndexBuffer:verts=+500000,idx=+1000000,meshes=+500\").";
-        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 13_000_000, idxFilling: true, othersFilling: false));
-        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 16_777_215, idxFilling: true, othersFilling: true));   // one index below the ceiling
-        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 0, idxFilling: false, othersFilling: true));           // a layer with no index buffer of its own
+        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 13_000_000, idxFilling: true, othersFilling: false, loadOnFirstUse: true));
+        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 16_777_215, idxFilling: true, othersFilling: true, loadOnFirstUse: true));   // one index below the ceiling
+        Assert.Equal(asBefore, BufferRules.FillRemedy(Pawn, 0, idxFilling: false, othersFilling: true, loadOnFirstUse: true));           // a layer with no index buffer of its own
     }
 
     [Fact]
     public void At_the_index_ceiling_a_full_index_buffer_is_answered_with_the_roster_not_the_override()
     {
         // the user's roster, 2026-12-24: 96% of 16,777,216 indices with the config at its maximum
-        string said = BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: false);
+        string said = BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: false, loadOnFirstUse: true);
         Assert.Equal(" The index buffer is at its ceiling (16,777,216) and BufferOverrides cannot raise it: " + PackOrDisable + ".", said);
         Assert.DoesNotContain("idx=+", said);
     }
@@ -130,11 +130,11 @@ public class BufferRulesTests
 
         // vertices or the mesh table fill, the indices do not: the override, without the size that is spent
         Assert.Equal(others + " (The index buffer is already at its ceiling of 16,777,216.)",
-            BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: false, othersFilling: true));
+            BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: false, othersFilling: true, loadOnFirstUse: true));
         // both fill: both answers
-        Assert.Equal(others + ceiling, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: true));
+        Assert.Equal(others + ceiling, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: true, loadOnFirstUse: true));
         // a refused mesh with every cursor still low names neither: both answers, the line carries the numbers
-        Assert.Equal(others + ceiling, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: false, othersFilling: false));
+        Assert.Equal(others + ceiling, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: false, othersFilling: false, loadOnFirstUse: true));
         // a size past the ceiling cannot exist (ClampedIndexSize), and would be at it all the same
         Assert.True(BufferRules.IndexAtCeiling(16_777_217));
         Assert.False(BufferRules.IndexAtCeiling(16_777_215));
@@ -145,8 +145,22 @@ public class BufferRulesTests
     {
         const string asBefore = "Raise [Buffers] BufferOverrides for 'MeshWithSkeletonParticleIndexBuffer' or reduce the roster.";
         Assert.Equal("The index buffer of 'MeshWithSkeletonParticleIndexBuffer' is at its ceiling (16,777,216) and BufferOverrides cannot raise it: " + PackOrDisable + ".",
-            BufferRules.DropRemedy(Pawn, indexShort: true, idxMax: 16_777_216));
-        Assert.Equal(asBefore, BufferRules.DropRemedy(Pawn, indexShort: true, idxMax: 13_000_000));    // room to grow: the override
-        Assert.Equal(asBefore, BufferRules.DropRemedy(Pawn, indexShort: false, idxMax: 16_777_216));   // the vertex buffer or the mesh table was short: those can grow
+            BufferRules.DropRemedy(Pawn, indexShort: true, idxMax: 16_777_216, loadOnFirstUse: true));
+        Assert.Equal(asBefore, BufferRules.DropRemedy(Pawn, indexShort: true, idxMax: 13_000_000, loadOnFirstUse: true));    // room to grow: the override
+        Assert.Equal(asBefore, BufferRules.DropRemedy(Pawn, indexShort: false, idxMax: 16_777_216, loadOnFirstUse: true));   // the vertex buffer or the mesh table was short: those can grow
+    }
+
+    // The setting frees more than both boxes (91 % of the indices -> 42 % on one save, 2027-01-01) and the advice did not name it.
+    [Fact]
+    public void At_the_ceiling_the_advice_names_LoadOnFirstUse_first_while_it_is_off()
+    {
+        const string both = "is at its ceiling (16,777,216) and BufferOverrides cannot raise it: set [Buffers] LoadOnFirstUse = true in the plugin's config and restart the game " +
+                            "(a model then takes room when its unit first appears, not at start), or in the " + PackOrDisable + ".";
+        Assert.Equal(" The index buffer " + both, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: false, loadOnFirstUse: false));
+        Assert.EndsWith(both, BufferRules.FillRemedy(Pawn, 16_777_216, idxFilling: true, othersFilling: true, loadOnFirstUse: false));
+        Assert.Equal("The index buffer of 'MeshWithSkeletonParticleIndexBuffer' " + both, BufferRules.DropRemedy(Pawn, indexShort: true, idxMax: 16_777_216, loadOnFirstUse: false));
+        // below the ceiling an override does it, and no other layer holds the models the setting is about
+        Assert.DoesNotContain("LoadOnFirstUse", BufferRules.FillRemedy(Pawn, 13_000_000, idxFilling: true, othersFilling: false, loadOnFirstUse: false));
+        Assert.DoesNotContain("LoadOnFirstUse", BufferRules.DropRemedy("Visual", indexShort: true, idxMax: 16_777_216, loadOnFirstUse: false));
     }
 }
