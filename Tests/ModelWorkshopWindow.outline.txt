@@ -576,6 +576,148 @@ function SetGroupName(string letter, string name)
   groupLabels.RemoveAll(g => g.letter == letter)
   if !string.IsNullOrWhiteSpace(name)
     groupLabels.Add(new GroupLabel { letter = letter, name = name.Trim() })
+function DropRowsIfTheFileChanged()
+  if Event.current != null && Event.current.type != EventType.Layout
+    return (from DropRowsIfTheFileChanged)
+  if rows.Count == 0 || string.IsNullOrEmpty(probedFile) || !SamePath(probedFile, srcFile)
+    return (from DropRowsIfTheFileChanged)
+  if EditorApplication.timeSinceStartup - lastStampCheck < 0.5
+    return (from DropRowsIfTheFileChanged)
+  lastStampCheck = EditorApplication.timeSinceStartup
+  if WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, StampOf(srcFile))
+    return (from DropRowsIfTheFileChanged)
+  rows.Clear()
+  groupLabels.Clear()
+  selectedIdx = -1
+  selectedRow = «»
+  DestroyPreview()
+  status = «This file has been rewritten since it was probed…»
+  Repaint()
+function RowsDescribeTheFile(string verb)
+  if MergeTypingPending
+    status = verb + mergeTyped + verb + …
+    return false (from RowsDescribeTheFile)
+  if string.IsNullOrEmpty(probedFile)
+    return true (from RowsDescribeTheFile)
+  if WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, StampOf(srcFile))
+    return true (from RowsDescribeTheFile)
+  status = verb + …
+  return false (from RowsDescribeTheFile)
+value MergeTypingPending
+  mergeTyped != null
+value CutModeActive
+  cutGO != null
+function SelectRow(Row row)
+  if highlightedRenderers != null
+    for (int i = 0; i < highlightedRenderers.Count; i++)
+      try
+        if highlightedRenderers[i] != null
+          highlightedRenderers[i].sharedMaterials = highlightedOriginals[i]
+      catch
+  highlightedRenderers = null
+  highlightedOriginals = null
+  selectedRow = row?.node ?? «»
+  boundsValid = false
+  previewPan = Vector2.zero
+  if inst == null || row == null
+    UpdatePreviewVisibility()
+    return (from SelectRow)
+  if !previewByNode.TryGetValue(row.nodeIndex, out Renderer hit) || hit == null
+    UpdatePreviewVisibility()
+    return (from SelectRow)
+  let hits = new List<Renderer> { hit }
+  if highlightMat == null
+    let sh = Shader.Find(«Hidden/HAF/WorkshopHighlight») ?? Shader.Find(«Unlit/Color») ?? Shader.Find(«Standard»)
+    highlightMat = new Material(sh) { color = new Color(1f, 0.85f, 0.1f), hideFlags = HideFlags.HideAndDontSave }
+  highlightedRenderers = hits
+  highlightedOriginals = hits.Select(r => r.sharedMaterials).ToList()
+  let b = hits[0].bounds
+  for each r in hits
+    r.sharedMaterials = Enumerable.Repeat(highlightMat, r.sharedMaterials.Length).ToArray()
+    b.Encapsulate(r.bounds)
+  UpdatePreviewVisibility()
+  bounds = b
+  bounds.Expand(bounds.size.magnitude * 0.6f + 0.1f)
+  boundsValid = true
+  Repaint()
+function RevealRow(int idx)
+  if idx < rowRects.Count
+    let rr = rowRects[idx]
+    scroll.y = WorkshopRules.RevealScroll(rr.yMin, rr.yMax, scroll.y, listViewHeight)
+  else
+    scroll.y = Mathf.Max(0f, idx * 22f - 120f)
+function ExitCutMode()
+  if cutGO != null
+    DestroyImmediate(cutGO)
+  cutGO = null
+  if cutMesh != null
+    DestroyImmediate(cutMesh)
+  cutMesh = null
+  cutGeo = null
+  cutLongAxis = null
+  cutNormalsDone = false
+  SetInstVisible(true)
+  boundsValid = false
+function MarkTinyPartsForDeletion(bool triangleFreeOnly = false)
+  let marked = 0
+  for each r in rows
+    if !r.delete && (!triangleFreeOnly || r.triangleFree) && WorkshopRules.ShouldMarkTinyPartForDeletion(r.tris, r.blocked, r.split || r.tear || !string.IsNullOrEmpty(r.fuse), r.triangleFree)
+      r.delete = true
+      marked++
+  return marked (from MarkTinyPartsForDeletion)
+function LooseOf(Row r)
+  r.loose <= 0 ? «» : «, +» + r.loose + (r.loose == 1 ? «» : «s») + …
+function SizeOf(Row r)
+  r.min == null || r.max == null ? «» : string.Format(System.Globalization.CultureInfo.InvariantCulture, «, size {0:0.##}×{1:0.##}×{2:0.##}», r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])
+function ZfightGroupsInUse()
+  zfightGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList()
+function UnseenGroupsInUse()
+  unseenGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList()
+function SamePath(string a, string b)
+  WorkshopRules.SamePath(a, b)
+function TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
+  let same = unchanged && SamePath(srcFile, glb)
+  fbxCopyStamp = StampOf(glb)
+  fbxPicksStamp = FbxPicksStamp(FbxConvert.SidecarPath(glb))
+  fbxSyncNote = «»
+  if !SamePath(fbxSource, fbx)
+    fbxRowsExpanded = false
+  srcFile = glb
+  fbxSource = fbx.Replace('\\', '/')
+  fbxRows = converted ?? new List<FbxTextureRow>()
+  fbxRowsOutOfDate = false
+  if !same
+    outGlbAuto = true
+    rows.Clear()
+    groupLabels.Clear()
+    DestroyPreview()
+  Repaint()
+function SyncFbxPicks()
+  let copyNow = StampOf(srcFile)
+  if copyNow.Length == 0
+    return (from SyncFbxPicks)
+  let sidecar = FbxConvert.SidecarPath(srcFile)
+  let picksNow = FbxPicksStamp(sidecar)
+  if string.IsNullOrEmpty(fbxCopyStamp)
+    fbxCopyStamp = copyNow
+  if string.IsNullOrEmpty(fbxPicksStamp)
+    fbxPicksStamp = picksNow
+  if copyNow == fbxCopyStamp && picksNow == fbxPicksStamp
+    return (from SyncFbxPicks)
+  fbxCopyStamp = copyNow
+  fbxPicksStamp = picksNow
+  if fbxRowsOutOfDate
+    fbxSyncNote = «The saved FBX texture picks changed. Your pendin…»
+    return (from SyncFbxPicks)
+  for each row in fbxRows
+    row.Picked = «»
+    row.PickedNone = false
+  FbxConvert.LoadPicks(sidecar, fbxRows)
+  fbxSyncNote = «The saved FBX texture picks changed and are show…»
+function LoadSavedGroups()
+  let groups = ApplyFuseSidecar(rows, out int refusedGroups)
+  let marks = ApplyMarksSidecar(rows, out int refusedMarks)
+  return (groups, marks, refusedGroups, refusedMarks) (from LoadSavedGroups)
 constant FuseLabels = new[] { «–» }.Concat(Enumerable.Range(0, 26).Select(i => «⊕» + (char)('A' + i))).Concat(new[] { «✕ Delete» }).ToArray()
 constant DeleteEntry = 27
 constant SplitLabels = { «–», «Split», «Tear», «Delete» }

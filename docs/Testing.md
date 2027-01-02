@@ -81,12 +81,23 @@ the replacement's behavior; the original native game crash was not reproduced by
 **Map view persistence (2026-12-17):** `CameraViewTests` holds the geometry (against the game's focus formula, copied
 into the test) and the side-file's format. `bash tools/camera_view_game_drill.sh` runs the hooks in a temporary Unity
 project on the installed game's startup controller, camera controller, camera mover and descriptor serializer, with a
-real `Camera` (89 checks including the 33 for free map rotation and eight for yield icon rendering, outside the push gate). The control opens on the capital. The drill covers
+real `Camera` (89 checks including the 33 for free map rotation and eight for yield icon rendering). **Every push runs it since 2027-01-01**
+(the step *map view and rotation game drill*, the last of the seven game drills; SKIP without the game or the Unity editor; hosted CI has neither). The control opens on the capital. The drill covers
 same-second overwrites, failed saves, transitions between sandboxes in the same campaign, and switch changes during
 play, between load and presentation, and during a save. It exercises `CameraPersist.SetEnabled` (the handler called by
-F8), including a failed config write, and a live change to the BepInEx entry. The F8 click and the poll in `Plugin.Update`
-still require an in-game check. The drill uses a flat map, synthetic zoom curves and input, and stand-ins for the bodies
+F8), including a failed config write, and a live change to the BepInEx entry. The F8 click still requires an in-game
+check. The drill calls the polls itself, so it can't see `Plugin.Update` lose one: `PollListTests` holds that every
+cached poll delegate in `Plugin.cs` has exactly one `Poll` line in `Update`, with its own cost bucket and name (it reads
+the source: not whether the line is reached, or stands under the right switch). The drill uses a flat map, synthetic zoom curves and input, and stand-ins for the bodies
 of `Sandbox.Save` and `Sandbox.Load`.
+
+**The two push drills that open Unity take their project out of the Hub's recent list again (2027-01-01).** The editor
+puts each project it opens at the top of that list, which holds 21: on a full list every run pushes one of the user's own
+entries off. Unity drops entries whose folder is gone, but brings nothing back. `tools/unity_recent_projects.ps1` notes the
+list before the editor starts; afterwards it takes out the drill's project alone, by its path, and refills a full list
+from the note. A project the user opened meanwhile stays. The camera drill and the native kernels drill call it; the
+drills of the Unity mode do not. `Tests/test_unity_recent_projects.py`
+runs it on a registry key of its own.
 
 **Free map rotation (2026-12-28):** `CameraFreeRotateTests` holds the turn back to north (the short way round for
 every heading, the camera's transform reporting -170 as 190) and the limit test; `CameraViewTests` holds the heading in
@@ -125,7 +136,7 @@ The planner also refuses a locked technology whose prerequisite names are all un
 for a listed technology with only one prerequisite. Three cases hold the tech screen's hint: the marked title, the
 tooltip line (a config text with a stray brace must not throw) and that the line is added once.
 `bash tools/tech_requires_all_game_drill.sh` runs the hooks against the **installed game's own assemblies**. The push
-gate runs it since 2026-11-23 (the step *TechRequireAll game drill*, the first of the four game drills that end the
+gate runs it since 2026-11-23 (the step *TechRequireAll game drill*, the first of the seven game drills that end the
 lane; it SKIPs on a machine without
 the game, and CI, which has no game, does not run it): the unit suite holds the pure rules only, and a planted
 `names.Length < 2` → `< 3` in `StillLocked` passed all 2,908 unit tests while this drill failed four checks. A game
@@ -314,7 +325,7 @@ alone kept, one that is not a number not an entry, and the strip, the range and 
 pin what the docs and the deployed copies rely on: the file's name and its key, and the switch's section, key and
 default in `Plugin.cs`.
 `bash tools/tech_card_art_game_drill.sh` runs the hook against the **installed game's own code** (the push gate's
-step *tech card image game drill*, last on the lane). **On Unity's 64-bit Mono only**, like the link drill and for
+step *tech card image game drill*, near the end of the lane). **On Unity's 64-bit Mono only**, like the link drill and for
 its reason; a SKIP without the game or without a Unity editor. A `TechnologyItem` with its two images is built
 without constructors and given the prefab's numbers; the hook is entered through the game's `TechnologyItem.Bind`
 (its body is replaced by a stand-in that writes the card's new technology name where the real body does: a hook
@@ -898,10 +909,10 @@ below). `Tests/test_parallel_gate.py` also exercises the edited gate.
 
 | Surface | `tools/check.sh` (pre-push hook) | also in CI | ~time |
 |---|---|---|---|
-| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · naval stealth game drill (the second detection value on the game's own stealth rule, on Unity's Mono; SKIP without the game or the Unity editor) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
+| **Runtime + shared contract** | `dotnet build` · `dotnet test` · the gate's own tests · GPU buffer hook drill · TechRequireAll game drill (the hooks against the installed game's assemblies; SKIP without the game) · yield cluster game drill (the same, for small yield amounts as icons, on .NET Framework and on Unity's Mono; SKIP without the game or the Unity editor) · tech link game drill (the tech screen's link hook, on Unity's Mono; SKIP without the game or the Unity editor) · naval stealth game drill (the second detection value on the game's own stealth rule, on Unity's Mono; SKIP without the game or the Unity editor) · load on first use game drill (the mesh hooks in the game's own registration and load code, on Unity's Mono; SKIP without the game or the Unity editor) · map view and rotation game drill (the camera and icon hooks in a temporary Unity project; SKIP without the game or the Unity editor) · Unity recent projects tests (the clean-up below) · docs guard · yield shader stamp and its drill · binding-catalog surface · hot path · parse shape · member shape · worker thread · reader-gate drill · schema parity · parity stamp and its drill | all source-only checks (the stamp's drill; the stamp itself is the push's) | the build and tests first (seconds); the guards on a lane beside the drills |
 | **Editor package** | Roslyn editor compile-check · registry engine drill · backup dedup drill · FBX reader drill (the binary record tree against an independent reader) · native kernels drill · hand-list gate · package meta · golden checksums | hand-list; compile check and drills stay local | the drills AT ONCE, the lane beside them: a few minutes |
 | **Blender parity** (`HAF_GATE=parity`: `tools/blender_parity.sh`, the Bake Tests row *Do the C# ports still match Blender?*) | GLB reader drill · GLB writer drill · Workshop compaction drill · vehicle probe drill · mesh layout, prep and deploy drills · rig_anim and vehicle_rig drills · blender exit drill · the oracle tests | never (Blender) | about twenty minutes, NOT in the push |
-| **Unity drills** (`HAF_GATE=unity`, 2026-12-21: `HAF_GATE=unity bash tools/check.sh`, the Bake Tests row *Do the Unity drills still pass?*) | the 17 `tools/*_unity_drill.sh` (the parity row's as `--self-test`), `riganim_unity_import_drill.sh`, `vehiclerig_unity_generate_drill.sh`, `camera_view_game_drill.sh` and `max_drill.sh`: 21 steps, one after another, each on a throwaway Unity project | never; the push's `drill wiring` step (and CI) fails a `tools/*drill*.sh` that no mode and no CI job names - named, not run: nothing starts this mode but a person (the row is in the Bake Tests' Everything preset), and it has no stamp | about 37 minutes, NOT in the push |
+| **Unity drills** (`HAF_GATE=unity`, 2026-12-21: `HAF_GATE=unity bash tools/check.sh`, the Bake Tests row *Do the Unity drills still pass?*) | the 17 `tools/*_unity_drill.sh` (the parity row's as `--self-test`), `riganim_unity_import_drill.sh`, `vehiclerig_unity_generate_drill.sh` and `max_drill.sh`: 20 steps (21 until 2027-01-01, when `camera_view_game_drill.sh` moved to the push), one after another, each on a throwaway Unity project | never; the push's `drill wiring` step (and CI) fails a `tools/*drill*.sh` that no mode and no CI job names - named, not run: nothing starts this mode but a person (the row is in the Bake Tests' Everything preset), and it has no stamp | about 37 minutes, NOT in the push |
 
 The FBX reader drill compares every selected good file and requires both readers to refuse 21 malformed fixtures on
 Unity's Mono. It checks the generator, reader and timing exit statuses. Source discovery includes `srcFile` and
@@ -7564,6 +7575,79 @@ significantly better"); the Factory baked InfantryTanks and AntiTankIFV from the
 frame, half a merged link, which a display can show as a shimmer. The Jagdpanzer's new file was compared by its bones
 and one render with its skirts on; its top run is not visible in that render.
 
+### Keep the texture in place
+
+`reducetexture=bodies,deck` (recipe key `keepTexture`, one box per reduce dial, 2027-01-01): the tiers of stage 2 it names cut with
+`editor/TextureReduce.cs` in place of `BlenderDecimate`; a rope tier's textured parts are welded instead of dissolved first.
+(`reduceKeepTexture`, the first day's one box for the whole vehicle, is still read: every group but the ropes. **All** ticks the same groups.) Blender has no such collapse, so **no parity drill covers it**; the
+parity run, the Vehicle Lab golden and the Generate acceptance test switch it off and compare the rest of the recipe
+(`VehicleRigJobs`, `GenerateHeadless(blendersCut: true)`). A recipe without the keys sends the arguments it always sent.
+
+`Tests/TextureReduceTests.cs` runs plates of 768 triangles through stage 2 itself. The texture, shading and seam-line checks are also run on
+Blender's cut of the same plate and must fail there, so none of those can pass by being blind: the picture on both sides
+of a seam, a picture that bends without a seam, source vertices only, the line between two flat colours, a 30-degree hard edge,
+a dome's round shading. The others hold one rule each: a seam (UVs or corner colours) that ends inside the plate, no face
+mirrored in the texture, a collapse refused from one end and made from the other, two faces back to back, the face count of a
+steep dial, the cancel, a flat colour written with rounding noise, coordinates that are no number, the
+normals of a mesh of more than 65,536 corners, the time a hub of 2,000 separate pieces takes, and for each group that only the group named is cut this way. The window's fields and the three
+comparisons that leave the box out are checked as source text only.
+
+The rope tiers have tests of their own: a welded ladder at a dial of 90 keeps its gaps open (the same ladder in a group without the rule
+grows to ten times its surface, and that is asserted too), a rope without a texture or a tick is cut as before, and so is one of
+double sheets, a ticked rope dial below zero does nothing, a net that loses most of its surface is reported, and a group of four
+different parts decides and reports for each by its own name.
+
+Thirty-one plants (a rule removed, the tests run): each caught by a test that passes without the plant. The first round of tests caught only some of the first ones: with the slide's
+cost switched off they all still passed, because on a plate with a straight picture the seam's line alone holds it. Two more rules
+removed in that round changed nothing that could be measured on five models, and were taken out of the code.
+
+Measured once (2027-01-01, this machine, a tool outside the repository; saved recipes at their own dials, the reduced surface
+sampled evenly, each sample held against the nearest source surface of the same material and direction). Slid = the share
+of the surface whose picture sits more than 0.1 % of the model's size off; moved = the mean distance to the source surface,
+in % of that size:
+
+| recipe | slid, Blender's | slid, kept | moved, Blender's | moved, kept |
+|---|---|---|---|---|
+| USS Iowa | 15.7 % | 0.9 % | 0.0020 | 0.0048 |
+| HMS Roberts | 23.7 % | 0.1 % | 0.0015 | 0.0021 |
+| HMS Sirius | 7.0 % | 0.5 % | 0.0016 | 0.0043 |
+| Sd.Kfz. 251 | 11.6 % | 1.0 % | 0.0077 | 0.0088 |
+| Sd.Kfz. 7/2 | 4.3 % | 3.3 % | 0.0282 | 0.0335 |
+| T-28 | 18.1 % | 1.8 % | 0.0275 | 0.0288 |
+| Renault FT | 8.6 % | 2.4 % | 0.0201 | 0.0179 |
+| Portuguese carrack | 5.6 % | 1.3 % | 0.0039 | 0.0096 |
+| Cog | 0.7 % | 0.0 % | 0.0001 | 0.0002 |
+| SNS Dragon | 0.2 % | 0.1 % | 0.0003 | 0.0008 |
+| España | 2.8 % | 0.2 % | 0.0009 | 0.0006 |
+| SS Romanic | 1.7 % | 0.2 % | 0.0061 | 0.0084 |
+| HNoMS Skarv (one part of 400 triangles) | 45.6 % | 50.7 % | 0.0004 | 0.0008 |
+
+**The rope tiers**, measured the same day on the 17 rope parts of eleven recipes at their saved dials, and in the other direction as well:
+missing = the share of the SOURCE surface with nothing left within 0.1 % of the model's size. The first direction alone cannot see a
+rope that is gone. It did show the Midway's two sheets (a ladder's gap filled in: 24 % of the surface off), which led to the growth rule.
+
+| textured rope part | missing, before | missing, kept | slid, before | slid, kept |
+|---|---|---|---|---|
+| USS Midway, railing | 22.8 % | 2.5 % | 0.0 % | 0.1 % |
+| SMS Wespe, shroud | 0 % | 0 % | 42.0 % | 0.3 % |
+| SMS Geier, railing (before it was left out, below) | 0.3 % | 0 % | 0.2 % | 28.2 % |
+| HMS Roberts, rigging | 1.2 % | 0 % | 0.0 % | 13.0 % |
+| RQ-4, shroud | 2.9 % | 0 % | 0.0 % | 0.0 % |
+| Khelandion, shroud (334 triangles) | 33.0 % | 95.3 % | 0.7 % | 0.0 % |
+| Khelandion, rigging; carrack, railing; cog, railing | 0 % | 0 % | up to 0.4 % | 0.0 % |
+
+Here slid counts from 0.25 model units, not from 0.1 % of the size. Eight more parts carry no texture coordinates and are cut as before;
+before that rule the box took 62 % of the lines of the España's shroud and 26 % of a Roberts railing, where the usual cut loses none.
+The Geier's railing is cut as before too: 81,333 of its 212,202 triangles lie on another one, back to back, and the weld dropped one of
+each pair without a word (found in review; the distances above cannot see a back that is gone while its front is there). None of the
+other textured parts has such a pair.
+Two rules were tried against such losses and left out: a charge for the change in area (no effect) and a refusal to shrink (the lines
+stay, but the dial no longer cuts: 42,800 triangles on the España against 14,800). Without the growth rule any closed ladder can fill in at
+a dial near 90, with Blender's collapse too (three to four times its surface on the test's ladder).
+
+Stage 2 of the Iowa, .NET: 1.5 s with Blender's collapse in C#, 2.7 s with this one; not timed inside Unity. Renders of the
+Iowa's GLB (source, before, after) were compared by eye from the side, the deck and the game's angle.
+
 ### The Caterpillar reduce dial
 
 A reduce dial for the tread parts (`caterpillarreduce=<percent>`, recipe key `caterpillarReducePct`; 2026-12-24, user:
@@ -9251,7 +9335,8 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 
 1. The window draws its list.
 2. Every setting is set by a control that is handed that same setting (its name in a tip does not count). Accepting
-   a new list does not switch this off. A result that goes through a local first is followed (since 2027-01-01).
+   a new list does not switch this off. A result that goes through a local first is followed
+   (since 2027-01-01), but not one that is worked on in between (a rounded or clamped value): that is in the list only.
 3. Remove takes the entry selected in the dropdown, not the name typed in the field. It refuses a name with a path in
    it, completes the undo copy or ends the click, then changes the registry, and deletes baked files only after a
    removal that happened and only for the button that says so. Undo is offered only after such a removal, and the copy
@@ -9317,54 +9402,66 @@ one click, cut out into a method of its own, does: add its name to `Clicks`, or 
 ### The Model Workshop window in named sections
 
 The Model Cutter and the Model Fuser are one window class, `ModelWorkshopWindow`, and its `Fusing` says which of the two
-it is. `OnGUI` in `editor/ModelWorkshopWindow.cs` drew both in one method of 660 lines; 67 commits since 2026-10-31
+it is. `OnGUI` in `editor/ModelWorkshopWindow.cs` drew both in one method of 668 lines; 67 commits since 2026-10-31
 changed the file. Since 2027-01-01 it is a dozen lines that name the sections from top to bottom. Each is a private
 method of the same class, and so are three functions that stood inside `OnGUI` (`Centre`, `PassesFilters`,
-`AdvanceIfHidden`): 30 new methods. The longest is `DrawPlaneCut`, 69 lines, then `HandleMarkKeys`, 63. No change was
+`AdvanceIfHidden`): 31 new methods. The longest is `DrawPlaneCut`, 69 lines, then `HandleMarkKeys`, 63. No change was
 meant in what the two windows draw or do, and none was found.
 
 **The tests came first**, as for the Model Factory (the section above says how the list is made and how to change a
-window that has one). The list is `Tests/ModelWorkshopWindow.outline.txt`, made from the window before the split. The
-split changed it in one way: the three functions are methods now, which stand at its end and are handed the rows and the
-side axis they used to see.
+window that has one). The list is `Tests/ModelWorkshopWindow.outline.txt`, made from the window before the split. What
+the split changed in it: the three functions are methods now, which stand at its end and are handed the rows and the
+side axis they used to see, and the local that holds which row lost its place is made after the keys instead of before.
 
-**What the six tests hold** (`Tests/ModelWorkshopGuiTests.cs`):
+**What the seven tests hold** (`Tests/ModelWorkshopGuiTests.cs`):
 
 1. The window draws its list. After the drawing it holds, line by line, the methods that draw nothing but decide what is
-   shown or what a mark changes (`Helpers`: the filters, the group names, where the highlight goes).
-2. Every setting is set from its own value.
-3. What draws is a private method, called as a statement where the list can follow it.
-4. What writes a model by the rows first asks whether the rows still describe the file (`RowsDescribeTheFile`): Split,
-   Fuse, Cut, Save marks, Save groups, Load groups and the tiny-parts button. *Load marks* does not ask, and never did.
-5. The rows change only on a click or on the Layout pass, so that the controls IMGUI counted are the ones it draws.
-6. `ModelFuserWindow` and `ModelSplitterWindow` only say which they are and open themselves.
+   shown, what a mark changes or whether the rows still describe the file (`Helpers`).
+2. What the list names and does not show is named in the test (`OnlyNamed`: what a button sets going, the marks files,
+   the picture). A new method that decides what is drawn fails until somebody puts it in one table or the other.
+3. Every setting is set from its own value.
+4. What draws is a private method, called as a statement where the list can follow it.
+5. Each place that writes by the rows today first asks whether the rows still describe the file
+   (`RowsDescribeTheFile`): Split, Fuse, Cut, Save marks, Save groups, Load groups and the tiny-parts button. *Load
+   marks* does not ask, and never did. A new method that writes a file fails until it is named in the test.
+6. The rows change only on a click, on the Layout pass or after the pass, so that the controls IMGUI counted are the
+   ones it draws.
+7. `ModelFuserWindow` and `ModelSplitterWindow` only say which they are, and each opens itself from its own menu line.
 
-Tests 1 to 3 share their rules with the Model Factory's (`Tests/WindowRules.cs`).
+Tests 1, 3 and 4 share their rules with the Model Factory's (`Tests/WindowRules.cs`).
 
 **What was checked** (the tests are in the repository; the rest are one-off runs outside it, `C:/tmp/haf-workshop-ongui`):
 
-- *Line for line:* the only old lines that are gone are those that had to change: the `if` round a section that is now
-  the first line of its method, and the calls of the three functions.
+- *Line for line:* the only old lines that are gone are those that had to change: eight `if`s that stood round a section
+  and now stand before its call, the three functions with their calls, and a comment that named a place.
 - *What every name means:* old and new file compiled with the other 210 editor sources; 2,099 names, each bound to the
-  same field, method, type or local. Three `if` lines are now joined with their call.
-- *Planted faults:* 60 of 60 fail a test by name. Of 11 harmless edits ten pass and one (two halves of a
-  condition swapped) only changes a line of the list; the unchanged window passes.
+  same field, method, type or local. The eight `if`s and the three functions were compared by eye.
+- *Planted faults:* 60 of 60 fail a test by name, and 20 of 21 from the second review (the last under Limits). Of 11
+  harmless edits ten pass and one (two halves of a condition swapped) only changes a line of the list; the unchanged
+  window passes.
 - *Both windows, clicked:* a temporary Unity 2021.3 editor opened the Cutter and the Fuser on a small model of nine parts
   in 21 states (nothing open, a `.max` and an `.fbx` path typed, probed, marked, filtered, cutting in three ways, a
   file rewritten since, and so on). In each it pressed a grid of points over the whole window, every key of the list,
   and dragged and zoomed in the preview; after each press it compared the settings, the rows, the preview, the files and
-  what was asked, then put all back. Probing, splitting, cutting, fusing and the marks files were real. 2,157 presses
+  what was asked, then put all back. Probing, splitting, cutting, fusing and the marks files were real. Stand-ins that
+  note how they are called: the converters, file pickers, progress bars and every dialog (answered with its first
+  button); the popups were buttons that step to the next choice, and the editor's preferences a copy. 2,157 presses
   changed something, among them every setting in the window's own sections; old and new gave the same records but for
   the fuse's report in four of them, which holds the milliseconds each step took and differs between two presses in the
   old window as well. All 154 pictures are the same to the byte. A copy with four mistakes differed in 14 records (the
   report set aside) and 68 pictures.
-- *Review:* one independent reader found no change in behaviour, and holes in the first version of the tests: a row's
-  label was cut before the numbers in it, three helpers were in no list, a subclass could have replaced a section, and a
-  method could take a field by value, so that what a click sets is lost. All are closed, and ten of the planted faults
-  are from that review.
+- *Review:* two independent readers found no change in behaviour, and holes in the tests. The first: a row's label was
+  cut before the numbers in it, three helpers were in no list, a subclass could have replaced a section, and a method
+  could take a field by value, so that what a click sets is lost. The second, on the open pull request: the question
+  `RowsDescribeTheFile` was asked everywhere and held nowhere, so that it could have answered yes to all; more helpers
+  were in no list; what each window opens was not held; and these notes said several things wrongly. The tests and the
+  notes as they are here are the answer to both.
 
-**Limits.** Those of the Model Factory's list, and: nothing was run in the author's own editor, and the converters (`.fbx`
-and `.max`) and file pickers were stand-ins.
+**Limits.** Those of the Model Factory's list, and:
+
+- The value a setting starts with is in no list and no test: a box that should be off by default can be turned on.
+- Most faults are held by the list alone. Who copies a new list over the old accepts every line of it, so read them.
+- Nothing was run in the author's own editor, and no real popup or dialog was opened.
 
 ### A tiled cell holds the picture's own range
 
@@ -9539,10 +9636,22 @@ The review adds alpha-cutoff checks to both stacked-strip rows and a third fixtu
 tiles. That strip is excluded from the measured UV range because of its high stretch. Its baked UVs must still
 span the cell under the fallback mapping, since it is part of the rendered mesh.
 
+### Load on first use against the game's own code
+
+`bash tools/lazy_meshes_game_drill.sh` (the push gate's step *load on first use game drill*, before the map view drill) runs the hooks
+of `[Buffers] LoadOnFirstUse` in the **installed game's own** `AnimationManager`, `Skeleton`, `GetMeshIndex` and
+`ContentLayer.Apply` and `Unload`, 37 checks. The control runs first, unhooked. Then: a held model gets its skeleton number and no mesh,
+`EnsureUploaded` stores the meshes under that number, the game's own skeletons and props are stored as before, and a model that
+still waits keeps waiting through `FxUnload` and `FxLoad` on the same layer. Last a second game in one run: the layer's own
+`Unload`, a new layer, and the model seen in the first game waits again. `Tests/LazyMeshTests.cs` (13 tests) holds
+the bookkeeping, that the plugin holds a model before it registers it and releases it before anything reads its mesh numbers, that
+the setting is asked and off by default, and that F8 and the smoke test ask how many models wait. Not covered: the layer knows every mesh beforehand and its buffers are empty, so no mesh is
+encoded and nothing is sent; the picture, the time and the real fill need the game.
+
 ### The naval stealth hooks against the game's own code
 
 `bash tools/naval_stealth_game_drill.sh` runs the hooks of `Patches/NavalStealthPatch.cs` on the **installed game's
-own code** (the push gate's step *naval stealth game drill*, last on the lane, after the card image drill). The unit
+own code** (the push gate's step *naval stealth game drill*, after the card image drill on the lane). The unit
 suite (`Tests/NavalStealthRulesTests.cs`, 255 tests) holds what the file means and the arithmetic; this holds what only
 the game can show: that the eleven reads HAF rewrites are still where they were, that the rewritten methods compile
 on the game's runtime, and that the game's own turn pass then does what the feature promises.

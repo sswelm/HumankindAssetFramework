@@ -102,6 +102,21 @@ static class WindowRules
         return calls.Length == 1 ? Under(node).Concat(UnderInWindow(window, calls[0])).ToArray() : Under(node);
     }
 
+    /// <summary>The method or property is in every build as the list shows it: not [Conditional], no #if round it or in it.</summary>
+    public static void IsInEveryBuild(ClassDeclarationSyntax window, MemberDeclarationSyntax member, string name)
+    {
+        int fileWide = window.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < window.SpanStart).Sum(trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia) ? 1 : trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia) ? -1 : 0);   // an #if round the whole file is no part's
+        Assert.True(!member.AttributeLists.Any(list => Text(list).Contains("Conditional")), name + " is [Conditional]: some builds would not call it");
+        int open = 0, holds = 0;   // the #if still open where the method begins, and the directives inside it
+        foreach (var trivia in member.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < member.Span.End))
+        {
+            bool begins = trivia.IsKind(SyntaxKind.IfDirectiveTrivia), ends = trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia);
+            if (trivia.SpanStart >= member.SpanStart) { if (begins || ends || trivia.IsKind(SyntaxKind.ElseDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia)) holds++; }
+            else open += begins ? 1 : ends ? -1 : 0;
+        }
+        Assert.True(open == fileWide && holds == 0, name + " stands in, or holds, an #if (at line " + LineOf(member) + "): some builds would do something else than the list says");
+    }
+
     // WHAT DRAWS IS CALLED WHERE THE LIST CAN FOLLOW IT: as a statement of its own, from OnGUI or a method it draws with.
     // From anywhere else - a lambda, another event, a condition - or in builds that lack a symbol, it would draw or not
     // draw without a line in the list. A method named in `clicks` may also be the condition of an `if`.
@@ -109,21 +124,12 @@ static class WindowRules
     {
         var drawing = outline.Drawing;
         Assert.Contains("OnGUI", drawing);
-        int fileWide = window.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < window.SpanStart).Sum(trivia => trivia.IsKind(SyntaxKind.IfDirectiveTrivia) ? 1 : trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia) ? -1 : 0);   // an #if round the whole file is no part's
         foreach (string name in drawing.Concat(clicks))
         {
             var method = outline.Method(name);
             bool click = clicks.Contains(name);
             Assert.True(!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.InternalKeyword) || modifier.IsKind(SyntaxKind.ProtectedKeyword) || modifier.IsKind(SyntaxKind.VirtualKeyword)), name + " is `" + method.Modifiers + "`: another class could draw it, or draw something else in its place");
-            Assert.True(!method.AttributeLists.Any(list => Text(list).Contains("Conditional")), name + " is [Conditional]: some builds would not call it");
-            int open = 0, holds = 0;   // the #if still open where the method begins, and the directives inside it
-            foreach (var trivia in method.SyntaxTree.GetRoot().DescendantTrivia(null, true).Where(trivia => trivia.SpanStart < method.Span.End))
-            {
-                bool begins = trivia.IsKind(SyntaxKind.IfDirectiveTrivia), ends = trivia.IsKind(SyntaxKind.EndIfDirectiveTrivia);
-                if (trivia.SpanStart >= method.SpanStart) { if (begins || ends || trivia.IsKind(SyntaxKind.ElseDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia)) holds++; }
-                else open += begins ? 1 : ends ? -1 : 0;
-            }
-            Assert.True(open == fileWide && holds == 0, name + " stands in, or holds, an #if (at line " + LineOf(method) + "): some builds would not draw it");
+            IsInEveryBuild(window, method, name);
             var named = window.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name && token.Parent is SimpleNameSyntax && !(token.Parent.Parent is MemberAccessExpressionSyntax)).Select(token => token.Parent).ToArray();
             Assert.True(name == "OnGUI" ? named.Length == 0 : named.Length > 0, name + " is called " + named.Length + " times");
             foreach (var word in named)

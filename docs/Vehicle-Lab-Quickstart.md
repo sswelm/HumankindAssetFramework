@@ -119,9 +119,9 @@ axle disagreement, unpaired wheels, turret outliers, and visible interior geomet
 | **Two-sided** | For a part that **mixes closed solids with single sheets** in one piece (a conning tower: thick walls, periscope tubes, and one wall that is a single sheet). Rudder doubles *every* face and pushes the copy inward by a fraction of the whole model, which fattens or shreds thin closed parts. Two-sided doubles **only the faces whose back can be seen** — from outside, or from an open pocket such as a cockpit — and puts the copy exactly on the original, like the pairs game rips ship. Every other face is left, and a face that already has an authored opposite twin is kept as it is. Nothing is reversed. The Generate log says how many (`VEHICLE two-sided '…'`). Rigid with the hull, no bone, no reduce dial. For a part that needs a reduce dial or a bone as well, or for a whole group, use the group's **2-sided** box (*Two-sided for a whole group* below). |
 | **Flip** (`F`) | Winding reversed **once** at export, applied on top of the inside-out fix — an XOR **per island**: islands the fix flipped land back on their authored winding, and with the fix off (or on islands the fix left alone) the mark alone reverses them. A part whose islands got *mixed* fix verdicts can't be fully repaired by Flip — split it in the Workshop, or use Rudder (double-sided) there. Own **Flip reduce (%)** dial. Mesh rig only (the fast path refuses it loudly). |
 | **Detail** | A plain reduction tier of its own (**Detail reduce (%)**) for ornament/trim geometry that wants a dial between Structure and Body. No exemptions — the winding fix and doubling treat it like Body. |
-| **Shroud** | The *standing* rigging — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the raw mesh, no weld) by its own **Shroud reduce (%)** dial, because ratlines are the densest geometry on a sailing ship and usually want a harder cut than the running rigging. Unlike Rigging it never rides the Sail bone: it holds the mast up and stays standing while the canvas gathers. Auto-guessed from `shroud` / `ratline` in a part name. |
-| **Railing** (`A`) | Deck railings, stanchions, guard wires, ladders — hundreds of thin posts and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on the raw mesh, no weld) by its own **Railing reduce (%)** dial, so the railings can take a harder cut than the structure they stand on. Rigid with the hull; never on the Sail bone. Auto-guessed from `railing` / `handrail` / `stanchion` in a part name (these were guessed Structure before). |
-| **Chain** (`N`) | Anchor chains and chain cables — links by the hundred, each a tiny closed ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + collapse on the raw mesh, no weld) by its own **Chain reduce (%)** dial, so the chains can take a harder cut than the railings beside them. Rigid with the hull; never on the Sail bone. Auto-guessed from `chain` in a part name. |
+| **Shroud** | The *standing* rigging — shrouds, stays, ratlines. Cut like Rigging (dissolve + collapse on the raw mesh, no weld unless its texture box is ticked) by its own **Shroud reduce (%)** dial, because ratlines are the densest geometry on a sailing ship and usually want a harder cut than the running rigging. Unlike Rigging it never rides the Sail bone: it holds the mast up and stays standing while the canvas gathers. Auto-guessed from `shroud` / `ratline` in a part name. |
+| **Railing** (`A`) | Deck railings, stanchions, guard wires, ladders — hundreds of thin posts and lines that read as a faint line at game distance. Cut like Rigging and Shroud (dissolve + collapse on the raw mesh, no weld unless its texture box is ticked) by its own **Railing reduce (%)** dial, so the railings can take a harder cut than the structure they stand on. Rigid with the hull; never on the Sail bone. Auto-guessed from `railing` / `handrail` / `stanchion` in a part name (these were guessed Structure before). |
+| **Chain** (`N`) | Anchor chains and chain cables — links by the hundred, each a tiny closed ring, that read as one thin line at game distance. Cut like Rigging, Shroud and Railing (dissolve + collapse on the raw mesh, no weld unless its texture box is ticked) by its own **Chain reduce (%)** dial, so the chains can take a harder cut than the railings beside them. Rigid with the hull; never on the Sail bone. Auto-guessed from `chain` in a part name. |
 | **Deck** (`K`) | The decks — a few large flat faces the eye reads at once. Cut like Body (seams welded within each material, then collapse) by its own **Deck reduce (%)** dial, so a deck can keep its big faces while the hull and fittings take a harder cut. A reduce percentage counts from what the part holds: after the Model Fuser's *Leave out faces no camera can see* the deck part is smaller, and the same percentage cuts into the visible deck (the Saleg's Revenge at 65 % lost a wedge of its deck; 60 % kept it). Rigid with the hull. Not guessed from names — mark it yourself. |
 | **Secondaries** (`Y`) | The secondary armament — casemate guns, small mounts and their shields: dense solid geometry that reads as a few shapes at game distance. Cut like Turret and Gun (seams welded within each material, then collapse) by its own **Secondaries reduce (%)** dial, so the small guns can take a harder cut than the main battery. Rigid with the hull: no bone of their own, they do not turn or recoil. Not guessed from names — mark it yourself. |
 | **Ignore** (`I`) | Deleted from the generated GLB. Use for genuinely invisible internals or unwanted variants. |
@@ -304,6 +304,89 @@ the Laurore it would save 7,850 vertices and 5,171 triangles and open the sails 
 Counting triangles does not tell the two apart: on both sails about two thirds of the faces have another face close
 behind them (yards, ropes and other thin solids in the sail part count too). Only the view from behind does. The
 Laurore's two exports were not ray-counted; its row's see-through figure is the source's.
+
+### Keep the texture in place
+
+A reduce dial normally looks at the **shape** only. On a large flat surface with a detailed picture (a hull with its
+plating lines, a planked deck) every vertex is free to go, and the picture is dragged along: lines bend, panels skew, and
+gun tubs look melted. Tick the **texture** box at the end of a dial's row in **Vertices control** and press **Generate**
+again. Each group has its own box. **All** above the dials ticks every group but the four rope groups; **None** clears them all. A ticked group is cut another way:
+
+- Every vertex that is left stands where the source had one. The cut counts how far the picture would slide, and holds
+  the lines between two pieces of a picture, or two flat colours, in place. A steep dial on a picture cut into many
+  small pieces can still shift some of them.
+- The shading stored in the source file is carried along, so hard edges stay hard and round parts stay round. A file
+  without stored normals is shaded as before.
+- **The dials mean what they meant**: the same number of triangles, give or take a few (0.3 % more on the SS Romanic, the
+  largest difference seen).
+- **The price is shape**: the surface ends up two to three times as far from the original as before. On the Iowa, 270 m
+  long, that is 1.7 cm on average for the hull instead of 0.6, and 1.2 cm for the deck instead of 0.3.
+
+| model, its saved dials | surface where the picture sits more than 0.1 % of the model's length off: before | with every box ticked |
+|---|---|---|
+| USS Iowa (404,000 to 197,000 triangles) | 15.7 % (the hull 22.8 %, the deck 23.7 %) | 0.9 % (the hull 0.9 %, the deck 0.1 %) |
+| HMS Roberts | 23.7 % | 0.1 % |
+| Sd.Kfz. 251 | 11.6 % | 1.0 % |
+| T-28 | 18.1 % | 1.8 % |
+| Portuguese carrack | 5.6 % | 1.3 % |
+
+**What it costs, and where to tick it.** Hard edges survive, and a hard edge needs its vertices twice. The game also pairs
+triangles over shared vertices, so more edges mean more quads in the game's index budget. Every box ticked, same dials:
+
+| model | vertices in the GLB | quads (estimated) |
+|---|---|---|
+| USS Iowa | +7 % | +3 % |
+| SS Romanic | +31 % | +8 % |
+| Portuguese carrack | +12 % | +2 % |
+| Sd.Kfz. 251 | +9 % | -1 % |
+| HMS Sirius | +3 % | +1 % |
+| HMS Roberts | -3 % | 0 % |
+| Renault FT | -7 % | -6 % |
+
+The gain and the cost sit in different groups. On the Iowa:
+
+| boxes ticked | picture off | extra vertices | extra quads |
+|---|---|---|---|
+| none | 15.7 % | 0 | 0 |
+| Body | 5.2 % | 7,300 | 600 |
+| Body, Deck | 2.0 % | 7,600 | 660 |
+| **Body, Deck, Detail** | **1.1 %** | **8,200** | **700** |
+| Secondaries alone | 15.7 % | 13,600 | 3,000 |
+| all | 0.9 % | 24,500 | 4,000 |
+
+- **Tick** the groups that carry a detailed picture on large surfaces: usually Body and Deck, here Detail as well.
+- **Leave off** the groups of many small solid parts, such as Secondaries.
+- It differs per model: on the Romanic, Default gives the most (1.7 to 0.8 %, for 2,400 quads) and Body costs the most
+  (5,900 quads, 1.7 to 1.1 %). The Generate log names every part that was cut this way.
+- **Or raise the dials a little**: with every box ticked, the Iowa at 55 instead of 50, 64 instead of 60 and 37 instead of 30
+  needs fewer vertices and quads than the old cut did, with 1.2 % of the picture off.
+
+**Rigging, Shroud, Railing and Chain** have the box too, and there it is a choice per model. These groups are normally cut as
+loose lines; a ticked one is welded first and then cut like the others. Tick it, press **Generate**, and look at the ropes:
+
+| textured rope part, its saved dial | today's cut | with the box |
+|---|---|---|
+| USS Midway, railings and mast wires, 30 % | 23 % of the lines gone | 2.5 % gone |
+| SMS Wespe, shrouds, 90 % | the picture off on 42 % | off on 0.3 % |
+| Carrack and cog railings, Khelandion rigging | good | good, for a few more vertices in the GLB |
+| Khelandion, a net of 334 large triangles, 80 % | 33 % gone | 95 % gone |
+
+- **Two kinds of rope part are cut as before**, ticked or not, and the log says so: one without texture coordinates, which
+  has no picture to hold, and one drawn as two sheets back to back (the SMS Geier's railings), where the weld would drop the back.
+- **The dial counts from the welded part**, so a ticked rope group can come out with a fifth more triangles or fewer.
+- **Corners under 40 degrees are shaded round** on a ticked rope without stored normals; the usual cut leaves its faces flat.
+- **The log warns** when a cut took more than 40 % of a ticked rope part's surface. Lower the dial or untick the box.
+
+What it does not do:
+
+- **The boxes are off by default**, and a recipe saved before them generates as it did. Bake the model again after Generate.
+- **The links of a moving track** under **Rigid links** are cut as before. A dial below zero adds vertices and already leaves
+  the picture in place.
+- A part whose every face has its own little piece of the picture (a rope drawn with a repeating strip) cannot be cut without moving some of it. One such part, the Skarv's, came out no better: 51 % against 46 %.
+- **The Blender backend does not have it.** It cuts with Blender's own collapse; the package's `vehicle_rig.py`
+  says so in the log, an older project copy says nothing.
+- The Model Factory's **Reduce to ~tris** is another step and still drags the picture. Reduce in the Vehicle Lab and
+  leave that field at 0.
 
 ### A negative reduce dial adds vertices
 
@@ -853,7 +936,8 @@ reduction never has to choose what survives**:
    Every tier but Rigging welds the model's seams before it collapses (0.5.7), so a hull reduces as one surface
    instead of cracking along every plate; the dial counts the welded vertices, which the log reports per part.
    The weld stays within each material, so painted borders (a boot-topping stripe, plating rows, portholes) keep
-   their lines instead of smearing into the neighbouring plate.
+   their lines instead of smearing into the neighbouring plate. Lines drawn *inside* one picture need that
+   dial's **texture** box (*Keep the texture in place*, above).
    A dial **below zero** does the opposite on every tier but the four rope ones: it adds vertices and rounds a part
    that arrived too coarse (see *A negative reduce dial adds vertices* above). Spend there what you saved elsewhere.
 3. **Read the projection before generating.** **Verify** now ends with per-role vertex statistics and the
