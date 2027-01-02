@@ -14,7 +14,13 @@
 // an uncast float product in double; a count that differs between the two runtimes is a precision question, not a
 // code change. A golden is BLESSED only by a run in Unity (the row captures it); this drill never writes one.
 //
-//   WorkshopGoldenDrill.exe [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] [--no-detail] [--gate] <source.glb>...
+//   WorkshopGoldenDrill.exe [--goldens <dir>] [--out <dir>] [--progress <file>] [--only a,b] [--no-detail] [--gate] [--jobs N] <source.glb>...
+//
+// --jobs N (2027-01-01): N sources at once, each in a process of its own (this exe with --one), the largest file first.
+// One source after another took 9 to 15 minutes, alone at the end of every push. A process per source shares
+// no memory and no state with another, so what a source gives is what it gives alone; the lines are printed in the order
+// of the sources. A process that ends without its verdict is a FAIL of its source, and a verdict that was given counts
+// whatever becomes of the source's file afterwards. tools/workshop_golden_drill.sh --self-test holds these rules.
 //
 // Exit 0 when every judged source passes, 1 on any FAIL, 3 when nothing could be judged (no source on disk).
 using System;
@@ -26,7 +32,7 @@ public static class WorkshopGoldenDrill
 {
     public static int Main(string[] args)
     {
-        string goldens = null, outDir = null, progress = null; bool detail = true, gate = false;
+        string goldens = null, outDir = null, progress = null; bool detail = true, gate = false; int jobs = 1; string one = null;
         var sources = new List<string>(); var only = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var verify = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
@@ -41,6 +47,9 @@ public static class WorkshopGoldenDrill
                 // the push gate (2026-12-07): a source re-cut since its golden says nothing about the code being pushed, so it is
                 // NOT JUDGED there, beside the sources with no golden; run by hand it stays a FAIL, to be re-blessed in the Unity row
                 case "--gate": gate = true; break;
+                case "--jobs": if (!int.TryParse(args[++i], out jobs) || jobs < 1) { Console.Error.WriteLine("--jobs wants a number from 1 up"); return 2; } break;
+                case "--one": one = args[++i]; break;   // a child of --jobs: the verdict goes to this file, as UTF-8
+                case "--parent": EndWith(int.Parse(args[++i])); break;
                 default: sources.Add(args[i]); break;
             }
         }
@@ -57,14 +66,32 @@ public static class WorkshopGoldenDrill
         }
         Console.WriteLine($"runtime: {(Environment.Is64BitProcess ? "64" : "32")}-bit {(Type.GetType("Mono.Runtime") != null ? "Mono" : ".NET Framework")} {Environment.Version} — not Unity's Mono; a golden is blessed only by the Unity row");
         Console.WriteLine("kernels: " + HafNativeKernels.Status);   // the fuse's column and twin census run natively when this says so
+        if (one != null) File.WriteAllText(one + ".kernels", HafNativeKernels.Status);   // each process loads them itself
         Console.WriteLine($"goldens: {(goldens != null && Directory.Exists(goldens) ? goldens : "(none — every source reads NOGOLDEN)")}");
         int pass = 0, fail = 0, nogolden = 0, skip = 0, moved = 0;
+        using (var children = one == null && jobs > 1 ? new Children(selected, jobs, goldens, outDir, detail, gate) : null)
         foreach (string src in selected)
         {
             string name = Path.GetFileNameWithoutExtension(src);
+            if (children != null)   // before the look for the file: a model moved since its process judged it keeps its verdict
+            {
+                string told = children.VerdictOf(src);
+                switch (told.Split(' ')[0])
+                {
+                    case "PASS": pass++; break;
+                    case "NOGOLDEN": nogolden++; break;
+                    case "NOTJUDGED": moved++; break;
+                    case "SKIP": skip++; break;
+                    default: fail++; break;
+                }
+                Console.WriteLine(told);
+                if (!gate || !told.StartsWith("PASS ")) Note(progress, told.Split('\n')[0]);
+                continue;
+            }
             if (!File.Exists(src))
             {
                 string missing = $"SKIP {name} — source missing ({src})";
+                if (one != null) File.WriteAllText(one, missing);
                 Console.WriteLine(missing);
                 Note(progress, missing);
                 skip++;
@@ -109,6 +136,7 @@ public static class WorkshopGoldenDrill
                     File.WriteAllLines(Path.Combine(outDir, name + ".candidate.txt"), snap);
                 }
             }
+            if (one != null) File.WriteAllText(one, verdict);
             Console.WriteLine(verdict);
             if (!gate || !verdict.StartsWith("PASS ")) Note(progress, verdict.Split('\n')[0]);   // on every push, only what needs a look (the gate notes the step)
         }
@@ -190,6 +218,82 @@ public static class WorkshopGoldenDrill
         }
         catch (Exception ex) { lines.Add("(detail failed: " + ex.GetType().Name + ": " + ex.Message + ")"); }
         return lines;
+    }
+
+    // N children at once. The sources are started largest file first, so that a long one is rarely left for the end.
+    sealed class Children : IDisposable
+    {
+        readonly Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>> told = new Dictionary<string, System.Threading.Tasks.TaskCompletionSource<string>>();
+        readonly Queue<string> waiting; readonly List<System.Diagnostics.Process> running = new List<System.Diagnostics.Process>();
+        readonly string options, dir; bool stopped;
+
+        public Children(List<string> sources, int jobs, string goldens, string outDir, bool detail, bool gate)
+        {
+            dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "verdicts"); Directory.CreateDirectory(dir);
+            options = (goldens == null ? "" : " --goldens " + Quoted(goldens)) + (outDir == null ? "" : " --out " + Quoted(outDir)) + (detail ? "" : " --no-detail") + (gate ? " --gate" : "");
+            waiting = new Queue<string>(sources.OrderByDescending(src => File.Exists(src) ? new FileInfo(src).Length : 0));
+            foreach (string src in waiting) told[src] = new System.Threading.Tasks.TaskCompletionSource<string>();
+            Console.WriteLine($"jobs: {jobs} sources at once, each in its own process");
+            for (int i = 0; i < jobs; i++) new System.Threading.Thread(Work) { IsBackground = true }.Start();
+        }
+
+        public string VerdictOf(string src) => told[src].Task.Result;
+
+        void Work()
+        {
+            while (true)
+            {
+                string src; int number;
+                lock (running) { if (stopped || waiting.Count == 0) return; src = waiting.Dequeue(); number = waiting.Count; }
+                string name = Path.GetFileNameWithoutExtension(src), verdict;
+                try { verdict = Run(src, name, Path.Combine(dir, number + ".txt")); }
+                catch (Exception ex) { verdict = $"FAIL {name} — its process could not be run: {ex.GetType().Name}: {ex.Message}"; }
+                told[src].TrySetResult(verdict);
+            }
+        }
+
+        string Run(string src, string name, string result)
+        {
+            File.Delete(result); File.Delete(result + ".kernels");
+            var start = new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--parent " + System.Diagnostics.Process.GetCurrentProcess().Id + " --one " + Quoted(result) + options + " " + Quoted(src))
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var errors = new System.Text.StringBuilder();
+            using (var process = new System.Diagnostics.Process { StartInfo = start })
+            {
+                process.OutputDataReceived += (_, line) => { };
+                process.ErrorDataReceived += (_, line) => { if (line.Data != null) lock (errors) errors.Append(' ').Append(line.Data.Trim()); };
+                lock (running) { if (stopped) return $"FAIL {name} — stopped"; process.Start(); running.Add(process); }
+                process.BeginOutputReadLine(); process.BeginErrorReadLine(); process.WaitForExit();
+                lock (running) running.Remove(process);
+                string verdict = File.Exists(result) ? File.ReadAllText(result) : "";
+                // the exit status has to say what the verdict says: 0 a match, 1 a FAIL, 3 nothing compared
+                string word = verdict.Split(' ')[0]; int? expected = word == "PASS" ? 0 : word == "FAIL" ? 1 : word == "NOGOLDEN" || word == "NOTJUDGED" || word == "SKIP" ? 3 : (int?)null;   // no number for "no verdict": a killed process ends with -1
+                if (expected != null && process.ExitCode == expected)
+                {
+                    string kernels = File.Exists(result + ".kernels") ? File.ReadAllText(result + ".kernels") : "not said";
+                    return kernels == HafNativeKernels.Status ? verdict : verdict + "\n    kernels in its process: " + kernels;
+                }
+                string said; lock (errors) said = errors.ToString();
+                return $"FAIL {name} — its process ended with {process.ExitCode} and {(verdict.Length == 0 ? "no verdict" : "the verdict " + verdict.Split('\n')[0])}{(said.Length == 0 ? "" : ":" + said.Substring(0, Math.Min(300, said.Length)))}";
+            }
+        }
+
+        static string Quoted(string value) => "\"" + value.TrimEnd('\\') + "\"";
+
+        public void Dispose()
+        {
+            lock (running) { stopped = true; foreach (var process in running) try { process.Kill(); } catch { } }
+        }
+    }
+
+    // A child ends with the process that started it, also when that one was killed and could not stop its children.
+    static void EndWith(int parent)
+    {
+        new System.Threading.Thread(() =>
+        {
+            try { using (var process = System.Diagnostics.Process.GetProcessById(parent)) process.WaitForExit(); } catch (ArgumentException) { }
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }) { IsBackground = true }.Start();
     }
 
     static void Note(string progress, string line)
