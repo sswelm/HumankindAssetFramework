@@ -151,6 +151,7 @@
     <Compile Include="..\editor\BlenderColor.cs" Link="BlenderColor.cs" />
     <Compile Include="..\editor\BlenderTrig.cs" Link="BlenderTrig.cs" />
     <Compile Include="..\editor\BlenderDecimate.cs" Link="BlenderDecimate.cs" />
+    <Compile Include="..\editor\TextureReduce.cs" Link="TextureReduce.cs" />
     <Compile Include="..\editor\BlenderReduce.cs" Link="BlenderReduce.cs" />
     <Compile Include="..\editor\BlenderExport.cs" Link="BlenderExport.cs" />
     <Compile Include="..\editor\BlenderExportTree.cs" Link="BlenderExportTree.cs" />

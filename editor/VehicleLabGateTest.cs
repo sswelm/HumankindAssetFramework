@@ -82,7 +82,7 @@ public static class VehicleLabGateTest
                 var w = System.Diagnostics.Stopwatch.StartNew();
                 // this row PINS Blender - the golden is Blender's; with the route left to the recipe or the editor default it would
                 // silently stop exercising Blender after the default flip, and a named C# fallback would pass it (review of #188)
-                bool ok = VehicleLabWindow.GenerateHeadless(recipe, WorkDir, "blender", out string stdout, out string status, out string outGlb, out string route, out string fallback);
+                bool ok = VehicleLabWindow.GenerateHeadless(recipe, WorkDir, "blender", out string stdout, out string status, out string outGlb, out string route, out string fallback, blendersCut: true);
                 w.Stop();
                 string took = FormattableString.Invariant($"{w.Elapsed.TotalSeconds:0}s");
                 try

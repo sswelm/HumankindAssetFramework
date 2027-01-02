@@ -389,7 +389,8 @@ public static partial class VehicleProbe
         return vectors;
     }
 
-    internal static short[] EncodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, float[] vectors, int threads = 0, HashSet<long> sharpEdges = null)
+    // bmesh: the fan spaces of BMesh's own face normals; false for the mesh's (Mesh::face_normals), which BlenderCornerNormals decodes against
+    internal static short[] EncodeBMeshCustomNormals(float[] P, int[] tris, bool[] sharpFace, float[] vectors, int threads = 0, HashSet<long> sharpEdges = null, bool bmesh = true)
     {
         vectors = (float[])vectors.Clone();
         for (int c = 0; c < tris.Length; c++) NormalizeBMesh(ref vectors[3 * c], ref vectors[3 * c + 1], ref vectors[3 * c + 2]);
@@ -402,7 +403,7 @@ public static partial class VehicleProbe
             float inv = (float)(1f / fan.Count); x = (float)(x * inv); y = (float)(y * inv); z = (float)(z * inv);
             EncodeCustom(space, x, y, z, out short a, out short b);
             foreach (int lc in fan) { int c = infos[lc].corner; data[2 * c] = a; data[2 * c + 1] = b; }
-        }, null, null, sharpEdges, bmesh: true, threads: threads);
+        }, null, null, sharpEdges, bmesh: bmesh, threads: threads);
         return data;
     }
 

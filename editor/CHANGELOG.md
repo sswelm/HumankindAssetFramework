@@ -8,6 +8,18 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
 - **District Factory: a foundation no longer makes the game log eight errors at every start** (*a normal and its
   tangent have an incorrect angle*, one for each corner of the block). Bake the district again and rebuild the mod to be rid of
   them; nothing changes in how it looks (2027-01-01).
+- **Vehicle Lab: a reduced surface can keep its texture in place** (2027-01-01, on the USS Iowa: "large detailed texture
+  map on a surface that get reduced in vertices tend to get distorted quite ugly"). Each reduce dial in **Vertices control** has a new
+  **texture** box (**All** and **None** above the dials). A ticked group is cut with a method that counts how far the picture slides and
+  not the shape alone, and that carries the shading stored in the file. On the Iowa the picture sat more than 0.1 % of the ship's
+  length off on 15.7 % of the reduced surface; with every box ticked that is 0.9 %, at the same number of triangles. The surface lies a little further
+  from the original in return (the hull 1.7 cm on average instead of 0.6).
+  **It costs vertices**, because hard edges are kept: the Iowa 7 % more, the SS Romanic 31 %. Tick it where a detailed picture lies on a large
+  surface: on the Iowa, Body, Deck and Detail alone bring it to 1.1 % for a sixth of the extra quads.
+  **Off by default**: tick it, **Generate** and bake again. C# Generate only. **Rigging, Shroud, Railing and Chain** have the box as well, but
+  **All** leaves them alone: it held the USS Midway's mast wires and the SMS Wespe's shrouds, and made the Khelandion's net worse, so
+  compare after Generate (the log warns when lines went missing). The links of a moving track are cut as before, and so is the Model Factory's **Reduce to ~tris**. Limits and figures: docs/Vehicle-Lab-Quickstart.md, *Keep the texture in place*.
+  Checked on the generated GLBs in renders, and seen on the USS Iowa in the Lab and in the game (Deck and Preserve ticked); the rope groups not yet in the game.
 - **Model Fuser: "Turn double walls stored inside out", a box, off by default** (2026-12-31, the battleship Rodina: "some of the secondary
   turrets remain partially transparent after fusion"). A sheet with a second skin behind part of it and fittings before
   another part kept its authored winding, on the ground that its author saw the right side. Where every material is
@@ -113,6 +125,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
   Not yet seen in the editor window or in the game.
 
+- **Model Cutter and Model Fuser: the window, no change in behaviour meant, none found** (2027-01-01). The code that
+  draws both windows was one method of 668 lines; it is a dozen lines now, and each section is a method of its own. In a
+  test editor buttons, settings and keys answered the same before and after (converters, file pickers, popups and
+  dialogs were stand-ins). Not yet opened in the author's own.
 - **Model Factory: the window, no change in behaviour meant, none found** (2026-12-31). The code that draws the Model
   Factory was one method of 809 lines; it is a list of 38 lines now, and each row and section is a method of its own.
   In a test editor the window drew the same before and after, and settings and buttons answered clicks the same

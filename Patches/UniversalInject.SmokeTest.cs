@@ -52,6 +52,7 @@ namespace HumankindAssetFramework
             // Coverage counters — how many facts the deep pass actually verified, so a PASS line SHOWS its work
             // instead of asking to be believed ("checked 47 roles" is auditable; "clean" is not).
             public int RolesChecked, AssetsChecked, SoundsChecked, LayersChecked, DistrictsChecked, TilesActive, FilesChecked;
+            public int ModelsWaiting;                               // [Buffers] LoadOnFirstUse: models the pawn layer does not hold yet - its fill is not the whole pack's
             public int ScopedTilesActive;                            // of TilesActive, how many came from the SCOPED path (data-authored selector, e.g. the reactor) — it keeps its tiles in ScopedState.refreshPlbcs, not DistrictModel.tiles
             // TEXTURE HEALTH (2026-08-21): a live tile proves the MESH bound, not that OUR albedo landed on it. Both paths
             // retry the apply and, after 3 exceptions, GIVE UP by latching texApplied=true (so the poll stops) — which means
@@ -193,7 +194,7 @@ namespace HumankindAssetFramework
                 Summary = $"{head} — bindings {(f.GbMissing == 0 ? "ok" : f.GbMissing + " MISSING")}, {f.Models} model(s) loaded " +
                           $"({f.Repointed} injected so far), {f.InjectionErrors} injection error(s)" +
                           (pass ? $"; deep checks clean on {f.Repointed} injected — verified {f.RolesChecked} clip role(s), " +
-                                  $"{f.AssetsChecked} asset(s), {f.SoundsChecked} sound(s), {f.FilesChecked} file(s) on disk, {f.LayersChecked} GPU layer(s), " +
+                                  $"{f.AssetsChecked} asset(s), {f.SoundsChecked} sound(s), {f.FilesChecked} file(s) on disk, {f.LayersChecked} GPU layer(s){(f.ModelsWaiting > 0 ? $" ({f.ModelsWaiting} model(s) not stored yet: LoadOnFirstUse)" : "")}, " +
                                   $"{f.QuadMeshesChecked} baked mesh(es) within the {EngineQuadCeiling}-quad ceiling" +
                                   (f.FragmentsChecked > 0 ? $", {f.FragmentsChecked} descriptor repoint(s) held" : "") +
                                   // NEVER suppressed at zero: an omitted clause reads as "fine", a printed 0 reads as
@@ -204,6 +205,7 @@ namespace HumankindAssetFramework
                                   (f.SubPawnWalk >= 0 ? $", sub-pawn walk {f.SubPawnWalk}/{f.SubPawnScene}" : "") +
                                   (f.DistrictsChecked > 0 ? $", {f.DistrictsChecked} district(s) [{f.TilesActive} tile(s) live{(f.ScopedTilesActive > 0 ? $", {f.ScopedTilesActive} scoped" : "")}{(f.TexturedChecked > 0 ? $", {f.TexturedApplied}/{f.TexturedChecked} textured" : "")}]" : "") +
                                   (f.SeamsChecked > 0 ? $", {f.SeamsChecked} patched seam(s) [{f.SharedSeams.Count} shared]" : "") : "") +
+                          (!pass && f.ModelsWaiting > 0 ? $"; {f.ModelsWaiting} model(s) not stored yet: LoadOnFirstUse" : "") +   // a full buffer is a FAIL: there it matters most
                           (f.SeamWriteBack.Length > 0 && !f.SeamWriteBack.StartsWith("FAILED") ? $"; seam write-back {f.SeamWriteBack}" : "") +
                           // The 19-of-22 delta, NAMED: which entries loaded but haven't injected, and why — informational
                           // ("no unit on map" is normal; a name here you EXPECTED on the map is your lead).
@@ -731,6 +733,7 @@ namespace HumankindAssetFramework
 
                 // GPU wall alarm — same structured read the F8 display uses. A read error (no game loaded yet) is not
                 // a failure; the budget check simply has nothing to say.
+                f.ModelsWaiting = LazyMeshes.HeldCount;
                 var layers = ReadMeshBudget(out string budgetErr, out int _);
                 for (int i = 0; i < layers.Count; i++)
                 {

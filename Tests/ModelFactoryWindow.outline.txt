@@ -93,12 +93,12 @@ row
         try
           let districts = DistrictRegistry.Load()
           if DistrictRegistry.LastLoadFailed
-            districtNote = $«\n\nNOTE: it could not be checked whether a dist…»
+            districtNote = $«\n\nNOTE: it could not be checked whether a dist… {DistrictRegistry.LastLoadProblem}»
           else
             if districts.Any(d => string.Equals(d.resourceName, name, StringComparison.OrdinalIgnoreCase))
               districtNote = $«\n\nNOTE: district '{name}' BUILDS ON this model…»
-        catch 
-        let choice = EditorUtility.DisplayDialogComplex(«Remove model», $«Remove '{name}' from the registry? The plugin wi…» + …, «Remove + delete files», «Cancel», «Remove, keep files»)
+        catch
+        let choice = EditorUtility.DisplayDialogComplex(«Remove model», $«Remove '{name}' from the registry? The plugin wi… {districtNote}» + …, «Remove + delete files», «Cancel», «Remove, keep files»)
         if choice != 1
           let backupRoot = EditorPrefs.GetString(«HAF.Backup.Dest», «D:/HAF_Backups»)
           if !BackupRules.IsPlainName(name)
@@ -108,7 +108,7 @@ row
           try
             let defSnap = ModelRegistry.Load().FirstOrDefault(d => d.resourceName == name)
             if ModelRegistry.LastLoadFailed
-              status = $«Remove ABORTED — the registry {ModelRegistry.Las…»
+              status = $«Remove ABORTED — the registry {ModelRegistry.Las… {ModelRegistry.LastLoadProblem}»
               GUIUtility.ExitGUI()
             if defSnap == null
               status = $«Remove ABORTED — '{name}' not found in the regis…»
@@ -124,8 +124,8 @@ row
             if undoDir != null && BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)
               try
                 Directory.Delete(undoDir, true)
-              catch 
-            status = $«Remove ABORTED — could not take the undo snapsho…»
+              catch
+            status = $«Remove ABORTED — could not take the undo snapsho… {ex.Message}»
             GUIUtility.ExitGUI()
           let result = ModelRegistry.RemoveEntry(name)
           let removed = result == RegistryRules.RemoveResult.Removed
@@ -137,7 +137,7 @@ row
             try
               File.Delete(Path.Combine(undoDir, BackupRules.AttemptedMarker))
             catch Exception
-              cleanup = $«Its undo snapshot still carries the 'not proven…»
+              cleanup = $«Its undo snapshot still carries the 'not proven… {ex.Message}»
           else
             if !unknown
               if !BackupRules.IsRemovedSnapshotInside(backupRoot, undoDir)
@@ -146,10 +146,10 @@ row
                 try
                   Directory.Delete(undoDir, true)
                 catch Exception
-                  cleanup = $«Its snapshot '{Path.GetFileName(undoDir)}' could…» + …
+                  cleanup = $«Its snapshot '{Path.GetFileName(undoDir)}' could… {ex.Message}» + …
           RefreshList()
           SelectEntry(0)
-          status = removed ? $«Removed '{name}' from the registry.» : result == RegistryRules.RemoveResult.NotPresent ? $«'{name}' was not in the registry — nothing remov…» : unknown ? $«Remove could NOT be confirmed — the registry may…» + $… + … : $«Remove FAILED — nothing was removed and no files…»
+          status = removed ? $«Removed '{name}' from the registry.» : result == RegistryRules.RemoveResult.NotPresent ? $«'{name}' was not in the registry — nothing remov…» : unknown ? $«Remove could NOT be confirmed — the registry may… {name}» + $… + … : $«Remove FAILED — nothing was removed and no files…»
           status += cleanup
           if removed && choice == 0
             UniversalBaker.SweepAllOutputs(name)
@@ -221,7 +221,7 @@ row
       if sz > 0f
         cur.animUnitFix = guess
         browseUnitFixGuess = guess ? 1 : 0
-        status = $«Auto-set 'Fix 100× oversize' = {(guess ? "ON" :…» + …
+        status = $«Auto-set 'Fix 100× oversize' = {(guess ? "ON" :… {(guess ? "ON" : "off")} {sz:0.###}» + …
     MaxImport.ExitGuiAfterDialogs()
 if MaxModel.IsMax(cur.modelFile)
   let entry = cur
@@ -240,7 +240,7 @@ let labLockedHint = «Save settings (or Bake) first — the Animation La…»
 if cur.animated
   let beh = new List<string>()
   if cur.animStateDriven
-    beh.Add($«STATE-DRIVEN (idle '{cur.animClip}', move '{cur.…»)
+    beh.Add($«STATE-DRIVEN (idle '{cur.animClip}', move '{cur.… {cur.animClipMove} {(string.IsNullOrWhiteSpace(cur.animClipAfter) ? "" : $", after '{cur.animClipAfter}'")} {(string.IsNullOrWhiteSpace(cur.animClipAttack) ? "" : $", attack '{cur.animClipAttack}'")} {(string.IsNullOrWhiteSpace(cur.animClipCombat) ? "" : $", combat '{cur.animClipCombat}'")}»)
   else
     if !string.IsNullOrWhiteSpace(cur.animClip)
       beh.Add(«clip '» + cur.animClip + …)
@@ -251,7 +251,7 @@ if cur.animated
   if cur.fireOnAttack
     beh.Add(«fire-on-attack»)
   if cur.deployOnStop
-    beh.Add($«deploy-on-stop (pose {cur.deployPoseTime:0.##},…»)
+    beh.Add($«deploy-on-stop (pose {cur.deployPoseTime:0.##},… {cur.deploySpeed:0.##}»)
   if cur.fireOnAttack && cur.deployOnStop
     beh.Add($«recoil (speed {cur.recoilSpeed:0.##})»)
   row
@@ -360,7 +360,7 @@ row
     let r = GUILayoutUtility.GetLastRect()
     let frags = ReadDonorFragments(cur.resourceName)
     if frags.Count == 0
-      EditorUtility.DisplayDialog(«Hide donor meshes», $«No donor fragment meshes have been logged for '{…» + …, «OK»)
+      EditorUtility.DisplayDialog(«Hide donor meshes», $«No donor fragment meshes have been logged for '{… {cur.resourceName}» + …, «OK»)
     else
       let arr = frags.ToArray()
       new StringDropdown(new AdvancedDropdownState(), arr, arr, «Donor fragments», m => { var set = (cur.hideMeshes ?? «»).Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList(); if (!set.Contains(m)) set.Add(m); cur.hideMeshes = string.Join(«,», set); Repaint(); }).Show(r)
@@ -403,7 +403,7 @@ row
     status = «»
     GUI.FocusControl(null)
 if !canBake
-  HelpBox(!nameValid && !string.IsNullOrWhiteSpace(cur.resourceName) ? $«Resource name can't contain '{(badChar == ' ' ?…» : isNew ? «New resource: set Resource name, Pawn descriptio…» : «Set Resource name and Pawn description to bake.», MessageType.Warning)
+  HelpBox(!nameValid && !string.IsNullOrWhiteSpace(cur.resourceName) ? $«Resource name can't contain '{(badChar == ' ' ?… {(badChar == ' ' ? "space" : badChar.ToString())}» : isNew ? «New resource: set Resource name, Pawn descriptio…» : «Set Resource name and Pawn description to bake.», MessageType.Warning)
 if !string.IsNullOrEmpty(status)
   HelpBox(status, MessageType.Info)
 if previewDraws == null

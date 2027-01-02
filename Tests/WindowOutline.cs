@@ -14,11 +14,15 @@ using Xunit;
 // with the conditions, disabled groups and rows it stands in as indentation, and under a button what a click does.
 // A call to a method of the window that draws is followed: its lines are in the call's place, so the list is the same
 // whether the window is one method or many. So are the methods named in `clicks` (they draw nothing). Where a cut would
-// change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees.
+// change what happens and not the lines, the reader refuses: a method that sets a parameter only it sees, or that takes a
+// field of the window under its own name (a copy, which stays as it was when a click changes the field).
+// A function inside a method is listed where it stands, line by line; the methods named in `helpers` (they decide what is
+// drawn and draw nothing; a property as well) the same way, after the drawing. `OnlyNamed` says which of the window's own
+// methods the list names without showing what is in them.
 // A text with values in it begins with $. Last come the window's own constants the lines name (choices of a popup,
 // limits, captions), each with its value.
-// Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters;
-// of a text joined from pieces the first piece, $… for a later one with values in it, and what is no text. A local is
+// Left out: tooltips, widths and heights, comments, the type of a local, and of a text all but its first 48 characters and
+// the values in it; of a text joined from pieces the first piece, $… for a later one with values in it, and what is no text. A local is
 // shown by its name: renaming one changes a line. Anything else of the window's own is one line with its call.
 // It reads syntax, not meaning: `using X = EditorGUILayout;`, or a control drawn by another class, is not seen as a control.
 sealed class WindowOutline
@@ -26,6 +30,7 @@ sealed class WindowOutline
     readonly ClassDeclarationSyntax window;
     readonly HashSet<string> followed;
     readonly Dictionary<string, string> until;
+    readonly string[] helpers;
     readonly List<string> lines = new List<string>();
     readonly Stack<string> inside = new Stack<string>();
     bool sparse;   // below `until`: only the statements that draw or leave
@@ -35,9 +40,11 @@ sealed class WindowOutline
 
     /// <param name="clicks">methods that hold what one click does, cut out of the drawing</param>
     /// <param name="until">per method, the beginning of the statement after which its lines are no longer listed</param>
-    public WindowOutline(ClassDeclarationSyntax window, IEnumerable<string> clicks = null, Dictionary<string, string> until = null)
+    /// <param name="helpers">methods that decide what is drawn and draw nothing, listed after the drawing</param>
+    public WindowOutline(ClassDeclarationSyntax window, IEnumerable<string> clicks = null, Dictionary<string, string> until = null, IEnumerable<string> helpers = null)
     {
         this.window = window;
+        this.helpers = (helpers ?? Enumerable.Empty<string>()).ToArray();
         this.until = until ?? new Dictionary<string, string>();
         var methods = window.Members.OfType<MethodDeclarationSyntax>().ToArray();
         Drawing = new HashSet<string>(methods.Where(method => method.DescendantNodes().Any(IsControl)).Select(method => method.Identifier.ValueText));
@@ -72,14 +79,36 @@ sealed class WindowOutline
     public MethodDeclarationSyntax Method(string name)
     {
         var named = window.Members.OfType<MethodDeclarationSyntax>().Where(method => method.Identifier.ValueText == name).ToArray();
-        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one" + (named.Length == 0 ? ": if it was renamed, change its name in the test too (`Clicks`)" : ""));
+        Assert.True(named.Length == 1, "the window declares " + named.Length + " methods named " + name + ", not one" + (named.Length == 0 ? ": if it was renamed, change its name in the test too (`Clicks` or `Helpers`)" : ""));
         return named[0];
+    }
+
+    // a property that is one expression (`bool Cutting => part != null;`)
+    PropertyDeclarationSyntax Property(string name) => window.Members.OfType<PropertyDeclarationSyntax>().SingleOrDefault(property => property.Identifier.ValueText == name && property.ExpressionBody != null);
+
+    /// <summary>A method or a property of the window, by its name.</summary>
+    public MemberDeclarationSyntax Member(string name) => (MemberDeclarationSyntax)Property(name) ?? Method(name);
+
+    /// <summary>The window's own methods and properties that the list names and shows nothing of.</summary>
+    public string[] OnlyNamed()
+    {
+        var own = new HashSet<string>(window.Members.Select(member => member is MethodDeclarationSyntax method ? method.Identifier.ValueText : member is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "").Where(name => name != ""));
+        var listed = new HashSet<string>(followed.Concat(helpers));
+        return listed.SelectMany(name => Member(name).DescendantNodes()).OfType<SimpleNameSyntax>()
+            .Where(word => !(word.Parent is MemberAccessExpressionSyntax of && of.Name == word && !(of.Expression is ThisExpressionSyntax)) && !(word.Parent is NameColonSyntax) && !(word.Parent is QualifiedNameSyntax))
+            .Select(word => word.Identifier.ValueText).Where(name => own.Contains(name) && !listed.Contains(name)).Distinct().OrderBy(name => name, StringComparer.Ordinal).ToArray();
     }
 
     public string[] Of(string method)
     {
         lines.Clear();
         Follow(method, 0);
+        foreach (string helper in helpers)
+        {
+            if (Property(helper) is PropertyDeclarationSyntax value) { Line(0, "value " + helper); inside.Push(helper); Expression(value.ExpressionBody.Expression, 1); inside.Pop(); continue; }
+            var one = Method(helper);
+            Function(helper, one.ParameterList, one.Body, one.ExpressionBody, 0);
+        }
         // a constant can name another one: once more until nothing is added. A word in a caption names nothing.
         var constants = window.Members.OfType<FieldDeclarationSyntax>().Where(field => field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.StaticKeyword) && field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
             .SelectMany(field => field.Declaration.Variables).Where(one => one.Initializer != null).ToList();
@@ -122,16 +151,18 @@ sealed class WindowOutline
     // The code as the list shows it: a GUIContent is its caption, a text its first words, a size option nothing.
     sealed class Shown : CSharpSyntaxRewriter
     {
-        static ExpressionSyntax Words(string words, string mark = "")
+        // `values`: where in the text each value begins, and its code. One that the cut falls in or before is added after it
+        static ExpressionSyntax Words(string words, string mark = "", IEnumerable<string> values = null)
         {
             words = Regex.Replace(words, @"\s+", " ").Trim();
-            return SyntaxFactory.IdentifierName(mark + "«" + (words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…") + "»");
+            string first = words.Length <= 48 ? words : words.Substring(0, 48).TrimEnd() + "…";
+            return SyntaxFactory.IdentifierName(mark + "«" + first + string.Concat((values ?? new string[0]).Select(value => Regex.Replace(value, @"\s+", " ")).Where(value => !first.Contains(value)).Select(value => " " + value)) + "»");
         }
 
         static bool IsWords(ExpressionSyntax expression) => expression is InterpolatedStringExpressionSyntax || expression.IsKind(SyntaxKind.StringLiteralExpression);
 
         public override SyntaxNode VisitLiteralExpression(LiteralExpressionSyntax node) => IsWords(node) ? Words(node.Token.ValueText) : node;
-        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString(), "$");
+        public override SyntaxNode VisitInterpolatedStringExpression(InterpolatedStringExpressionSyntax node) => Words(node.Contents.ToString(), "$", node.Contents.OfType<InterpolationSyntax>().Select(value => value.ToString()));
 
         public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node) =>
             Text(node.Type) == "GUIContent" && node.ArgumentList?.Arguments.Count > 0 ? Visit(node.ArgumentList.Arguments[0].Expression) : base.VisitObjectCreationExpression(node);
@@ -160,7 +191,7 @@ sealed class WindowOutline
 
     // ---- the walk ----
 
-    void Line(int depth, string text) => lines.Add(new string(' ', depth * 2) + text);
+    void Line(int depth, string text) => lines.Add((new string(' ', depth * 2) + text).TrimEnd());
 
     void Follow(string name, int depth)
     {
@@ -186,6 +217,15 @@ sealed class WindowOutline
             Assert.True(ended, name + " has no statement that begins with `" + end + "`, after which it is not to be listed: if that statement was changed, change its text in the test that makes this list");
             sparse = outer;
         }
+        inside.Pop();
+    }
+
+    // A function that is called by its name, from wherever: its own lines under its head.
+    void Function(string name, ParameterListSyntax takes, BlockSyntax body, ArrowExpressionClauseSyntax arrow, int depth)
+    {
+        Line(depth, "function " + name + Text(takes));
+        inside.Push(name);
+        if (arrow != null) Expression(arrow.Expression, depth + 1); else Visit(body, depth + 1);
         inside.Pop();
     }
 
@@ -217,6 +257,16 @@ sealed class WindowOutline
         }
     }
 
+    // `void Panel(int count)` called as `Panel(count)` with the window's own `count`, a field or a property: the lines are
+    // the same, and a click in Panel that changes it leaves the copy as it was.
+    void TakesNoFieldUnderItsName(MethodDeclarationSyntax method)
+    {
+        var fields = window.Members.OfType<FieldDeclarationSyntax>().SelectMany(field => field.Declaration.Variables).Select(field => field.Identifier.ValueText)
+            .Concat(window.Members.OfType<PropertyDeclarationSyntax>().Select(property => property.Identifier.ValueText));
+        string both = method.ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText).Intersect(fields).FirstOrDefault();
+        Assert.True(both == null, method.Identifier.ValueText + " takes `" + both + "`, which is also a field or a property of the window: it would read a copy. Read the window's own, or give the parameter a name of its own");
+    }
+
     // A call to a followed method, shown by its lines; what it is handed under another name than its own is said first.
     bool Followed(ExpressionSyntax expression, int depth)
     {
@@ -225,6 +275,7 @@ sealed class WindowOutline
         string name = ((IdentifierNameSyntax)call.Expression).Identifier.ValueText;
         var parameters = Method(name).ParameterList.Parameters;
         SetsNoParameterOfItsOwn(Method(name));
+        TakesNoFieldUnderItsName(Method(name));
         var given = call.ArgumentList.Arguments.Select((argument, i) => (takes: argument.NameColon?.Name.Identifier.ValueText ?? (i < parameters.Count ? parameters[i].Identifier.ValueText : "?"), given: Say(argument.WithNameColon(null)))).ToArray();
         var handed = given.Where(one => one.takes != one.given).Select(one => one.takes + " = " + one.given)
             .Concat(parameters.Where(parameter => parameter.Default != null && given.All(one => one.takes != parameter.Identifier.ValueText)).Select(parameter => parameter.Identifier.ValueText + " = " + Say(parameter.Default.Value) + " by default")).ToArray();
@@ -255,6 +306,7 @@ sealed class WindowOutline
                 sparse = outer;
                 if (choice.Else != null) Inside("else", choice.Else.Statement);
                 return;
+            case LocalFunctionStatementSyntax function: Function(function.Identifier.ValueText, function.ParameterList, function.Body, function.ExpressionBody, depth); return;
             case UsingStatementSyntax scope:
                 string made = scope.Expression != null ? Say(scope.Expression) : string.Join(", ", scope.Declaration.Variables.Select(Say));
                 Inside(made == "new HorizontalScope()" ? "row" : Regex.Replace("using " + made, @"^using new EditorGUI\.DisabledScope\((.*)\)$", "greyed when $1"), scope.Statement);
@@ -281,6 +333,6 @@ sealed class WindowOutline
         Assert.False(statement.DescendantNodes().Any(node => Called(node, followed) && node.Parent is ExpressionStatementSyntax),
             "the list does not look into a " + statement.Kind() + ", and a method that draws is called in one at line " + (statement.GetLocation().GetLineSpan().StartLinePosition.Line + 1) + ": teach WindowOutline.Visit that statement");
         if (statement is ReturnStatementSyntax) Line(depth, Say(statement) + " (from " + inside.Peek() + ")");   // what it skips depends on the method it stands in
-        else Line(depth, Say(statement));   // a break, a throw; a local function whole
+        else Line(depth, Say(statement));   // a break, a throw
     }
 }

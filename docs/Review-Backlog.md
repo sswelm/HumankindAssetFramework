@@ -1300,7 +1300,8 @@ Planted = a one-line defect put in on purpose, the suite and the gates run again
   new; Testing.md, "The static bake in named stages". `BuildAnimatedInner`, 852 lines: **SPLIT 2026-12-30**, 22 stage methods, 45 real
   cases the same; "The animated bake in named stages"); measured 2026-12-30, the longest methods left are
   `BlenderDeploy.Decide` (1,370 lines, not listed before; its file is unchanged since 2026-11-09) and the `OnGUI` of the
-  Animation Lab (755) and Model Workshop (661); ~~`OnGUI` of the Model Factory, 809 lines~~ (**SPLIT 2026-12-31**: 38 lines
+  Animation Lab (755); ~~`OnGUI` of the Model Workshop, 661 lines~~ (**SPLIT 2027-01-01**: 31 new methods; Testing.md, "The
+  Model Workshop window in named sections"); ~~`OnGUI` of the Model Factory, 809 lines~~ (**SPLIT 2026-12-31**: 38 lines
   and 18 methods; Testing.md, "The Model Factory window in named sections"); the atomic replace
   (`File.Replace` or `File.Move`) is written by hand in 13 places while `SingleSourceRegistry.WriteAtomic` exists;
   ~~`PlanFuseCore` 2,187 lines~~ (**SPLIT 2026-12-27**: `FuseRun`, 21 stage methods in six files, the output byte for

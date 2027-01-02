@@ -1,0 +1,727 @@
+DropRowsIfTheFileChanged()
+windowScroll = BeginScrollView(windowScroll, GUIStyle.none, GUI.skin.verticalScrollbar)
+if Fusing
+  LabelField(«Model Fuser — weld the parts of each ⊕ group int…», EditorStyles.boldLabel)
+  LabelField(«For a hull authored as separate plates (see-thro…», EditorStyles.wordWrappedMiniLabel)
+  LabelField(«Triangles are kept as they are, except hidden tw…», EditorStyles.wordWrappedMiniLabel)
+else
+  LabelField(«Model Cutter — cut away the parts you do not nee…», EditorStyles.boldLabel)
+  LabelField(«For a part whose junk islands share a mesh with…», EditorStyles.wordWrappedMiniLabel)
+  LabelField(«Lossless — vertex data, materials, skins and ani…», EditorStyles.wordWrappedMiniLabel)
+row
+  srcFile = TextField(«Source GLB», srcFile)
+  GUILayout.Button(«…»)
+    let p = EditorUtility.OpenFilePanel(«Choose the source GLB (or a 3ds Max or FBX file)», string.IsNullOrEmpty(srcFile) ? «D:/3DModels» : Path.GetDirectoryName(srcFile), «glb,max,fbx»)
+    if FbxConvert.IsFbx(p)
+      let fbx = p
+      FbxDoor.ConvertLater(fbx, null, (glb, converted, same) => TookFbx(fbx, glb, converted, same))
+      p = null
+    p = MaxImport.Picked(p)
+    if !string.IsNullOrEmpty(p)
+      srcFile = p.Replace('\\', '/')
+      outGlbAuto = true
+      rows.Clear()
+      groupLabels.Clear()
+      DestroyPreview()
+    MaxImport.ExitGuiAfterDialogs()
+if MaxModel.IsMax(srcFile)
+  MaxImport.TypedPathGui(srcFile, glb => { srcFile = glb; outGlbAuto = true; rows.Clear(); groupLabels.Clear(); DestroyPreview(); Repaint(); })
+if FbxConvert.IsFbx(srcFile)
+  let fbx = srcFile.Trim()
+  FbxDoor.TypedPathGui(srcFile, (glb, converted, same) => TookFbx(fbx, glb, converted, same))
+else
+  if fbxSource.Length > 0 && fbxRows.Count > 0 && SamePath(srcFile, FbxConvert.DefaultGlbPath(fbxSource))
+    let written = «»
+    try
+      written = File.GetLastWriteTime(srcFile).ToString(«HH:mm»)
+    catch Exception
+    LabelField(«Converted from» + Path.GetFileName(fbxSource) + (written.Length > 0 ? «, last written» + written : «»), EditorStyles.miniLabel)
+    SyncFbxPicks()
+    if fbxSyncNote.Length > 0
+      HelpBox(fbxSyncNote, MessageType.Info)
+    if fbxRowsRebuiltFor != fbxSource && !fbxRows.Any(r => r.Part.Length > 0) && File.Exists(fbxSource)
+      fbxRowsRebuiltFor = fbxSource
+      let fbx = fbxSource
+      let sidecar = FbxConvert.SidecarPath(srcFile)
+      EditorApplication.delayCall += () => { try { EditorUtility.DisplayProgressBar(«FBX file», «Reading the parts of» + Path.GetFileName(fbx) + …, 0.5f); var withParts = FbxConvert.RowsWithParts(fbx, sidecar, fbxRows); if (withParts != null && SamePath(fbxSource, fbx)) { fbxRows = withParts; Repaint(); } } catch (Exception e) { Debug.LogWarning(«[HAF] the part rows of» + fbx + e.Message + …); } finally { EditorUtility.ClearProgressBar(); } }
+    if FbxDoor.RowsGui(fbxSource, fbxRows, fbxRowsOutOfDate, ref fbxRowsExpanded, out bool reconvert, selectedRow ?? «»)
+      fbxRowsOutOfDate = true
+    if reconvert
+      let fbx = fbxSource
+      FbxDoor.ConvertLater(fbx, fbxRows, (glb, converted, same) => TookFbx(fbx, glb, converted, same))
+let autoOut = string.IsNullOrEmpty(srcFile) ? «» : Path.Combine(Path.GetDirectoryName(srcFile), WorkshopRules.NextOutputName(Path.GetFileNameWithoutExtension(srcFile), Fusing ? «_fused» : CutModeActive ? «_cut» : «_split») + …).Replace('\\', '/')
+if outGlbAuto && !string.IsNullOrEmpty(autoOut)
+  outGlb = autoOut
+row
+  let typedOut = TextField(«Output GLB», outGlb)
+  if typedOut != outGlb
+    outGlb = typedOut
+    outGlbAuto = SamePath(typedOut, autoOut)
+  greyed when string.IsNullOrEmpty(srcFile)
+    GUILayout.Button(«…»)
+      let p = EditorUtility.SaveFilePanel(«Write split GLB», Path.GetDirectoryName(srcFile), Path.GetFileNameWithoutExtension(srcFile) + (Fusing ? «_fused» : «_split»), «glb»)
+      if !string.IsNullOrEmpty(p)
+        outGlb = p.Replace('\\', '/')
+        outGlbAuto = SamePath(outGlb, autoOut)
+with label = «Merge closer than (%)»
+let changed = false
+let focused = GUI.GetNameOfFocusedControl() == MergeBoxName
+let ev = Event.current
+let commit = false
+if focused && ev.type == EventType.KeyDown && mergeTyped != null
+  if ev.keyCode == KeyCode.Return || ev.keyCode == KeyCode.KeypadEnter
+    commit = true
+    ev.Use()
+  else
+    if ev.keyCode == KeyCode.Escape
+      mergeTyped = null
+      GUIUtility.keyboardControl = 0
+      ev.Use()
+if !focused && mergeTyped != null && ev.type == EventType.Layout
+  commit = true
+if commit
+  let v = WorkshopRules.ParseMergePct(mergeTyped)
+  mergeTyped = null
+  if v.HasValue && v.Value != mergePct
+    mergePct = v.Value
+    changed = true
+  Repaint()
+row
+  PrefixLabel(label)
+  EditorGUI.BeginChangeCheck()
+  let s = GUILayout.HorizontalSlider(WorkshopRules.MergePctToSlider(mergePct), 0f, WorkshopRules.MergePctToSlider(WorkshopRules.MergePctMax))
+  EditorGUI.EndChangeCheck()
+    mergeTyped = null
+    GUIUtility.keyboardControl = 0
+    let v = WorkshopRules.MergePctFromSlider(s)
+    if v != mergePct
+      mergePct = v
+      changed = true
+  let shown = mergeTyped ?? WorkshopRules.MergePctText(mergePct)
+  GUI.SetNextControlName(MergeBoxName)
+  let typed = TextField(shown)
+  if typed != shown
+    mergeTyped = typed
+return changed (from MergePctField)
+  analyzePending = rows.Count > 0
+if analyzePending && Event.current.type == EventType.Layout && GUIUtility.hotControl == 0
+  analyzePending = false
+  if triangleFreeCleanupVersion < 2
+    Probe()
+  else
+    Analyze()
+if rows.Count > 0 && Event.current.type == EventType.Layout && GUIUtility.hotControl == 0 && !SamePath(srcFile, probedFile)
+  rows.Clear()
+  groupLabels.Clear()
+  outGlbAuto = true
+  selectedIdx = -1
+  selectedRow = «»
+  DestroyPreview()
+  status = «Source file changed — press Probe parts to analy…»
+greyed when string.IsNullOrEmpty(srcFile) || !File.Exists(srcFile)
+  GUILayout.Button(«Probe parts»)
+    Probe()
+if rows.Count > 0
+  GUILayout.Button(«Mark 0–2 triangle parts for deletion»)
+    if RowsDescribeTheFile(«Mark tiny parts»)
+      status = $«Marked {MarkTinyPartsForDeletion()} additional p…»
+  let splittable = rows.Count(r => r.islands > 1 && r.blocked == null)
+  let chosen = rows.Count(r => r.split || r.tear)
+  let deleted = rows.Count(r => r.delete)
+  LabelField(Fusing ? $«Parts ({rows.Count} node(s)) — click a row to hi…» : $«Parts ({rows.Count} node(s), {splittable} with m…», EditorStyles.boldLabel)
+  if !Fusing
+    row
+      GUILayout.Button(«Check all splittable»)
+        for each r in rows
+          r.split = r.islands > 1 && r.blocked == null
+          if r.split
+            r.tear = false
+      GUILayout.Button(«Uncheck all»)
+        for each r in rows
+          r.split = false
+          r.tear = false
+      hideWhole = ToggleLeft(«Hide already-whole parts», hideWhole)
+      GUILayout.Button(«Show all»)
+        ResetFilters()
+      let marksOnDisk = File.Exists(MarksSidecarPath(srcFile) ?? «»)
+      greyed when chosen == 0 && deleted == 0 && !marksOnDisk
+        GUILayout.Button(«Save marks»)
+          if RowsDescribeTheFile(«Save marks»)
+            WriteMarksSidecar(srcFile)
+            status = chosen == 0 && deleted == 0 ? $«Marks cleared: {MarksSidecarPath(srcFile)} remov…» : $«Marks saved: {MarksSidecarPath(srcFile)}»
+      greyed when !marksOnDisk
+        GUILayout.Button(«Load marks»)
+          let n = ApplyMarksSidecar(rows, out int refused)
+          status = $«Marks loaded: {n} part(s) marked from {MarksSide… {MarksSidecarPath(srcFile)}» + (refused > 0 ? $«— {refused} line(s) fit no single part (see the…» : «»)
+      LabelField(chosen > 0 ? $«{chosen} checked → +{rows.Where(r => r.split).Su… {rows.Where(r => r.split).Sum(r => r.islands) - chosen}» : «», EditorStyles.miniLabel)
+  let boxed = rows.Where(r => r.min != null).ToList()
+  let sideAxis = 2
+  if boxed.Count > 0
+    let ex = boxed.Max(r => r.max[0]) - boxed.Min(r => r.min[0])
+    let ez = boxed.Max(r => r.max[2]) - boxed.Min(r => r.min[2])
+    sideAxis = ex >= ez ? 2 : 0
+  minVerts = IntSlider(«Hide parts under (verts)», minVerts, 1, 2000)
+  let biggestPart = boxed.Count > 0 ? boxed.Max(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 1f
+  minPartSize = Slider(«Hide parts under (size)», minPartSize, 0f, biggestPart)
+  let smallestPart = boxed.Count > 0 ? boxed.Min(r => Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])) : 0f
+  row
+    PrefixLabel(«Hide parts over (size)»)
+    let lo = Mathf.Max(1e-4f, smallestPart)
+    let hi = Mathf.Max(lo * 1.0001f, biggestPart * 1.001f)
+    let cur = Mathf.Clamp(maxPartSize, lo, hi)
+    let t = (Mathf.Log(cur) - Mathf.Log(lo)) / (Mathf.Log(hi) - Mathf.Log(lo))
+    t = GUILayout.HorizontalSlider(t, 0f, 1f)
+    maxPartSize = Mathf.Exp(Mathf.Lerp(Mathf.Log(lo), Mathf.Log(hi), t))
+    maxPartSize = Mathf.Clamp(FloatField(maxPartSize), 0f, hi)
+  if boxed.Count > 0
+    let yLo = boxed.Min(r => Centre(r, 1))
+    let yHi = boxed.Max(r => Centre(r, 1))
+    let yPad = Mathf.Max(0.02f, (yHi - yLo) * 0.02f)
+    minHeight = Slider(«Hide parts below (height)», Mathf.Clamp(minHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad)
+    maxHeight = Slider(«Hide parts above (height)», Mathf.Clamp(maxHeight, yLo - yPad, yHi + yPad), yLo - yPad, yHi + yPad)
+    let wLo = boxed.Min(r => Centre(r, sideAxis))
+    let wHi = boxed.Max(r => Centre(r, sideAxis))
+    let wPad = Mathf.Max(0.02f, (wHi - wLo) * 0.02f)
+    minWidth = Slider(«Hide parts left of (side)», Mathf.Clamp(minWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad)
+    maxWidth = Slider(«Hide parts right of (side)», Mathf.Clamp(maxWidth, wLo - wPad, wHi + wPad), wLo - wPad, wHi + wPad)
+  minFlatPct = Slider(«Only flat parts (≥ % level)», minFlatPct, 0f, 100f)
+  let lettersInUse = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(l => l).ToList()
+  let kinds = Fusing ? new[] { 0, WorkshopRules.HideDeletedView, 2, 7, 3, 4, 5, 6 } : new[] { 0, WorkshopRules.HideDeletedView, 1, 7, 4, 5, 6 }
+  if Array.IndexOf(kinds, showOnly) < 0
+    showOnly = 0
+  let showOptions = kinds.Select(k => Fusing && k == 7 ? «Deleted Parts» : ShowOnlyOptions[k]).Concat(Fusing ? lettersInUse.Select(l => $«Group ⊕{l}{(GroupName(l).Length > 0 ? " — " + Gr… {(GroupName(l).Length > 0 ? " — " + GroupName(l) : "")} {rows.Count(r => r.fuse == l)}») : Enumerable.Empty<string>()).ToArray()
+  let showIdx = Fusing && !string.IsNullOrEmpty(showOnlyLetter) && lettersInUse.Contains(showOnlyLetter) ? kinds.Length + lettersInUse.IndexOf(showOnlyLetter) : Array.IndexOf(kinds, showOnly)
+  let picked = Popup(«View mode», showIdx, showOptions)
+  if picked >= kinds.Length
+    showOnly = 0
+    showOnlyLetter = lettersInUse[picked - kinds.Length]
+  else
+    showOnly = kinds[picked]
+    showOnlyLetter = «»
+  if Fusing && !string.IsNullOrEmpty(showOnlyLetter)
+    let was = GroupName(showOnlyLetter)
+    let now = TextField($«Group ⊕{showOnlyLetter} name», was)
+    if now != was
+      SetGroupName(showOnlyLetter, now)
+    let optedIn = unseenGroups.Contains(showOnlyLetter)
+    let optIn = ToggleLeft($«Leave out faces no camera can see (⊕{showOnlyLet… {showOnlyLetter}», optedIn)
+    if optIn != optedIn
+      if optIn
+        unseenGroups.Add(showOnlyLetter)
+      else
+        unseenGroups.RemoveAll(l => l == showOnlyLetter)
+    let liftWas = zfightGroups.Contains(showOnlyLetter)
+    let liftNow = ToggleLeft($«Fix z-fighting (⊕{showOnlyLetter}): lift surface…», liftWas)
+    if liftNow != liftWas
+      if liftNow
+        zfightGroups.Add(showOnlyLetter)
+      else
+        zfightGroups.RemoveAll(l => l == showOnlyLetter)
+  let shown = rows.Where(r => PassesFilters(r, sideAxis)).ToList()
+  let hiddenRows = rows.Count - shown.Count
+  if hiddenRows > 0
+    LabelField($«{shown.Count} shown, {hiddenRows} hidden by the… {(Fusing ? "Fuse" : "Split")}», EditorStyles.miniLabel)
+  LabelField(Fusing ? «Keys: ↑/↓ = previous/next part · A–Z = fuse grou…» : «Keys: ↑/↓ = previous/next part · Insert = mark f…», EditorStyles.wordWrappedMiniLabel)
+  let ev = Event.current
+  if ev.type == EventType.KeyDown && shown.Count > 0 && !EditorGUIUtility.editingTextField
+    let idx = shown.FindIndex(x => x.nodeIndex == selectedIdx)
+    if ev.keyCode == KeyCode.UpArrow || ev.keyCode == KeyCode.DownArrow
+      idx = ev.keyCode == KeyCode.DownArrow ? Mathf.Min(idx + 1, shown.Count - 1) : Mathf.Max(idx - 1, 0)
+      ExitCutMode()
+      selectedIdx = shown[idx].nodeIndex
+      SelectRow(shown[idx])
+      RevealRow(idx)
+      GUIUtility.keyboardControl = 0
+      ev.Use()
+      Repaint()
+    else
+      if Fusing && idx >= 0 && shown[idx].blocked == null && ev.keyCode >= KeyCode.A && ev.keyCode <= KeyCode.Z
+        AssignFuseGroup(shown[idx], ((char)('A' + (ev.keyCode - KeyCode.A))).ToString())
+        shown[idx].delete = false
+        AdvanceIfHidden(shown, idx, sideAxis)
+        GUIUtility.keyboardControl = 0
+        ev.Use()
+        Repaint()
+      else
+        if idx >= 0 && ev.keyCode == KeyCode.Delete
+          let d = shown[idx]
+          d.delete = !d.delete
+          if d.delete
+            d.split = false
+            d.tear = false
+            AssignFuseGroup(d, «»)
+          AdvanceIfHidden(shown, idx, sideAxis)
+          GUIUtility.keyboardControl = 0
+          ev.Use()
+          Repaint()
+        else
+          if !Fusing && idx >= 0 && ev.keyCode == KeyCode.Insert && shown[idx].blocked == null && shown[idx].islands > 1
+            shown[idx].split = true
+            shown[idx].tear = false
+            shown[idx].delete = false
+            AdvanceIfHidden(shown, idx, sideAxis)
+            GUIUtility.keyboardControl = 0
+            ev.Use()
+            Repaint()
+          else
+            if !Fusing && idx >= 0 && ev.keyCode == KeyCode.T && shown[idx].blocked == null
+              shown[idx].tear = true
+              shown[idx].split = false
+              shown[idx].delete = false
+              AdvanceIfHidden(shown, idx, sideAxis)
+              GUIUtility.keyboardControl = 0
+              ev.Use()
+              Repaint()
+            else
+              if idx >= 0 && (ev.keyCode == KeyCode.Alpha0 || ev.keyCode == KeyCode.Keypad0 || ev.keyCode == KeyCode.Minus || ev.keyCode == KeyCode.KeypadMinus || ev.keyCode == KeyCode.Backspace)
+                if Fusing
+                  AssignFuseGroup(shown[idx], «»)
+                else
+                  shown[idx].split = false
+                shown[idx].tear = false
+                shown[idx].delete = false
+                AdvanceIfHidden(shown, idx, sideAxis)
+                GUIUtility.keyboardControl = 0
+                ev.Use()
+                Repaint()
+              else
+                if !Fusing && idx >= 0 && ev.keyCode == KeyCode.Space && shown[idx].blocked == null && shown[idx].islands > 1
+                  shown[idx].split = !shown[idx].split
+                  if shown[idx].split
+                    shown[idx].delete = false
+                    shown[idx].tear = false
+                  AdvanceIfHidden(shown, idx, sideAxis)
+                  GUIUtility.keyboardControl = 0
+                  ev.Use()
+                  Repaint()
+  let advanceFrom = -1
+  listViewHeight = Mathf.Min(330, 22 * shown.Count + 8)
+  if Event.current.type == EventType.Repaint
+    rowRects.Clear()
+  scroll = BeginScrollView(scroll)
+  for (int ri = 0; ri < shown.Count; ri++)
+    row
+      with advanceFrom = ref advanceFrom
+      let r = shown[ri]
+      let splitBefore = r.split
+      let tearBefore = r.tear
+      let deleteBefore = r.delete
+      let fuseBefore = r.fuse
+      if !Fusing
+        let canSplit = r.islands > 1 && r.blocked == null
+        let labels = canSplit ? SplitLabels : WholeLabels
+        let tearEntry = labels.Length - 2
+        let si = r.delete ? labels.Length - 1 : r.tear && r.blocked == null ? tearEntry : r.split && canSplit ? 1 : 0
+        let sj = Popup(si, labels)
+        if sj != si
+          r.delete = sj == labels.Length - 1
+          r.tear = r.blocked == null && sj == tearEntry
+          r.split = canSplit && sj == 1
+      else
+        greyed when r.blocked != null
+          let fi = r.delete ? DeleteEntry : string.IsNullOrEmpty(r.fuse) ? 0 : Mathf.Clamp(r.fuse[0] - 'A' + 1, 0, DeleteEntry - 1)
+          let fj = Popup(fi, FuseLabels)
+          if fj != fi
+            r.delete = fj == DeleteEntry
+            AssignFuseGroup(r, fj <= 0 || fj == DeleteEntry ? «» : ((char)('A' + fj - 1)).ToString())
+      if r.nodeIndex == selectedIdx && (r.split != splitBefore || r.tear != tearBefore || r.fuse != fuseBefore || r.delete != deleteBefore)
+        advanceFrom = ri
+      let isSel = selectedIdx == r.nodeIndex
+      let label = r.blocked != null ? $«{(isSel ? "◉ " : "")}{r.node} — skipped: {r.bloc… {r.blocked} {(r.delete ? " ✕ deleted in the output" : "")}» : Fusing ? $«{(isSel ? "◉ " : "")}{r.node} ({r.tris:N0} tris,… {r.islands:N0} {(r.islands == 1 ? "" : "s")} {SizeOf(r)} {LooseOf(r)} {(r.delete ? " ✕ deleted in the output" : "")}» : $«{(isSel ? "◉ " : "")}{r.node} ({r.tris:N0} tris,… {(r.islands == 1 ? "1 island — already whole" : r.islands.ToString("N0") + " islands")} {SizeOf(r)} {LooseOf(r)} {(r.delete ? " ✕ deleted in the output" : "")}»
+      GUILayout.Button(label, isSel ? EditorStyles.whiteLabel : (r.blocked == null && (Fusing || r.islands > 1) ? EditorStyles.label : EditorStyles.miniLabel))
+        ExitCutMode()
+        selectedIdx = isSel ? -1 : r.nodeIndex
+        SelectRow(isSel ? null : r)
+      if Event.current.type == EventType.Repaint
+        rowRects.Add(GUILayoutUtility.GetLastRect())
+  EndScrollView()
+  if Event.current.type == EventType.Repaint
+    let sig = 17
+    for each r in shown
+      sig = unchecked(sig * 31 + r.nodeIndex)
+    if sig != shownSignature
+      shownSignature = sig
+      let selShown = shown.FindIndex(x => x.nodeIndex == selectedIdx)
+      if selShown >= 0
+        RevealRow(selShown)
+        Repaint()
+  if advanceFrom >= 0
+    AdvanceIfHidden(shown, advanceFrom, sideAxis)
+  let selRowObj = rows.FirstOrDefault(r => r.nodeIndex == selectedIdx)
+  if selRowObj != null && selRowObj.min != null && !CutModeActive
+    GUILayout.Button($«Find the mirror of '{selRowObj.node}' (the part…»)
+      let mins = rows.Select(r => r.min).ToList()
+      let maxs = rows.Select(r => r.max).ToList()
+      let tri = rows.Select(r => r.tris).ToList()
+      let centre = WorkshopRules.MirrorCentre(mins, maxs, sideAxis)
+      let m = WorkshopRules.FindMirror(mins, maxs, tri, rows.IndexOf(selRowObj), sideAxis, centre, out bool selfSym)
+      if m < 0
+        status = selfSym ? $«'{selRowObj.node}' is symmetric about the centre… {centre:0.00}» : $«No mirror of '{selRowObj.node}' found: no part's… {centre:0.00}»
+      else
+        let mr = rows[m]
+        let from = selRowObj.node
+        ExitCutMode()
+        selectedIdx = mr.nodeIndex
+        SelectRow(mr)
+        let si = shown.FindIndex(x => x.nodeIndex == mr.nodeIndex)
+        if si >= 0
+          RevealRow(si)
+        status = $«Mirror of '{from}': '{mr.node}' ({mr.tris:N0} tr… {(string.IsNullOrEmpty(mr.fuse) ? "" : $", group {mr.fuse}")}» + (si < 0 ? «; its row is hidden by the filters (widen them t…» : Fusing ? «; press a letter to mark it.» : mr.islands > 1 && mr.blocked == null ? «; press Space to check it.» : «.»)
+        GUIUtility.keyboardControl = 0
+        Repaint()
+  if !Fusing && selRowObj != null && selRowObj.blocked == null
+    if !CutModeActive
+      GUILayout.Button($«Plane cut '{selRowObj.node}'… (split a connected…»)
+        EnterCutMode(selRowObj)
+    else
+      LabelField($«Cut '{cutGeo.NodeName}' — yellow side becomes _C…», EditorStyles.miniBoldLabel)
+      let newRule = Popup(«Cut rule», cutRule, new[] { «Flat plane», «Horizontal surfaces (deck vs sides)» })
+      let selectedAxis = newRule == 1 && cutAxis == 3 ? 1 : cutAxis
+      let newAxis = Popup(newRule == 0 ? «Cut axis» : «Up axis», selectedAxis, newRule == 0 && cutLongAxis != null ? new[] { «X», «Y (up, in most GLBs)», «Z», «Along the part (across its long axis)» } : new[] { «X», «Y (up, in most GLBs)», «Z» })
+      let newLeanA = cutLeanA
+      let newLeanB = cutLeanB
+      if newRule == 0
+        WorkshopRules.LeanNormal(CutBaseDir(newAxis), 0, 0, out string leanA, out string leanB)
+        let leanTip = «Tips the plane away from square to the axis, so…»
+        row
+          newLeanA = Slider($«Lean {leanA} (°)», cutLeanA, -90f, 90f)
+          GUILayout.Button(«0»)
+            newLeanA = 0f
+        row
+          newLeanB = Slider($«Lean {leanB} (°)», cutLeanB, -90f, 90f)
+          GUILayout.Button(«0»)
+            newLeanB = 0f
+      let newTilt = cutTiltDeg
+      if newRule == 1
+        newTilt = Slider(«Max tilt (°)», cutTiltDeg, 0f, 85f)
+      let newPct = Slider(newRule == 0 ? «Position (%)» : «Only above (%)», cutPct, 0f, 100f)
+      if newRule != cutRule || newAxis != cutAxis || !Mathf.Approximately(newPct, cutPct) || !Mathf.Approximately(newTilt, cutTiltDeg) || newLeanA != cutLeanA || newLeanB != cutLeanB
+        cutRule = newRule
+        cutAxis = newAxis
+        cutPct = newPct
+        cutTiltDeg = newTilt
+        cutLeanA = newLeanA
+        cutLeanB = newLeanB
+        UpdateCutPartition()
+      LabelField($«_CutA (yellow): {cutTrisA:N0} tris · _CutB (grey… {cutTrisB:N0}», EditorStyles.miniLabel)
+      row
+        greyed when cutTrisA == 0 || cutTrisB == 0 || string.IsNullOrEmpty(outGlb)
+          GUILayout.Button($«Cut → {(string.IsNullOrEmpty(outGlb) ? "(set the… {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}»)
+            DoPlaneCut()
+        GUILayout.Button(«Close»)
+          ExitCutMode()
+  if inst != null || CutModeActive
+    row
+      LabelField(CutModeActive ? «Cut preview (drag = orbit · middle/right-drag =…» : «Preview (drag = orbit · middle/right-drag = pan…», EditorStyles.miniBoldLabel)
+      let wantUnmirror = ToggleLeft(«Un-mirror», unmirror)
+      if wantUnmirror != unmirror
+        unmirror = wantUnmirror
+        FlipPreviewX()
+      greyed when CutModeActive
+        let wantIsolate = ToggleLeft(«Selected part only», isolateSelected)
+        if wantIsolate != isolateSelected
+          isolateSelected = wantIsolate
+          let hadBounds = boundsValid
+          UpdatePreviewVisibility()
+          if highlightedRenderers != null && highlightedRenderers.Count > 0
+            boundsValid = hadBounds
+    let rect = GUILayoutUtility.GetRect(200f, 4000f, 600f, 600f)
+    HandlePreviewInput(rect)
+    if Event.current.type == EventType.Repaint
+      if pru == null || (inst == null && !CutModeActive)
+        return (from RenderPreview)
+      (the rest of RenderPreview is not listed, but for what draws or leaves in it:)
+        if !boundsValid
+          return (from RenderPreview)
+        GUI.DrawTexture(rect, pru.EndPreview(), ScaleMode.StretchToFill, false)
+  else
+    if rows.Count > 0
+      LabelField($«(no preview — the preview could not be built fro… {(Fusing ? "Fuse" : "Split")}», EditorStyles.miniLabel)
+  if !Fusing
+    greyed when (chosen == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)
+      GUILayout.Button($«Split {chosen} checked part(s){(deleted > 0 ? $"… {(deleted > 0 ? $" and delete {deleted} marked" : "")} {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}»)
+        SplitChecked()
+  if Fusing
+    Space(4)
+    let fusedRows = rows.Count(r => !string.IsNullOrEmpty(r.fuse))
+    let fuseGroups = rows.Where(r => !string.IsNullOrEmpty(r.fuse)).Select(r => r.fuse).Distinct().OrderBy(g => g).ToList()
+    weldPermille = Slider(«Fuse — weld seams closer than (‰ of each group's…», weldPermille, 0f, 5f)
+    if weldPermille > 0f
+      row
+        HelpBox($«The weld is at {WorkshopRules.WeldText(weldPermi… {WorkshopRules.WeldText(weldPermille)}» + …, MessageType.Warning)
+        GUILayout.Button(«Set to 0»)
+          weldPermille = 0f
+          GUI.FocusControl(null)
+    let autoGroups = GlbDisconnectedParts.DefaultFuseGroupWorkers
+    let newGroupsAtOnce = IntSlider($«Fuse — groups at once (0 = auto: {autoGroups})», groupsAtOnce, 0, Math.Max(2, Environment.ProcessorCount))
+    if newGroupsAtOnce != groupsAtOnce
+      groupsAtOnce = newGroupsAtOnce
+      EditorPrefs.SetInt(GroupsAtOncePref, groupsAtOnce)
+    checkMirrored = ToggleLeft(«Check mirrored parts», checkMirrored)
+    cornerNormals = ToggleLeft(«Fix corners lit from behind», cornerNormals)
+    turnDoubleWalls = ToggleLeft(«Turn double walls stored inside out», turnDoubleWalls)
+    let zfightOn = ZfightGroupsInUse()
+    LabelField(«Fix z-fighting:» + (zfightOn.Count == 0 ? «no group (tick it on a group: View mode → the gr…» : string.Join(«», zfightOn.Select(l => «⊕» + l))), EditorStyles.miniLabel)
+    let unseenOn = UnseenGroupsInUse()
+    LabelField(«Leave out faces no camera can see:» + (unseenOn.Count == 0 ? «no group (tick it on a group: View mode → the gr…» : string.Join(«», unseenOn.Select(l => «⊕» + l))), EditorStyles.miniLabel)
+    greyed when unseenOn.Count == 0
+      unseenLowestCamera = Slider(«Lowest camera (°)», unseenLowestCamera, (float)GlbDisconnectedParts.UnseenLowestCameraMin, (float)GlbDisconnectedParts.UnseenLowestCameraMax)
+    row
+      let sidecarExists = File.Exists(FuseSidecarPath(srcFile) ?? «»)
+      greyed when fusedRows == 0 && !sidecarExists
+        GUILayout.Button(«Save groups»)
+          if RowsDescribeTheFile(«Save groups»)
+            WriteFuseSidecar(srcFile)
+            WriteMarksSidecar(srcFile)
+            status = (fusedRows == 0 ? $«Groupings cleared: {FuseSidecarPath(srcFile)} re…» : $«Groupings saved: {FuseSidecarPath(srcFile)}») + (deleted > 0 ? $«; {deleted} deletion mark(s) saved: {MarksSideca… {MarksSidecarPath(srcFile)}» : «»)
+      greyed when !File.Exists(FuseSidecarPath(srcFile) ?? «»)
+        GUILayout.Button(«Load groups») && RowsDescribeTheFile(«Load groups»)
+          var(n, m, refused, refusedMarks) = LoadSavedGroups()
+          status = $«Groupings loaded: {n} part(s) marked from {FuseS… {FuseSidecarPath(srcFile)}» + (refused > 0 ? $«— {refused} line(s) fit no single part (see the…» : «») + (m > 0 ? $«; {m} mark(s) from {MarksSidecarPath(srcFile)}» : «») + (refusedMarks > 0 ? $«— {refusedMarks} mark line(s) fit no single part» : «»)
+      LabelField(fusedRows == 0 ? «» : $«{fusedRows} marked in {fuseGroups.Count} group(s… {string.Join(" ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))}», EditorStyles.miniLabel)
+    greyed when (fusedRows == 0 && deleted == 0) || string.IsNullOrEmpty(outGlb)
+      GUILayout.Button(fusedRows == 0 && deleted == 0 ? «Fuse — mark parts with a ⊕ letter first (popup p…» : fusedRows == 0 ? $«Delete {deleted} marked part(s) → {(string.IsNul… {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}» : $«Fuse {fusedRows} marked part(s) in {fuseGroups.C… {fuseGroups.Count} {string.Join(", ", fuseGroups.Select(g => "⊕" + g + "×" + rows.Count(r => r.fuse == g)))} {(weldPermille > 0f ? $", WELD {WorkshopRules.WeldText(weldPermille)}‰" : "")} {(deleted > 0 ? $" and delete {deleted} marked" : "")} {(string.IsNullOrEmpty(outGlb) ? "(set the Output GLB)" : Path.GetFileName(outGlb))}», WrappedButton)
+        FuseMarked()
+if !string.IsNullOrEmpty(status)
+  HelpBox(status, MessageType.None)
+EndScrollView()
+function Centre(Row r, int axis)
+  0.5f * (r.min[axis] + r.max[axis])
+function PassesFilters(Row r, int sideAxis)
+  if PartHiddenByView(r)
+    return false (from PassesFilters)
+  if !Fusing && hideWhole && r.islands <= 1 && r.blocked == null
+    return false (from PassesFilters)
+  if Fusing && !string.IsNullOrEmpty(showOnlyLetter) && r.fuse != showOnlyLetter
+    return false (from PassesFilters)
+  switch showOnly
+    case 1
+      if !r.split && !r.tear
+        return false (from PassesFilters)
+      break
+    case 2
+      if string.IsNullOrEmpty(r.fuse)
+        return false (from PassesFilters)
+      break
+    case 3
+      if !string.IsNullOrEmpty(r.fuse) || r.delete
+        return false (from PassesFilters)
+      break
+    case 4
+      if r.islands <= 1 || r.blocked != null
+        return false (from PassesFilters)
+      break
+    case 5
+      if r.islands != 1 || r.blocked != null
+        return false (from PassesFilters)
+      break
+    case 6
+      if r.blocked == null
+        return false (from PassesFilters)
+      break
+    case 7
+      if !r.delete
+        return false (from PassesFilters)
+      break
+  if r.verts > 0 && r.verts < minVerts
+    return false (from PassesFilters)
+  if !FlatOk(r)
+    return false (from PassesFilters)
+  if r.min == null
+    return true (from PassesFilters)
+  let span = Mathf.Max(r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])
+  if span < minPartSize || span > maxPartSize
+    return false (from PassesFilters)
+  let h = Centre(r, 1)
+  let w = Centre(r, sideAxis)
+  return h >= minHeight && h <= maxHeight && w >= minWidth && w <= maxWidth (from PassesFilters)
+function PartHiddenByView(Row row)
+  WorkshopRules.DeletedPartHiddenByView(row.delete, showOnly)
+function FlatOk(Row x)
+  if minFlatPct <= 0f
+    return true (from FlatOk)
+  BuildFlatShareIFN()
+  if flatShare == null || !flatShare.TryGetValue(x.nodeIndex, out float s)
+    return true (from FlatOk)
+  return s * 100f >= minFlatPct (from FlatOk)
+function ResetFilters()
+  minVerts = 1
+  minPartSize = 0f
+  maxPartSize = 1e9f
+  minFlatPct = 0f
+  minHeight = -1e9f
+  maxHeight = 1e9f
+  minWidth = -1e9f
+  maxWidth = 1e9f
+  showOnly = 0
+  showOnlyLetter = «»
+  hideWhole = false
+  isolateSelected = false
+function AdvanceIfHidden(List<Row> shown, int at, int sideAxis)
+  if at < 0 || at >= shown.Count || PassesFilters(shown[at], sideAxis)
+    return (from AdvanceIfHidden)
+  let next = WorkshopRules.NextHighlight(at, shown.Count)
+  ExitCutMode()
+  selectedIdx = next >= 0 ? shown[next].nodeIndex : -1
+  SelectRow(next >= 0 ? shown[next] : null)
+function AssignFuseGroup(Row row, string letter)
+  let previous = row.fuse
+  row.fuse = letter
+  if previous != letter && !string.IsNullOrEmpty(previous) && !rows.Any(part => part.fuse == previous)
+    zfightGroups.Remove(previous)
+    unseenGroups.Remove(previous)
+function GroupName(string letter)
+  groupLabels.FirstOrDefault(g => g.letter == letter)?.name ?? «»
+function SetGroupName(string letter, string name)
+  groupLabels.RemoveAll(g => g.letter == letter)
+  if !string.IsNullOrWhiteSpace(name)
+    groupLabels.Add(new GroupLabel { letter = letter, name = name.Trim() })
+function DropRowsIfTheFileChanged()
+  if Event.current != null && Event.current.type != EventType.Layout
+    return (from DropRowsIfTheFileChanged)
+  if rows.Count == 0 || string.IsNullOrEmpty(probedFile) || !SamePath(probedFile, srcFile)
+    return (from DropRowsIfTheFileChanged)
+  if EditorApplication.timeSinceStartup - lastStampCheck < 0.5
+    return (from DropRowsIfTheFileChanged)
+  lastStampCheck = EditorApplication.timeSinceStartup
+  if WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, StampOf(srcFile))
+    return (from DropRowsIfTheFileChanged)
+  rows.Clear()
+  groupLabels.Clear()
+  selectedIdx = -1
+  selectedRow = «»
+  DestroyPreview()
+  status = «This file has been rewritten since it was probed…»
+  Repaint()
+function RowsDescribeTheFile(string verb)
+  if MergeTypingPending
+    status = verb + mergeTyped + verb + …
+    return false (from RowsDescribeTheFile)
+  if string.IsNullOrEmpty(probedFile)
+    return true (from RowsDescribeTheFile)
+  if WorkshopRules.RowsStillDescribe(probedFile, probedStamp, srcFile, StampOf(srcFile))
+    return true (from RowsDescribeTheFile)
+  status = verb + …
+  return false (from RowsDescribeTheFile)
+value MergeTypingPending
+  mergeTyped != null
+value CutModeActive
+  cutGO != null
+function SelectRow(Row row)
+  if highlightedRenderers != null
+    for (int i = 0; i < highlightedRenderers.Count; i++)
+      try
+        if highlightedRenderers[i] != null
+          highlightedRenderers[i].sharedMaterials = highlightedOriginals[i]
+      catch
+  highlightedRenderers = null
+  highlightedOriginals = null
+  selectedRow = row?.node ?? «»
+  boundsValid = false
+  previewPan = Vector2.zero
+  if inst == null || row == null
+    UpdatePreviewVisibility()
+    return (from SelectRow)
+  if !previewByNode.TryGetValue(row.nodeIndex, out Renderer hit) || hit == null
+    UpdatePreviewVisibility()
+    return (from SelectRow)
+  let hits = new List<Renderer> { hit }
+  if highlightMat == null
+    let sh = Shader.Find(«Hidden/HAF/WorkshopHighlight») ?? Shader.Find(«Unlit/Color») ?? Shader.Find(«Standard»)
+    highlightMat = new Material(sh) { color = new Color(1f, 0.85f, 0.1f), hideFlags = HideFlags.HideAndDontSave }
+  highlightedRenderers = hits
+  highlightedOriginals = hits.Select(r => r.sharedMaterials).ToList()
+  let b = hits[0].bounds
+  for each r in hits
+    r.sharedMaterials = Enumerable.Repeat(highlightMat, r.sharedMaterials.Length).ToArray()
+    b.Encapsulate(r.bounds)
+  UpdatePreviewVisibility()
+  bounds = b
+  bounds.Expand(bounds.size.magnitude * 0.6f + 0.1f)
+  boundsValid = true
+  Repaint()
+function RevealRow(int idx)
+  if idx < rowRects.Count
+    let rr = rowRects[idx]
+    scroll.y = WorkshopRules.RevealScroll(rr.yMin, rr.yMax, scroll.y, listViewHeight)
+  else
+    scroll.y = Mathf.Max(0f, idx * 22f - 120f)
+function ExitCutMode()
+  if cutGO != null
+    DestroyImmediate(cutGO)
+  cutGO = null
+  if cutMesh != null
+    DestroyImmediate(cutMesh)
+  cutMesh = null
+  cutGeo = null
+  cutLongAxis = null
+  cutNormalsDone = false
+  SetInstVisible(true)
+  boundsValid = false
+function MarkTinyPartsForDeletion(bool triangleFreeOnly = false)
+  let marked = 0
+  for each r in rows
+    if !r.delete && (!triangleFreeOnly || r.triangleFree) && WorkshopRules.ShouldMarkTinyPartForDeletion(r.tris, r.blocked, r.split || r.tear || !string.IsNullOrEmpty(r.fuse), r.triangleFree)
+      r.delete = true
+      marked++
+  return marked (from MarkTinyPartsForDeletion)
+function LooseOf(Row r)
+  r.loose <= 0 ? «» : «, +» + r.loose + (r.loose == 1 ? «» : «s») + …
+function SizeOf(Row r)
+  r.min == null || r.max == null ? «» : string.Format(System.Globalization.CultureInfo.InvariantCulture, «, size {0:0.##}×{1:0.##}×{2:0.##}», r.max[0] - r.min[0], r.max[1] - r.min[1], r.max[2] - r.min[2])
+function ZfightGroupsInUse()
+  zfightGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList()
+function UnseenGroupsInUse()
+  unseenGroups.Where(l => rows.Any(r => r.fuse == l)).Distinct().OrderBy(l => l).ToList()
+function SamePath(string a, string b)
+  WorkshopRules.SamePath(a, b)
+function TookFbx(string fbx, string glb, List<FbxTextureRow> converted, bool unchanged)
+  let same = unchanged && SamePath(srcFile, glb)
+  fbxCopyStamp = StampOf(glb)
+  fbxPicksStamp = FbxPicksStamp(FbxConvert.SidecarPath(glb))
+  fbxSyncNote = «»
+  if !SamePath(fbxSource, fbx)
+    fbxRowsExpanded = false
+  srcFile = glb
+  fbxSource = fbx.Replace('\\', '/')
+  fbxRows = converted ?? new List<FbxTextureRow>()
+  fbxRowsOutOfDate = false
+  if !same
+    outGlbAuto = true
+    rows.Clear()
+    groupLabels.Clear()
+    DestroyPreview()
+  Repaint()
+function SyncFbxPicks()
+  let copyNow = StampOf(srcFile)
+  if copyNow.Length == 0
+    return (from SyncFbxPicks)
+  let sidecar = FbxConvert.SidecarPath(srcFile)
+  let picksNow = FbxPicksStamp(sidecar)
+  if string.IsNullOrEmpty(fbxCopyStamp)
+    fbxCopyStamp = copyNow
+  if string.IsNullOrEmpty(fbxPicksStamp)
+    fbxPicksStamp = picksNow
+  if copyNow == fbxCopyStamp && picksNow == fbxPicksStamp
+    return (from SyncFbxPicks)
+  fbxCopyStamp = copyNow
+  fbxPicksStamp = picksNow
+  if fbxRowsOutOfDate
+    fbxSyncNote = «The saved FBX texture picks changed. Your pendin…»
+    return (from SyncFbxPicks)
+  for each row in fbxRows
+    row.Picked = «»
+    row.PickedNone = false
+  FbxConvert.LoadPicks(sidecar, fbxRows)
+  fbxSyncNote = «The saved FBX texture picks changed and are show…»
+function LoadSavedGroups()
+  let groups = ApplyFuseSidecar(rows, out int refusedGroups)
+  let marks = ApplyMarksSidecar(rows, out int refusedMarks)
+  return (groups, marks, refusedGroups, refusedMarks) (from LoadSavedGroups)
+constant FuseLabels = new[] { «–» }.Concat(Enumerable.Range(0, 26).Select(i => «⊕» + (char)('A' + i))).Concat(new[] { «✕ Delete» }).ToArray()
+constant DeleteEntry = 27
+constant SplitLabels = { «–», «Split», «Tear», «Delete» }
+constant WholeLabels = { «–», «Tear», «Delete» }
+constant ShowOnlyOptions = { «Normal (all parts)», «Checked for Split», «In a fuse group», «Not marked», «More than one island», «Already whole», «Skipped by the analyzer», «Marked for deletion», «Hide deleted parts» }
+constant GroupsAtOncePref = «HAF.ModelFuser.GroupsAtOnce»
+constant MergeBoxName = «HafMergePctBox»

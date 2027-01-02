@@ -202,7 +202,60 @@ Save settings and restart the game. That it frees the room is read from the plug
 for the merged list only); the F8 fill before and after disabling a model is the measurement, and was not taken yet (the game's load report of
 2026-12-25 does list `DISABLED in the registry, not loaded (1): Hulk`).
 A prop collection named in the plugin's `PropCollectionGuids` loads whatever the registry says. The game's log
-(`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off.
+(`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off. With
+`LoadOnFirstUse` (next section) a model without a unit in the game takes no room either, so the box then frees nothing for it.
+
+## Load a model when its unit first appears (LoadOnFirstUse)
+
+```ini
+[Buffers]
+LoadOnFirstUse = true
+```
+
+Off by default. Read when the models are registered: restart the game after changing it. Two runs in the game on 2027-01-01
+(one late save, a short look at the map each time): in the first all units looked right, in the second F8 was read. Not seen yet: a unit type that first appears during
+play, and a second game in one run.
+
+At start the plugin stores every model of the pack in the pawn layer, whether a game has the unit or not. Measured on
+the ENC pack of 2026-12-31 (baked skeletons, four indices a quad, every mesh padded to 64 indices), as a part of the
+16,777,216-index ceiling:
+
+| | of the ceiling |
+|---|---|
+| all 682 unit meshes of the game itself (vehicle and ship bodies: 2.8 %) | 5.9 % |
+| the pack's 78 models | 84.7 % |
+| - 33 models with a unit on the map in one late game | 35.4 % |
+| - 45 models without one, stored anyway | 49.3 % |
+
+With the setting on, a model is registered with its skeleton only. Its meshes are stored when a pawn definition that uses
+it is loaded, which is when the unit first appears. By the numbers above that game would have filled about 41 % of the
+index buffer instead of about 90 %. In both runs of 2027-01-01 33 models were stored and 45 kept waiting. In the second F8 read
+42 % of the indices and 43 % of the vertices (on the same save without the setting the log reported 91 % of the indices).
+
+What to know before switching it on:
+
+- **During a game the buffer still only fills.** A long game that shows every unit ends where it is today. The buffer goes with
+  its game: in the next one of the same run (another save, a new game) every model waits for its unit again. Read from the
+  game's code and run in the drill below, not seen in the game; the log then says `the pawn layer was emptied with its game`.
+- **A new unit type may cause a short hitch.** The layer sends its whole content to the GPU again after a mesh was added (up to
+  373 MB at the maximum sizes). The log says what it cost: `[Buffers] '<model>' loaded on first use: ... ms` for
+  storing the meshes, and `the pawn layer was sent to the GPU again ... ms on the main thread` for the upload. Units that
+  are on the map when a save is loaded cost their time behind the loading screen: in the two runs of 2027-01-01 at most 172 ms
+  a model, 1.6 and 1.3 s for all 33, and one upload of 77 and 94 ms.
+- **A full buffer shows later.** A model that no longer fits is reported (`[Buffers][DROPPED]`) when its unit appears, not at
+  start. Each mesh is stored or refused on its own, and the original unit does not come back: such a unit draws in part or
+  not at all (read from the code, not seen in the game).
+- **The fill and the smoke test cover the models seen so far.** A PASS does not say that the whole pack fits. Both say how many
+  models are not stored yet; for the whole pack, read F8 once with the setting off.
+- It covers the unit models of the registry. Props, projectiles, districts and the game's own units load as before. A model's
+  skeleton that is also listed in `PropCollectionGuids` waits for its unit like the others: units that carry it as a prop and are
+  loaded before then stay without it until the next game.
+
+F8 and Shift+F8 say how many models are still waiting. The game's own meshes are left alone: of the 5.9 %, many bodies
+are still drawn by the original unit beside the one that borrows its skeleton.
+
+`bash tools/lazy_meshes_game_drill.sh` runs the hooks inside the installed game's own registration, load and upload code,
+without a launch; it shows neither the picture nor the cost.
 
 ## What actually counts
 
@@ -230,6 +283,9 @@ measurements say otherwise — **a brand-new game reads 701,866 verts (70%), vir
 Contemporary save's 694,126 (69%)**. The pawn pool is filled at load with (nearly) the full roster's
 meshes, regardless of era. Consequences:
 
+(This describes the default. With [`LoadOnFirstUse`](#load-a-model-when-its-unit-first-appears-loadonfirstuse)
+the custom models are stored as their units appear.)
+
 - **The baseline is ~700k everywhere** — you always budget against the same ~300k free, whether Era 0
   or endgame. No per-era relief, but also no late-game surprise.
 - **Every model you add costs its verts in every game**, from turn 1 — that's roughly room for
@@ -251,7 +307,7 @@ Spawning 10 more of the same unit won't move the numbers (instancing — copies 
 ## Answered (previously open) questions
 
 1. **When do meshes register?** At load, roster-wide: a fresh Era-0 game already reads ~70% — the same
-   as a Contemporary save. Not on-demand per spawn, not per era.
+   as a Contemporary save. Not on-demand per spawn, not per era - unless `LoadOnFirstUse` is on, for the custom models.
 2. **Per-era unload vs accumulate?** Moot — the pool is filled up-front and stays ~constant. The real
    ceiling is "the whole loaded roster," identical in every era, and it's ~700k/1M with vanilla + the
    current ENC set.
