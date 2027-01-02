@@ -10,6 +10,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **Every push now runs the map view and rotation drill (2027-01-01).** The saved map view, free rotation and the
+  turned yield icons hook the game's own camera and renderer, and the drill that holds them ran only in the Unity mode, which a
+  person has to start. It is now the last game drill of the push. Two things came with it: `PollListTests` fails when a
+  per-frame poll loses its line in `Plugin.Update` (the drill calls the polls itself, and the unit suite passed without
+  the line), and the drills that open Unity on every push now take their temporary project out of Unity Hub's list of recent
+  projects. See [Testing](docs/Testing.md).
 - **A model can wait for its unit before it takes room on the GPU (2027-01-01; two short runs in the game, 42 % of the buffer filled where it was 91 %; a
   unit type that first appears during play not seen yet).** The pawn layer's index buffer ends at 16,777,216 and gives no room back during a game, and every model of the pack was stored at start. In one late game 45 of
   78 models had no unit on the map and took 49 % of it. `[Buffers] LoadOnFirstUse` (off by default) registers a model with its
