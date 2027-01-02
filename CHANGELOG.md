@@ -10,6 +10,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 
 ## Infrastructure
 
+- **A unit without a second shell bombards with its normal one (2027-01-01, user, on ENC's mortar; the error is gone in the game).**
+  A pawn definition has one shell for a battle and a second one for a bombardment on the map, and there is a definition per culture. ENC
+  gave the mortar the Bombard ability and the second shell on one definition only. The game then launched nothing and threw a
+  `NullReferenceException` every frame from that shot on. HAF now lends such a unit its normal shell while the game
+  prepares the strike, and a strike without any shell is not launched. Units that have a second shell are untouched. See
+  [Projectiles](docs/Projectiles.md#two-shells-a-battle-and-a-map-bombardment).
 - **Every push now runs the map view and rotation drill (2027-01-01).** The saved map view, free rotation and the
   turned yield icons hook the game's own camera and renderer, and the drill that holds them ran only in the Unity mode, which a
   person has to start. It is now the last game drill of the push. Two things came with it: `PollListTests` fails when a
@@ -30,6 +36,11 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
   (`editor/TextureReduce.cs`): a vertex only moves onto a neighbour, the slide of the picture is part of the cost, and the
   file's stored shading is carried along. On the USS Iowa the surface with a visibly moved picture went from 15.7 % to 0.9 % with every box ticked, and to 1.1 % with three, for a sixth of the extra quads. Off by default. See
   [Vehicle-Lab-Quickstart](docs/Vehicle-Lab-Quickstart.md#keep-the-texture-in-place).
+- **The push checks no longer end with one drill running alone (2027-01-01).** The Workshop golden drill judges three
+  models at once and starts with the other drills. Measured under the gate's lock on 77 sources: 979 s one after another in a push the same evening, 393 s with
+  four at once and no other check beside it, every row the same. Four peaked at 7 GB together and left 0.9 GB of memory free on the 32 GB PC, so the default is three. Every gate also times a start of
+  `bash.exe` and warns when it is slow: that, not the checks, had made pushes take 80 to 107 minutes, and a restart of the PC
+  cured it. See docs/Testing.md, *Several sources at once* and *The gate times its own shell first*.
 - **A Model Fuser box turns double walls that were stored inside out (2026-12-31, user, on the battleship Rodina: "some of the
   secondary turrets remain partially transparent after fusion").** The download is wound inside out nearly everywhere
   under double-sided materials. The fuse turned the ship round its six secondary turrets and kept their shells (329

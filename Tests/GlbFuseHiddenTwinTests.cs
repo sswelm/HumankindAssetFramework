@@ -9,7 +9,6 @@ using Xunit;
 // exactly on a face wound the other way and no camera above the horizon can see its front, the fuse leaves it out, so
 // one surface remains. Y is up. Each fixture has one thing to prove; the kernel (FindCoveredFaces) is asked directly,
 // and the last tests go through FuseNodes and read the written bytes.
-[Collection("native kernels switch")]
 public class GlbFuseHiddenTwinTests
 {
     const double Tol = 1e-5;

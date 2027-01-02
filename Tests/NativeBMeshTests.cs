@@ -9,7 +9,7 @@ using Xunit;
 // with the NORMALS_CALC finish and the Python wrapper's "has been removed" check). Every array is compared bit for bit up to the
 // pool counts, the free lists too - and a face created on both meshes afterwards must land in the same slot. The DLL must load
 // (NativeKernelsTests asserts it); each case asserts Available so a managed fallback cannot compare the managed path with itself.
-[Collection("native kernels switch")]
+[Collection(NativeKernelsSwitch.Name)]
 public class NativeBMeshTests
 {
     static void WithKernels(bool on, Action body)

@@ -142,6 +142,31 @@ unity_run_start() {
     [ -z "$snapshot" ] || UNITY_DIRTY_START=1
   fi
 }
+# A SLOW bash.exe (2027-01-01). On this PC a start of bash.exe has gone from 30 ms to 1.5-4.8 s several times after days of
+# uptime, while the same file named sh.exe stayed at 20 ms; the gate starts bash hundreds of times, so a push took 80 to 107
+# minutes instead of 23 until the PC was restarted, and nothing in the log said why. Every gate now times both, the best of three
+# starts, before its steps. A report, never a step: nothing here can change the verdict.
+shell_start_ms() {  # shell_start_ms <shell>: the best of three starts, in ms; 20000 when one takes longer than that; nothing when it cannot be run or timed
+  local best="" t0 t1 i rc
+  for i in 1 2 3; do
+    t0=${EPOCHREALTIME:-}; rc=0; timeout -k 5 20 "$1" -c : 2>/dev/null || rc=$?; t1=${EPOCHREALTIME:-}
+    t0=${t0//[!0-9]/}; t1=${t1//[!0-9]/}
+    case "$rc" in 0) ;; 124|137) echo 20000; return 0 ;; *) return 0 ;; esac
+    [ -n "$t0" ] && [ -n "$t1" ] || return 0
+    t1=$(( (t1 - t0) / 1000 )); if [ -z "$best" ] || [ "$t1" -lt "$best" ]; then best=$t1; fi
+  done
+  echo "$best"
+}
+shell_start_say() {
+  local b s; b=$(shell_start_ms bash); s=$(shell_start_ms sh)
+  if [ -z "$b" ] || [ -z "$s" ]; then echo "shell start: not measured"; return 0; fi
+  echo "shell start: bash $b ms, sh $s ms"
+  if [ "$b" -ge 300 ] && [ "$b" -ge $((s * 5)) ]; then
+    echo "WARNING - bash.exe starts slowly on this PC ($b ms against $s ms for sh.exe): this gate will take several times as long; restarting the PC has cured it"
+    note "WARNING bash.exe starts slowly ($b ms, sh.exe $s ms): expect a gate several times as long; restarting the PC has cured it"
+  fi
+  return 0
+}
 # THE SLOW TIERS (2026-12-28, review 10). The Bake Tests' Everything set and the Unity mode run only when somebody starts
 # them, and three reviews in a row found them several pull requests behind master with nothing saying so. A finished run
 # of either now leaves one line in <the Unity project>/Logs/haf_slow_tier_runs.txt (tools/slow_tiers.py has the format
@@ -333,6 +358,7 @@ trap gate_unlock EXIT
 gate_cancel_watch
 gate_lock
 note "started ($(git rev-parse --short HEAD 2>/dev/null) $(git branch --show-current 2>/dev/null); $GATE)"
+shell_start_say
 # the commit the Unity mode starts on, for its run record: set beside the commit at the end (a checkout that moved
 # under the drills names no single commit). This checkout's own, whatever git directory a caller's environment names.
 [ "$GATE" != unity ] || unity_run_start
@@ -526,8 +552,11 @@ push_step run_lane "exit status (no gate script reads a status from the end of a
 # Bake Tests did (last 11-15; 51 editor merges later 19 of 53 sources had moved, 14 of them #320's hidden twins). The
 # checksum step above sees an edited golden, not a moved count. --gate: a source re-cut since its golden is NOT JUDGED
 # (that says nothing about the code being pushed); re-bless it in the Unity row. A golden is still blessed only there.
-# About 6 minutes. Uses the Unity compiler and reference assemblies. SKIP without the project.
-push_step run_lane "Workshop golden drill (the Bake Tests' Workshop row outside Unity: split, tear and fuse recipe GLBs against their goldens; changed inputs are not judged; SKIP without the project)" env HAF_EDITOR_ROOT="$ROOT" bash "$ROOT/tools/workshop_golden_drill.sh" --gate
+# The longest step of a push, so it starts with the drills (run_bg) and does several sources at once, each in its own
+# process; on the lane, behind the guards and one source after another, it ran alone for the last 9 to 15 minutes of every push
+# (until 2027-01-01). Uses the Unity compiler and reference assemblies. SKIP without the project.
+push_step run_bg "Workshop golden drill (the Bake Tests' Workshop row outside Unity: split, tear and fuse recipe GLBs against their goldens; changed inputs are not judged; SKIP without the project)" env HAF_EDITOR_ROOT="$ROOT" bash "$ROOT/tools/workshop_golden_drill.sh" --gate
+push_step run_lane "Workshop golden drill self-test (stand-in sources: four at once say what one after another says; a source that fails, crashes, ends silently, is killed or is moved after its verdict is never lost)" bash "$ROOT/tools/workshop_golden_drill.sh" --self-test
 push_step run_lane "Unity recent projects tests (a drill's temporary project leaves Unity Hub's list and nothing else does, on a registry key of the test's own)" python "$ROOT/Tests/test_unity_recent_projects.py"
 # The game drill's own statuses, without the game: a missing folder is a SKIP and never a PASS, a folder that is not the
 # game's is a FAIL that names it, every pass sets its own stage (the second review of PR #312: none of it was tested).
