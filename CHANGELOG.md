@@ -11,10 +11,12 @@ Dates are first-verified-in-game. Many entries pre-date the dating convention an
 ## Infrastructure
 
 - **A model can wait for its unit before it takes room on the GPU (2027-01-01; two short runs in the game, 42 % of the buffer filled where it was 91 %; a
-  unit type that first appears during play not seen yet).** The pawn layer's index buffer ends at 16,777,216 and never gives room back, and every model of the pack was stored at start. In one late game 45 of
+  unit type that first appears during play not seen yet).** The pawn layer's index buffer ends at 16,777,216 and gives no room back during a game, and every model of the pack was stored at start. In one late game 45 of
   78 models had no unit on the map and took 49 % of it. `[Buffers] LoadOnFirstUse` (off by default) registers a model with its
   skeleton alone and stores its meshes when its unit first appears; the log gives the milliseconds that costs. Leaving out the
-  game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. See
+  game's own replaced vehicle bodies, the first idea, would free 2.8 % at most. A review after the merge found that the models seen in one game were stored
+  again at the start of the next one in the same run; they now wait again when the game is left (not seen in the game yet). The warning
+  about a full buffer now names the setting, and a failed smoke test says how many models wait. See
   [Vertex-Budget](docs/Vertex-Budget.md#load-a-model-when-its-unit-first-appears-loadonfirstuse).
 - **Reducing a model no longer has to distort its texture (Vehicle Lab, 2027-01-01).** The reduce dials
   used Blender's collapse, which weighs the shape alone: on a flat hull every vertex is free, so the plating lines were

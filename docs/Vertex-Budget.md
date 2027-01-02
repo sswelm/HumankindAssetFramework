@@ -202,7 +202,8 @@ Save settings and restart the game. That it frees the room is read from the plug
 for the merged list only); the F8 fill before and after disabling a model is the measurement, and was not taken yet (the game's load report of
 2026-12-25 does list `DISABLED in the registry, not loaded (1): Hulk`).
 A prop collection named in the plugin's `PropCollectionGuids` loads whatever the registry says. The game's log
-(`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off.
+(`[Uni] DISABLED in the registry, not loaded`) and `haf_load_report.txt` list the models that are off. With
+`LoadOnFirstUse` (next section) a model without a unit in the game takes no room either, so the box then frees nothing for it.
 
 ## Load a model when its unit first appears (LoadOnFirstUse)
 
@@ -213,7 +214,7 @@ LoadOnFirstUse = true
 
 Off by default. Read when the models are registered: restart the game after changing it. Two runs in the game on 2027-01-01
 (one late save, a short look at the map each time): in the first all units looked right, in the second F8 was read. Not seen yet: a unit type that first appears during
-play, and a second save in one run.
+play, and a second game in one run.
 
 At start the plugin stores every model of the pack in the pawn layer, whether a game has the unit or not. Measured on
 the ENC pack of 2026-12-31 (baked skeletons, four indices a quad, every mesh padded to 64 indices), as a part of the
@@ -233,8 +234,9 @@ index buffer instead of about 90 %. In both runs of 2027-01-01 33 models were st
 
 What to know before switching it on:
 
-- **The buffer still only fills.** It cannot give room back: a long game that shows every unit ends where it is today, and a
-  model that appeared stays stored in the next game of the same run.
+- **During a game the buffer still only fills.** A long game that shows every unit ends where it is today. The buffer goes with
+  its game: in the next one of the same run (another save, a new game) every model waits for its unit again. Read from the
+  game's code and run in the drill below, not seen in the game; the log then says `the pawn layer was emptied with its game`.
 - **A new unit type may cause a short hitch.** The layer sends its whole content to the GPU again after a mesh was added (up to
   373 MB at the maximum sizes). The log says what it cost: `[Buffers] '<model>' loaded on first use: ... ms` for
   storing the meshes, and `the pawn layer was sent to the GPU again ... ms on the main thread` for the upload. Units that
@@ -246,7 +248,8 @@ What to know before switching it on:
 - **The fill and the smoke test cover the models seen so far.** A PASS does not say that the whole pack fits. Both say how many
   models are not stored yet; for the whole pack, read F8 once with the setting off.
 - It covers the unit models of the registry. Props, projectiles, districts and the game's own units load as before. A model's
-  skeleton that is also listed in `PropCollectionGuids` waits for its unit like the others: until then the prop draws nothing.
+  skeleton that is also listed in `PropCollectionGuids` waits for its unit like the others: units that carry it as a prop and are
+  loaded before then stay without it until the next game.
 
 F8 and Shift+F8 say how many models are still waiting. The game's own meshes are left alone: of the 5.9 %, many bodies
 are still drawn by the original unit beside the one that borrows its skeleton.

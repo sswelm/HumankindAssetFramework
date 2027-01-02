@@ -9629,10 +9629,12 @@ span the cell under the fallback mapping, since it is part of the rendered mesh.
 
 `bash tools/lazy_meshes_game_drill.sh` (the push gate's step *load on first use game drill*, last on the lane) runs the hooks
 of `[Buffers] LoadOnFirstUse` in the **installed game's own** `AnimationManager`, `Skeleton`, `GetMeshIndex` and
-`ContentLayer.Apply`, 26 checks. The control runs first, unhooked. Then: a held model gets its skeleton number and no mesh,
+`ContentLayer.Apply` and `Unload`, 37 checks. The control runs first, unhooked. Then: a held model gets its skeleton number and no mesh,
 `EnsureUploaded` stores the meshes under that number, the game's own skeletons and props are stored as before, and a model that
-still waits keeps waiting through `FxUnload` and `FxLoad` (a second game in one run). `Tests/LazyMeshTests.cs` (9 tests) holds
-the bookkeeping, and that the plugin holds a model before it registers it and releases it before anything reads its mesh numbers. Not covered: the layer knows every mesh beforehand and its buffers are empty, so no mesh is
+still waits keeps waiting through `FxUnload` and `FxLoad` on the same layer. Last a second game in one run: the layer's own
+`Unload`, a new layer, and the model seen in the first game waits again. `Tests/LazyMeshTests.cs` (13 tests) holds
+the bookkeeping, that the plugin holds a model before it registers it and releases it before anything reads its mesh numbers, that
+the setting is asked and off by default, and that F8 and the smoke test ask how many models wait. Not covered: the layer knows every mesh beforehand and its buffers are empty, so no mesh is
 encoded and nothing is sent; the picture, the time and the real fill need the game.
 
 ### The naval stealth hooks against the game's own code

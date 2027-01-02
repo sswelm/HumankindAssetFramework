@@ -14,7 +14,7 @@
 # through tools/deploy-drill/MonoHost.cs; without the game or a Unity editor ($UNITY) it exits 3: SKIP, not drilled.
 set -uo pipefail
 cd "$(dirname "$0")/.." && ROOT="$(pwd)" || exit 2
-EXPECT=26      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
+EXPECT=37      # the drill's checks: a run that stops early, or a part that goes missing, is not a PASS
 MANAGED="${1:-${HK_MANAGED:-/c/Program Files (x86)/Steam/steamapps/common/Humankind/Humankind_Data/Managed}}"
 UNITY="${UNITY:-C:/Program Files/Unity 2021.3.1f1/Editor/Data}"
 [ -d "$MANAGED" ] || { echo "SKIP — Managed dir not found: $MANAGED (the load-on-first-use hooks were NOT drilled)"; exit 3; }

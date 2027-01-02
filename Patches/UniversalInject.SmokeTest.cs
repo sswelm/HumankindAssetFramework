@@ -205,6 +205,7 @@ namespace HumankindAssetFramework
                                   (f.SubPawnWalk >= 0 ? $", sub-pawn walk {f.SubPawnWalk}/{f.SubPawnScene}" : "") +
                                   (f.DistrictsChecked > 0 ? $", {f.DistrictsChecked} district(s) [{f.TilesActive} tile(s) live{(f.ScopedTilesActive > 0 ? $", {f.ScopedTilesActive} scoped" : "")}{(f.TexturedChecked > 0 ? $", {f.TexturedApplied}/{f.TexturedChecked} textured" : "")}]" : "") +
                                   (f.SeamsChecked > 0 ? $", {f.SeamsChecked} patched seam(s) [{f.SharedSeams.Count} shared]" : "") : "") +
+                          (!pass && f.ModelsWaiting > 0 ? $"; {f.ModelsWaiting} model(s) not stored yet: LoadOnFirstUse" : "") +   // a full buffer is a FAIL: there it matters most
                           (f.SeamWriteBack.Length > 0 && !f.SeamWriteBack.StartsWith("FAILED") ? $"; seam write-back {f.SeamWriteBack}" : "") +
                           // The 19-of-22 delta, NAMED: which entries loaded but haven't injected, and why — informational
                           // ("no unit on map" is normal; a name here you EXPECTED on the map is your lead).

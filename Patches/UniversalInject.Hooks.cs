@@ -435,6 +435,28 @@ namespace HumankindAssetFramework
         }
     }
 
+    // ...and the end of the layer: leaving a game destroys its presentation, the layer's buffers with it. The models seen in that
+    // game wait for their unit again, or the next game would start with all of them stored.
+    [HarmonyPatch]
+    internal static class Hk_LazyMeshLayerGone
+    {
+        static MethodBase TargetMethod()
+        {
+            var t = GameBinding.ContentLayer;
+            return t != null ? AccessTools.DeclaredMethod(t, "Unload", Type.EmptyTypes) : null;
+        }
+        static void Postfix(object __instance)
+        {
+            try
+            {
+                if (UniversalInject.GetMember(__instance, "name") as string != BufferRules.PawnLayer) return;
+                int n = LazyMeshes.LayerGone();
+                if (n > 0) Plugin.Log?.LogInfo($"[Buffers] LoadOnFirstUse: the pawn layer was emptied with its game; {n} stored model(s) wait for their unit again");
+            }
+            catch (Exception ex) { Plugin.LogOnceWarning("lazy-meshes-gone", "[Buffers] LoadOnFirstUse: the models of the game that was left stay stored in the next one (logged once): " + ex); }
+        }
+    }
+
     // THE DROP, SEEN WHERE IT HAPPENS (2026-10-31). ContentLayer.Register hands every mesh to the encoder; a mesh the
     // vertex or index buffer cannot hold (or one the encoder rejects) comes back as FxOneMeshStruct.DefaultValue() -
     // VertexCount 0 - and the layer stores THAT: the mesh never draws, the engine's own error goes to its Diagnostics,

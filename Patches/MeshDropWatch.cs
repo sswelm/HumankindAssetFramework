@@ -114,7 +114,7 @@ namespace HumankindAssetFramework
                     state.Entries.Add(key, drop);
                 }
                 string name = Member(layer, "name") as string ?? "?";
-                string remedy = capacity ? BufferRules.DropRemedy(name, indexShort, before.IndexMax)   // at the index ceiling an override cannot help
+                string remedy = capacity ? BufferRules.DropRemedy(name, indexShort, before.IndexMax, Plugin.LoadOnFirstUse?.Value ?? false)   // at the index ceiling an override cannot help
                     : "Inspect the source mesh and encoder diagnostics; increasing GPU buffers does not repair mesh data.";
                 Plugin.Log?.LogError($"[Buffers][DROPPED] mesh '{drop.Name}' was NOT stored in layer '{name}' ({reason}) and will not draw. " +
                     $"Fill before registration: verts {before.Vertices:n0}/{before.VertexMax:n0}, idx {before.Indices:n0}/{before.IndexMax:n0}, meshes {before.Slot}/{before.MeshMax}. {remedy}");

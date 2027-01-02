@@ -74,6 +74,31 @@ public class LazyMeshTests
     }
 
     [Fact]
+    public void When_the_layer_goes_with_its_game_the_models_seen_in_it_wait_again()
+    {
+        LazyMeshes.LayerGone();   // what the other tests stored
+        var seen = new Skeleton(); var waiting = new Skeleton();
+        LazyMeshes.Registering(seen, on: true); LazyMeshes.Registering(waiting, on: true); LazyMeshes.Release(seen);
+        object layer = new object(); LazyMeshes.AwaitUpload(layer);
+        Assert.Equal(1, LazyMeshes.LayerGone());   // the one that waited all along is not counted
+        Assert.True(LazyMeshes.IsHeld(seen)); Assert.True(LazyMeshes.IsHeld(waiting));
+        Assert.False(LazyMeshes.Awaits(layer));    // an upload that never came
+        LazyMeshes.Registering(seen, on: true);    // the next game registers every model again
+        Assert.True(LazyMeshes.Skip(seen, 3));
+        Assert.True(LazyMeshes.Release(seen));     // its unit in the next game: a first use again
+        LazyMeshes.Release(waiting); LazyMeshes.LayerGone(); LazyMeshes.Release(seen); LazyMeshes.Release(waiting);
+    }
+
+    [Fact]
+    public void With_the_setting_off_the_end_of_the_layer_holds_nothing_back()
+    {
+        var s = new Skeleton();
+        LazyMeshes.Registering(s, on: false); LazyMeshes.Release(s);
+        Assert.Equal(0, LazyMeshes.LayerGone());
+        Assert.False(LazyMeshes.IsHeld(s));
+    }
+
+    [Fact]
     public void Switching_the_setting_off_lets_go_of_a_held_model_at_the_next_registration()
     {
         var s = new Skeleton();
@@ -97,23 +122,48 @@ public class LazyMeshTests
     [Fact]
     public void A_model_is_held_before_it_is_registered_and_released_before_anything_reads_its_mesh_numbers()
     {
-        InOrder("internal static void EnsureRegistered(", "SetMember(e.skeleton, \"SkeletonId\", -1);", "LazyMeshes.Registering(e.skeleton, onFirstUse);", "reg.Invoke(animMgr, new[] { e.skeleton });");
+        InOrder("internal static void EnsureRegistered(", "bool onFirstUse = Plugin.LoadOnFirstUse?.Value ?? false;", "SetMember(e.skeleton, \"SkeletonId\", -1);", "LazyMeshes.Registering(e.skeleton, onFirstUse);", "reg.Invoke(animMgr, new[] { e.skeleton });");
         InOrder("internal static void RepointMatch(", "EnsureRegistered(animMgr);", "EnsureUploaded(e, animMgr);", "SetMember(addon, \"Skeleton\", e.skeleton);",
                 "ReloadFragments(addon, animMgr, e.skeleton, e);", "InjectHandProp(addon, animMgr, e.skeleton, e);", "InjectExtraMeshFragments(addon, animMgr, e.skeleton, e);");
+        string upload = Body("internal static void EnsureUploaded(");
+        Assert.DoesNotContain("return", upload.Substring(0, upload.IndexOf("LazyMeshes.Release(", StringComparison.Ordinal)));
         InOrder("internal static void EnsureUploaded(", "LazyMeshes.Release(e.skeleton);", "return;", "\"LoadIFN\"");
+    }
+
+    // Faults the tests and the drill let through when they were planted (2027-01-01): the setting not asked (the first line above), and on by default.
+    [Fact]
+    public void The_setting_is_off_by_default()
+        => Assert.Contains("LoadOnFirstUse      = Config.Bind(\"Buffers\", \"LoadOnFirstUse\", false,", CodeOf("Plugin.cs"));
+
+    // ...and two more: F8 and the smoke test not saying that models wait, so a fill of 42 % reads as the whole pack's.
+    [Fact]
+    public void F8_and_the_smoke_test_ask_how_many_models_wait()
+    {
+        Assert.Contains("if (LazyMeshes.HeldCount > 0) lines.Add(", CodeOf("Patches", "UniversalInject.PropsBudget.cs"));
+        Assert.Contains("ModelsWaiting = LazyMeshes.HeldCount", CodeOf("Patches", "UniversalInject.SmokeTest.cs"));
+    }
+
+    static string CodeOf(params string[] file)
+    {
+        var dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "Plugin.cs"))) dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        return string.Join("\n", File.ReadAllLines(Path.Combine(new[] { dir }.Concat(file).ToArray()))
+            .Select(l => { int c = l.IndexOf("//", StringComparison.Ordinal); return c < 0 ? l : l.Substring(0, c); }));
+    }
+
+    static string Body(string method)
+    {
+        string code = CodeOf("Patches", "UniversalInject.Inject.cs");
+        int start = code.IndexOf(method, StringComparison.Ordinal);
+        Assert.True(start >= 0, "method not found: " + method);
+        int end = code.IndexOf("\n        }", start, StringComparison.Ordinal);   // the method's own closing brace
+        return code.Substring(start, end - start);
     }
 
     static void InOrder(string method, params string[] calls)
     {
-        var dir = AppDomain.CurrentDomain.BaseDirectory;
-        while (dir != null && !File.Exists(Path.Combine(dir, "Patches", "UniversalInject.Inject.cs"))) dir = Path.GetDirectoryName(dir);
-        Assert.NotNull(dir);
-        string code = string.Join("\n", File.ReadAllLines(Path.Combine(dir, "Patches", "UniversalInject.Inject.cs"))
-            .Select(l => { int c = l.IndexOf("//", StringComparison.Ordinal); return c < 0 ? l : l.Substring(0, c); }));
-        int start = code.IndexOf(method, StringComparison.Ordinal);
-        Assert.True(start >= 0, "method not found: " + method);
-        int end = code.IndexOf("\n        }", start, StringComparison.Ordinal);   // the method's own closing brace
-        string body = code.Substring(start, end - start);
+        string body = Body(method);
         int from = 0;
         foreach (var call in calls)
         {
