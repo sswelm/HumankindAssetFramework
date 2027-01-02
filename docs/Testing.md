@@ -9518,6 +9518,8 @@ faults each fail a test by name; the unplanted file and three harmless edits pas
   `Finish`, changes nothing, since the role clips set it before anything reads it. The comparison's first version was
   blind: it wrote every dictionary down as empty, so it compared no key and no pose, and said "the same" 54,755 times.
   The planted sign of the arm, which it did not see, gave it away. All numbers here are from the repaired one.
+- *Against Blender* (`tools/blender_parity.sh`, Blender live, on the final file): all 14 steps passed. *Unit tests*: 5,926 passed,
+  0 failed.
 - *Review:* one independent reader compared old and new and found no change in behaviour. What it found is corrected: two
   arrays of the bake that lived as long as the result, comments that said too much, a test that refused a step cut in two,
   and a test that let the decisions-only guard slip behind the bake.
