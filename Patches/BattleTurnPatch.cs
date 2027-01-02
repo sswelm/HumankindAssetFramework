@@ -108,9 +108,11 @@ namespace HumankindAssetFramework
             else Plugin.Log.LogWarning("[BattleTurn] NOT found: TriggerArtilleryStrikeFX — shell will spawn at the pre-turn pose");
             return m;
         }
-        static void Prefix(object __instance)
+        // false = not launched: a strike without a shell makes the game's projectile manager throw every frame (StrikeShellPatch.cs)
+        static bool Prefix(object __instance)
         {
             try { UniversalInject.RefreshStrikeLaunchPose(__instance); } catch { }
+            try { return StrikeShell.HasShell(__instance); } catch { return true; }
         }
     }
 

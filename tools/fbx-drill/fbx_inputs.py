@@ -5,6 +5,11 @@ from pathlib import Path
 import sys
 
 
+# The editor's rule for a throwaway name (UniversalBaker.IsTestBakeName): every test bakes under one. The Bake Tests delete
+# such a folder minutes after writing it, also between this scan and the drill's reading (a push failed on that, 2027-01-01).
+THROWAWAY = '__'
+
+
 def collect(project, include_project=True):
     project = Path(project).resolve()
     assets = project / 'Assets'
@@ -12,13 +17,18 @@ def collect(project, include_project=True):
     if not assets.is_dir():
         return files, sources, missing
 
+    throwaway = 0
+
     def scan_error(error):
         raise error
 
     for directory, dirs, names in os.walk(assets, onerror=scan_error) if include_project else ():
-        dirs[:] = sorted(d for d in dirs if d.lower() != 'library')
-        files.extend((Path(directory) / n).as_posix() for n in sorted(names) if n.lower().endswith('.fbx'))
+        throwaway += sum(d.startswith(THROWAWAY) for d in dirs)
+        dirs[:] = sorted(d for d in dirs if d.lower() != 'library' and not d.startswith(THROWAWAY))
+        files.extend((Path(directory) / n).as_posix() for n in sorted(names) if n.lower().endswith('.fbx') and not n.startswith(THROWAWAY))
     files.sort()
+    if throwaway:
+        missing.append(f'{throwaway} folder(s) with a throwaway name ({THROWAWAY}...) left out, NOT drilled: test bakes, which come and go while the tests run')
     seen = {os.path.normcase(p) for p in files}
     for path in sorted((assets / 'FactorySource/VehicleLab/Recipes').glob('*.json')):
         try:

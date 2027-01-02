@@ -45,7 +45,17 @@ if [ "$rc" -ne 0 ] || [ ! -s "$TMPD/mono-host.exe" ]; then echo "$OUT" | grep -E
 # ---- the population ------------------------------------------------------------------------------------------------
 FILES=()
 PROJECT_NOTE="NO modding project at $PROJECT (set HAF_UNITY_PROJECT)"
-python "$ROOT/tools/fbx-drill/fbx_inputs.py" "$PROJECT" > "$TMPD/inputs.txt" || { echo "FAIL — could not enumerate FBX populations"; exit 1; }
+# The Bake Tests, running in the editor, make Assets/FactorySource/__smoketest__<name> for a throwaway bake and delete it again: a file of
+# such a folder was listed here and gone when the reader came to it, and failed a push (2027-01-01). Those folders are left out and
+# counted. A folder that goes while it is being listed fails the listing, so that is tried three times.
+for try in 1 2 3; do
+  python "$ROOT/tools/fbx-drill/fbx_inputs.py" "$PROJECT" > "$TMPD/listed.txt" && break
+  [ "$try" -lt 3 ] || { echo "FAIL — could not enumerate FBX populations"; exit 1; }
+  sleep 2
+done
+THROWAWAY='^PROJECT[[:space:]].*/Assets/FactorySource/__[^/]*/'
+grep -aEv "$THROWAWAY" "$TMPD/listed.txt" > "$TMPD/inputs.txt"
+N_THROWAWAY=$(grep -acE "$THROWAWAY" "$TMPD/listed.txt"); [ "$N_THROWAWAY" -eq 0 ] || echo "NOTE — $N_THROWAWAY file(s) in the Bake Tests' throwaway folders (FactorySource/__*) were NOT drilled"
 mapfile -t PROJECT_FILES < <(sed -n 's/^PROJECT\t//p' "$TMPD/inputs.txt" | tr -d '\r')
 mapfile -t RECIPE_FBX < <(sed -n 's/^RECIPE\t//p' "$TMPD/inputs.txt" | tr -d '\r')
 sed -n 's/^NOTE\t/NOTE — /p' "$TMPD/inputs.txt"
