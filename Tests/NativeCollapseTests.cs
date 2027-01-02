@@ -12,7 +12,7 @@ using Xunit;
 // case also asserts Available.
 // Both native-kernel test classes flip the static HafNativeKernels.Available switch; xunit runs classes in parallel, so they share
 // one collection and run one after the other (a loader assertion met the other class's managed window in a push gate, 2026-10-21).
-[Collection("native kernels switch")]
+[Collection(NativeKernelsSwitch.Name)]
 public class NativeCollapseTests
 {
     static void WithKernels(bool on, Action body)

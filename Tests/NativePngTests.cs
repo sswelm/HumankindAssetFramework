@@ -8,7 +8,7 @@ using Xunit;
 // checksums (block boundaries, an offset), and the compressor - whose bytes are its own, so it is held to the pixels: what
 // the native encoder writes, the managed decoder reads back, and the other way round. The DLL beside the test host must
 // load (Available), as NativeKernelsTests demands; a managed-only run here would prove nothing about the kernels.
-[Collection("native kernels switch")]
+[Collection(NativeKernelsSwitch.Name)]
 public class NativePngTests
 {
     static void NeedNative() => Assert.True(HafNativeKernels.Available, "the native kernels must load for this test: " + HafNativeKernels.LoadStatus);
