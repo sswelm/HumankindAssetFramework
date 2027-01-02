@@ -620,7 +620,8 @@ public class VehicleLabWindow : EditorWindow
         "texture's seams on their lines, and carries the shading the file stores (hard edges stay hard; a file without normals of its own is shaded as before).\n\n" +
         "THE COST: the same number of triangles, give or take a few, but more vertices, because hard edges are kept, and the surface lies a little further from the original. " +
         "So tick it where a detailed picture lies on a large surface (Body, Deck, Detail) and leave it off for many small solid parts (Secondaries): on the USS Iowa the first " +
-        "three gave nearly all of the gain for a sixth of the cost, and Secondaries three quarters of the cost for no gain in the picture.\n\n" +
+        "three gave nearly all of the gain for a sixth of the extra quads, and Secondaries three quarters of them for no gain in the picture. At a steep dial small round parts " +
+        "come out thinner; the log warns when a part lost more than 40% of its surface.\n\n" +
         "ROPES (Rigging, Shroud, Railing, Chain): try it per model and look. It held the picture on the SMS Wespe's shrouds and kept the USS Midway's mast wires, which the usual cut " +
         "loses; the Khelandion's net came out far worse. The dial then counts from the welded part, so the number of triangles can differ by a fifth, and corners under 40 degrees " +
         "are shaded round. A part without texture coordinates, or drawn as two sheets back to back, is cut as usual and the log says so. The log warns when a cut took more than 40% " +
@@ -2835,7 +2836,7 @@ public class VehicleLabWindow : EditorWindow
             int nFlip = N(Role.Flip);
             if (nFlip > 0) report.Add(($"• {nFlip} part(s) marked Flip: their winding is reversed once at export.", null));
             if (fixInsideOut) report.Add(("• Fix inside-out faces is on: the parts the list marks get their winding corrected.", null));
-            if (gate.reduceWork) report.Add(("• Reduce dials are active: the statistics below project each role's vertices." + (keepTexture.Length > 0 ? " The texture is kept in place on the groups whose texture box is ticked: their vertex counts come out higher than projected." : ""), null));
+            if (gate.reduceWork) report.Add(("• Reduce dials are active: the statistics below project each role's vertices." + (keepTexture.Length > 0 ? " The texture is kept in place on the groups whose texture box is ticked: their vertex counts can come out higher or lower than projected." : ""), null));
             if (gate.wantBright) report.Add(($"• Brightness is changed: first model ×{model1Bright:0.##}{(gate.hasModel2 ? $", second model ×{model2Bright:0.##}" : "")}.", null));
         }
 

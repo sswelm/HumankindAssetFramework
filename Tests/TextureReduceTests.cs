@@ -368,6 +368,83 @@ public class TextureReduceTests
         Assert.Contains(Enumerable.Range(0, m.Vertices), v => m.Positions[3 * v] > 29);
     }
 
+    /// <summary>A round plate of eighteen triangles with two vertices inside, close together. The rim's corners lie in the texture on one line, by
+    /// turns at its two ends, and the inner two on either side of it: whichever inner one moves, every face it brings turns over in the
+    /// texture. Refused, such a collapse left only the rim to cut - the KMS Schnellboot's deck, whose map folds back on itself, lost
+    /// 58 % of its surface that way. Now it pays, and the inner two are joined.</summary>
+    [Fact]
+    public void A_texture_folded_on_itself_does_not_cost_the_surface()
+    {
+        var P = new List<float>(); for (int k = 0; k < 16; k++) P.AddRange(new[] { (float)Math.Cos(k * Math.PI / 8), (float)Math.Sin(k * Math.PI / 8), 0 });
+        P.AddRange(new[] { -.02f, 0, 0, .02f, 0, 0 }); const int a = 16, b = 17;      // a holds the left half of the rim, b the right
+        var F = new List<int> { a, b, 4, b, a, 12 }; for (int k = 0; k < 16; k++) F.AddRange(new[] { k >= 4 && k < 12 ? a : b, k, (k + 1) % 16 });
+        var m = Loose(P, F, true).Mesh;
+        for (int c = 0; c < F.Count; c++) { m.Uv[2 * c] = F[c] == a ? .49f : F[c] == b ? .51f : .5f; m.Uv[2 * c + 1] = F[c] >= 16 ? .5f : F[c] % 2; }
+        var r = BlenderVehicleRig.TextureTrue(m, null, .89f, false, null);
+        Assert.Equal(16, r.Faces.Length / 3); Assert.InRange(TextureReduce.Surface(r) / TextureReduce.Surface(m), .999, 1.001);
+    }
+
+    /// <summary>A picture along one axis only - a gradient strip, every v the same - is a picture too: no face has an area in the texture, and
+    /// the slide used to count for nothing there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_picture_along_one_axis_is_held_as_well(bool alongV)
+    {
+        double Bend(double x) => .005 * (x + Math.Max(0, x - 7) + Math.Max(0, x - 17));
+        double Mean(BlenderRigAnim.MeshData m)
+        {
+            double sum = 0, all = 0; int k = alongV ? 1 : 0;
+            for (int c = 0; c < m.Faces.Length; c += 3)
+            {
+                double X(int i) => m.Positions[3 * m.Faces[c + i]]; double Y(int i) => m.Positions[3 * m.Faces[c + i] + 1];
+                double area = Math.Abs((X(1) - X(0)) * (Y(2) - Y(0)) - (Y(1) - Y(0)) * (X(2) - X(0))) / 2, t = (m.Uv[2 * c + k] + m.Uv[2 * c + 2 + k] + m.Uv[2 * c + 4 + k]) / 3.0;
+                sum += area * Math.Abs(t - Bend((X(0) + X(1) + X(2)) / 3)) / .01; all += area;
+            }
+            return sum / all;
+        }
+        Plate P() => Make(Flat, (half, x, y) => alongV ? (.5, Bend(x)) : (Bend(x), .5));
+        double kept = Mean(Cut(P(), 85, keep: true).mesh), blender = Mean(Cut(P(), 85, keep: false).mesh);
+        Assert.True(kept < .006 && blender > .012, "kept " + kept + ", Blender's " + blender);
+    }
+
+    /// <summary>The plate as an .fbx brings it: quads (MeshData.PolyStart), each corner with its coordinate and its normal.</summary>
+    static Plate Quads()
+    {
+        var P = new List<float>(); var F = new List<int>(); var uv = new List<float>(); int rows = Ny + 1;
+        for (int i = 0; i <= Nx; i++) for (int j = 0; j <= Ny; j++) P.AddRange(new[] { (float)i, j, (float)(.02 * i * i) });
+        for (int i = 0; i < Nx; i++) for (int j = 0; j < Ny; j++) { int a = i * rows + j; F.AddRange(new[] { a, a + rows, a + rows + 1, a + 1 }); }
+        foreach (int v in F) { uv.Add(.01f * P[3 * v]); uv.Add(.01f * P[3 * v + 1]); }
+        var edges = new List<int>(); var seen = new HashSet<(int, int)>();
+        for (int c = 0; c < F.Count; c++) { int a = F[c], b = F[c - c % 4 + (c % 4 + 1) % 4]; if (seen.Add((Math.Min(a, b), Math.Max(a, b)))) { edges.Add(a); edges.Add(b); } }
+        int nf = F.Count / 4; var u = uv.ToArray();
+        return new Plate { Mesh = new BlenderRigAnim.MeshData { Vertices = P.Count / 3, Positions = P.ToArray(), Faces = F.ToArray(), PolyStart = Enumerable.Range(0, nf + 1).Select(f => 4 * f).ToArray(), Edges = edges.ToArray(),
+            FaceMaterial = new int[nf], FaceSharp = new bool[nf], Uv = u, UvAll = new List<float[]> { u }, CustomNormal = new short[2 * F.Count], Materials = new List<string> { "Hull" } } };
+    }
+
+    /// <summary>The weld is ported for triangles alone, so a ticked group on an .fbx with quads stopped the C# Generate and the vehicle went to
+    /// Blender, which has no texture box. The quads are cut into triangles first; a picture that runs straight stays exactly in place.</summary>
+    [Theory]
+    [InlineData("bodies")]
+    [InlineData("railing")]
+    public void A_part_of_quads_is_cut_too(string role)
+    {
+        var (m, s) = Cut(Quads(), 60, keep: true, role: role);
+        Assert.Null(m.PolyStart); Assert.Contains(s.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal)); Assert.InRange(m.Faces.Length / 3, 1, 2 * Nx * Ny / 2);
+        for (int c = 0; c < m.Faces.Length; c++) for (int k = 0; k < 2; k++) Assert.Equal(.01 * m.Positions[3 * m.Faces[c] + k], m.Uv[2 * c + k], 5);
+        var n = Normals(m); for (int c = 0; c < m.Faces.Length; c++) Assert.True(n[3 * c + 2] > .6, "corner " + c + " is shaded away from the surface");
+    }
+
+    /// <summary>The log says "texture kept in place" of a part that was cut so, and of no other.</summary>
+    [Fact]
+    public void The_log_names_only_what_was_kept()
+    {
+        string Line(Plate p) => Assert.Single(Cut(p, 60, keep: true).stage.Logs2, l => l.Contains("'Hull'"));
+        Assert.EndsWith("; texture kept in place)", Line(Make(Flat, TwoCharts)));
+        Assert.EndsWith("; the texture box's cut, on a part without texture coordinates)", Line(Ladder(12, textured: false)));
+        Assert.DoesNotContain("texture", Line(Loose(new List<float> { 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0 }, new List<int> { 0, 1, 2, 0, 2, 3 }, true)));
+    }
+
     // ---------------------------------------------------------------- the rope tiers
 
     /// <summary>A mesh of plain triangles as a plate: no normals of its own; textured: the coordinates follow x and y.</summary>
@@ -411,10 +488,56 @@ public class TextureReduceTests
     public void A_ladder_among_the_ropes_keeps_its_gaps_open(string role)
     {
         double source = TextureReduce.Surface(Ladder(12).Mesh);
-        var (rope, s) = Cut(Ladder(12), 90, keep: true, role: role); var (other, _) = Cut(Ladder(12), 90, keep: true, role: "detail");
+        var (rope, s) = Cut(Ladder(12), 90, keep: true, role: role); var other = BlenderVehicleRig.TextureTrue(Ladder(12).Mesh, null, .1f, false, null);
         Assert.InRange(TextureReduce.Surface(rope) / source, .6, 1.1);
         Assert.True(TextureReduce.Surface(other) / source > 5, "the check sees no sheet without the rule either: " + TextureReduce.Surface(other) / source);
         Assert.True(rope.Faces.Length < Ladder(12).Mesh.Faces.Length); Assert.DoesNotContain(s.Logs2, l => l.Contains("WARNING"));
+    }
+
+    /// <summary>Lines stand in other groups too: on the Rodina they are in Default, and a wire's surface came out at 2.4 times its size with the
+    /// box ticked. A part whose surface grows is cut again by the rope's rule; one that does not grow is left as it came.</summary>
+    [Theory]
+    [InlineData("default")]
+    [InlineData("detail")]
+    public void Lines_in_an_ordinary_group_keep_their_gaps_open(string role)
+    {
+        double source = TextureReduce.Surface(Ladder(12).Mesh); var m = Cut(Ladder(12), 90, keep: true, role: role).mesh;
+        Assert.InRange(TextureReduce.Surface(m) / source, .6, 1.1);
+        var plate = Cut(Make(Flat, TwoCharts), 80, keep: true, role: role).mesh; Assert.InRange(TextureReduce.Surface(plate) / TextureReduce.Surface(Make(Flat, TwoCharts).Mesh), .99, 1.01);
+        Assert.InRange(plate.Faces.Length / 3, 0, (int)(.2 * Make(Flat, TwoCharts).Mesh.Faces.Length / 3) + 1);
+    }
+
+    /// <summary>A part that grew is cut a second time and the cut nearer the source's surface is taken, as a factor: the rope's rule can eat what the
+    /// plain cut only swelled. One that did not grow is not cut twice. In strips of 20 units of surface each.</summary>
+    [Theory]
+    [InlineData(20, 48, 16, true)]
+    [InlineData(20, 23, 7, false)]
+    [InlineData(20, 40, 9, false)]
+    [InlineData(20, 26, 22, true)]
+    [InlineData(20, 21, 20, null)]
+    [InlineData(20, 12, 20, null)]
+    public void The_cut_nearer_the_sources_surface_is_taken(int source, int plain, int ropes, bool? second)
+    {
+        var a = Strips(plain, 0).Mesh; var b = Strips(ropes, 0).Mesh; bool asked = false;
+        var taken = TextureReduce.UnlessGrown(Strips(source, 0).Mesh, a, () => { asked = true; return b; });
+        Assert.Equal(second != null, asked); Assert.Same(second == true ? b : a, taken);
+    }
+
+    /// <summary>... and a part whose surface did not grow is not cut by the rope's rule: it is the plain cut, to the bit.</summary>
+    [Fact]
+    public void A_part_that_did_not_grow_is_cut_once()
+    {
+        Plate Rough()
+        {
+            var rnd = new Random(3); var P = new List<float>(); var F = new List<int>();
+            for (int i = 0; i <= 20; i++) for (int j = 0; j <= 20; j++) P.AddRange(new[] { (float)i, j, (float)(1.5 * rnd.NextDouble()) });
+            for (int i = 0; i < 20; i++) for (int j = 0; j < 20; j++) { int a = 21 * i + j; F.AddRange(new[] { a, a + 21, a + 22, a, a + 22, a + 1 }); }
+            return Loose(P, F, true);
+        }
+        var src = Rough().Mesh; float ratio = (int)(src.Vertices * (1.0 - 60 / 100.0)) / (float)src.Vertices;
+        var plain = BlenderVehicleRig.TextureTrue(src, null, ratio, false, null); var ropes = BlenderVehicleRig.TextureTrue(src, null, ratio, true, null);
+        Assert.True(TextureReduce.Surface(ropes) < TextureReduce.Surface(plain), "the two cuts must differ for this to show anything");
+        Assert.Equal(plain.Positions, Cut(Rough(), 60, keep: true, role: "detail").mesh.Positions);
     }
 
     /// <summary>A rope without a texture has nothing the box could hold, and the dissolve keeps its lines better (the Espana's shrouds
@@ -433,26 +556,43 @@ public class TextureReduceTests
 
     /// <summary>Strips with a back of their own on the same places. The weld joined front and back and dropped one of them, in silence
     /// (the SMS Geier's railings, 40,000 triangles): such a rope is cut as before, and keeps both.</summary>
-    static Plate Strips(int n, int backed)
+    static Plate Strips(int n, int backed, float gap = 0f, bool crossed = false)
     {
         var P = new List<float>(); var F = new List<int>();
         for (int i = 0; i < n; i++) for (int side = 0; side < (i < backed ? 2 : 1); side++)
         {
-            int a = P.Count / 3; for (int j = 0; j <= 8; j++) P.AddRange(new[] { 2f * i, 2.5f * j, .05f * j * j, 2f * i + 1, 2.5f * j, .05f * j * j });
-            for (int j = 0; j < 8; j++) { int b = a + 2 * j; F.AddRange(side == 0 ? new[] { b, b + 1, b + 3, b, b + 3, b + 2 } : new[] { b, b + 3, b + 1, b, b + 2, b + 3 }); }
+            int a = P.Count / 3; for (int j = 0; j <= 8; j++) P.AddRange(new[] { 2f * i, 2.5f * j, .05f * j * j + side * gap, 2f * i + 1, 2.5f * j, .05f * j * j + side * gap });
+            for (int j = 0; j < 8; j++) { int b = a + 2 * j; F.AddRange(side == 0 ? new[] { b, b + 1, b + 3, b, b + 3, b + 2 } : crossed ? new[] { b, b + 2, b + 1, b + 1, b + 2, b + 3 } : new[] { b, b + 3, b + 1, b, b + 2, b + 3 }); }
         }
         return Loose(P, F, true);
     }
 
-    [Fact]
-    public void A_rope_of_sheets_back_to_back_keeps_both()
+    /// <summary>The same with a hair between the two sheets, narrower than the weld reaches (the KMS Schnellboot's railing cables: half of
+    /// their surface gone, and no word of it), and with the back's quads cut along the other diagonal (nothing could collapse).</summary>
+    [Theory]
+    [InlineData(0f, false, "a weld would drop 50% of its surface)")]
+    [InlineData(1e-5f, false, "a weld would drop 50% of its surface)")]
+    [InlineData(1e-4f, false, "a weld would drop 50% of its surface)")]
+    [InlineData(0f, true, "could not be cut)")]
+    [InlineData(1e-4f, true, "could not be cut)")]
+    public void A_rope_of_sheets_back_to_back_keeps_both(float gap, bool crossed, string why)
     {
-        var (a, s) = Cut(Strips(20, 20), 30, keep: true, role: "railing"); var (b, _) = Cut(Strips(20, 20), 30, keep: false, role: "railing");
+        var (a, s) = Cut(Strips(20, 20, gap, crossed), 30, keep: true, role: "railing"); var (b, _) = Cut(Strips(20, 20, gap, crossed), 30, keep: false, role: "railing");
         Assert.Equal(b.Positions, a.Positions); Assert.Equal(b.Faces, a.Faces);
-        Assert.InRange(TextureReduce.Surface(a) / TextureReduce.Surface(Strips(20, 20).Mesh), .9, 1.1);
-        Assert.Single(s.Logs2, l => l.EndsWith("; cut as without the texture box: faces lie back to back on the same place (640 of 640) and a weld would drop one of each pair)", StringComparison.Ordinal));
-        // one strip with a back among two hundred is a stray, not how the part is built
-        Assert.Contains(Cut(Strips(200, 1), 30, keep: true, role: "railing").stage.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal));
+        Assert.InRange(TextureReduce.Surface(a) / TextureReduce.Surface(Strips(20, 20, gap, crossed).Mesh), .9, 1.1);
+        string line = Assert.Single(s.Logs2, l => l.Contains("; cut as without the texture box: it is drawn as double sheets, ")); Assert.EndsWith(why, line);
+    }
+
+    /// <summary>One strip with a back among two hundred is a stray, not how the part is built; and sheets that stand apart by more than the
+    /// weld reaches are two surfaces like any other.</summary>
+    [Fact]
+    public void A_stray_back_or_a_real_gap_does_not_switch_the_box_off()
+    {
+        foreach (var p in new[] { Strips(200, 1), Strips(20, 20, .01f) })
+        {
+            double source = TextureReduce.Surface(p.Mesh); var (m, s) = Cut(p, 30, keep: true, role: "railing");
+            Assert.Contains(s.Logs2, l => l.EndsWith("; texture kept in place)", StringComparison.Ordinal)); Assert.InRange(TextureReduce.Surface(m) / source, .9, 1.1);
+        }
     }
 
     /// <summary>The parts of one group each go their own way, and the log says it under the right name.</summary>
@@ -464,7 +604,7 @@ public class TextureReduceTests
         Add("Plain", Ladder(12, textured: false)); Add("Ladder", Ladder(12)); Add("Net", Net()); Add("Double", Strips(20, 20)); Add("Ladder2", Ladder(12));
         a.KeepTexture.Add("chain"); a.Names["chain"] = s.Objects.Select(o => o.Name).ToList(); a.Reduce["chain"] = 85; BlenderVehicleRig.RunStage2(s, a);
         string Line(string part) => Assert.Single(s.Logs2, l => l.StartsWith("VEHICLE CHAIN '" + part + "':", StringComparison.Ordinal));
-        Assert.EndsWith("no texture coordinates)", Line("Plain")); Assert.EndsWith("one of each pair)", Line("Double"));
+        Assert.EndsWith("no texture coordinates)", Line("Plain")); Assert.EndsWith("50% of its surface)", Line("Double"));
         foreach (string kept in new[] { "Ladder", "Net", "Ladder2" }) Assert.EndsWith("; texture kept in place)", Line(kept));
         Assert.StartsWith("VEHICLE *** WARNING: CHAIN 'Net': the cut took ", Assert.Single(s.Logs2, l => l.Contains("WARNING")));
     }
@@ -484,7 +624,10 @@ public class TextureReduceTests
         var (_, steep) = Cut(Net(), 85, keep: true, role: "shroud"); var (_, light) = Cut(Net(), 10, keep: true, role: "shroud"); var (_, body) = Cut(Net(), 85, keep: true, role: "bodies");
         string line = Assert.Single(steep.Logs2, l => l.Contains("WARNING"));
         Assert.Matches(@"^VEHICLE \*\*\* WARNING: SHROUD 'Hull': the cut took [4-9]\d% of its surface - lines are missing\. Lower the Shroud dial or untick its texture box\.$", line);
-        Assert.DoesNotContain(light.Logs2, l => l.Contains("WARNING")); Assert.DoesNotContain(body.Logs2, l => l.Contains("WARNING"));
+        Assert.DoesNotContain(light.Logs2, l => l.Contains("WARNING")); var (_, off) = Cut(Net(), 85, keep: false, role: "bodies"); Assert.DoesNotContain(off.Logs2, l => l.Contains("WARNING"));
+        // in an ordinary group one line for the group, however many parts it has
+        Assert.Matches(@"^VEHICLE \*\*\* WARNING: BODY: 1 part\(s\) cut with the texture box lost over 40% of their surface, the largest first: 'Hull' [4-9]\d%\. Compare with the box unticked, or lower the dial\.$",
+            Assert.Single(body.Logs2, l => l.Contains("WARNING")));
     }
 
     [Fact]
