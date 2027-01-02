@@ -122,6 +122,10 @@ lives in the repository's root `CHANGELOG.md`.) Versions are also git tags: `edi
   with its shells that far from the parts left unfused. They are not apart: the Vehicle Lab shows them together.
   Not yet seen in the editor window or in the game.
 
+- **Animation Lab: the window, no change in behaviour meant, none found** (2027-01-01). The code that draws the Animation
+  Lab was one method of 755 lines; it is a list of 23 lines now, and each section is a method of its own. In a test
+  editor the window drew the same before and after, and settings and buttons answered clicks the same (the bake, the
+  registry and the dialogs were stand-ins). Not yet opened in the author's own.
 - **Model Cutter and Model Fuser: the window, no change in behaviour meant, none found** (2027-01-01). The code that
   draws both windows was one method of 668 lines; it is a dozen lines now, and each section is a method of its own. In a
   test editor buttons, settings and keys answered the same before and after (converters, file pickers, popups and
