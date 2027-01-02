@@ -266,7 +266,17 @@ namespace HumankindAssetFramework.Tests
             f.RolesChecked = 47; f.AssetsChecked = 17; f.SoundsChecked = 12; f.FilesChecked = 9; f.LayersChecked = 3;
             var r = UniversalInject.SmokeVerdict(f);
             Assert.True(r.Pass);
-            Assert.Contains("verified 47 clip role(s), 17 asset(s), 12 sound(s), 9 file(s) on disk, 3 GPU layer(s)", r.Summary);
+            Assert.Contains("verified 47 clip role(s), 17 asset(s), 12 sound(s), 9 file(s) on disk, 3 GPU layer(s), ", r.Summary);
+            // LoadOnFirstUse: the fill behind that count is not the whole pack's, and the line says so
+            f.ModelsWaiting = 45;
+            Assert.Contains("3 GPU layer(s) (45 model(s) not stored yet: LoadOnFirstUse), ", UniversalInject.SmokeVerdict(f).Summary);
+            // ...and so does a FAIL, where the PASS clauses are left out
+            f.InjectionErrors = 1;
+            r = UniversalInject.SmokeVerdict(f);
+            Assert.False(r.Pass);
+            Assert.Contains("; 45 model(s) not stored yet: LoadOnFirstUse", r.Summary);
+            f.ModelsWaiting = 0;
+            Assert.DoesNotContain("LoadOnFirstUse", UniversalInject.SmokeVerdict(f).Summary);
         }
 
         [Fact]

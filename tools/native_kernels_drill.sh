@@ -112,8 +112,13 @@ cp "$TMPD/Newtonsoft.Json.dll" "$TMPD/unity/project/Assets/Editor/"
 cp "$DLL" "$ROOT/editor/Plugins/x86_64/hafkernels.dll.meta" "$TMPD/unity/project/Assets/Plugins/x86_64/"
 printf '{"dependencies":{}}\n' > "$TMPD/unity/project/Packages/manifest.json"
 printf 'm_EditorVersion: 2021.3.1f1\n' > "$TMPD/unity/project/ProjectSettings/ProjectVersion.txt"
+# Unity puts the temporary project at the head of the recent projects (Unity Hub's list): it is taken out again. Never a verdict.
+recent_projects() { timeout -k 10 60 powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ROOT/tools/unity_recent_projects.ps1")" -Before "$(cygpath -w "$TMPD/recent.txt")" "$@" \
+  || echo "NOTE — Unity's list of recent projects could not be read or tidied; a temporary project may be left in Unity Hub"; }
+recent_projects
 HAF_PROBE_PERF_RUNS=1 HAF_PROBE_PERF_PREP=1 "$UNITY_EXE" -batchmode -nographics -quit -projectPath "$WTMP/unity/project" -logFile "$WTMP/unity/unity.log" \
   -executeMethod ProbePerformance.RunUnity -- "${UFILES[@]}" > /dev/null 2>&1; rc_u=$?
+recent_projects -Remove "$(cygpath -m -l "$TMPD/unity/project")"
 grep -q "^BENCHMARK PASS files=${#UFILES[@]}\$" "$TMPD/unity/unity.log" || { grep -E "^(KERNELS|MEASURE|Exception|.*Error)" "$TMPD/unity/unity.log" | head -10; echo "FAIL — the Unity run did not probe all ${#UFILES[@]} files (Unity rc=$rc_u; log in the drill's temp folder)"; exit 1; }
 K_U=$(grep -m1 '^KERNELS ' "$TMPD/unity/unity.log")
 case "$K_U" in "KERNELS native ("*) ;; *) echo "FAIL — Unity's Mono did not run hafkernels.dll: '$K_U'"; exit 1;; esac

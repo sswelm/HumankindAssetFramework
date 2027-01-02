@@ -635,6 +635,8 @@ namespace HumankindAssetFramework
             new Dep(ContentLayer, nameof(ContentLayer),
                 "LoadEncodingVertexAndBuffer", "baseVertexBufferSize", "baseIndexBufferSize", "maxMeshCount", "maxMeshTriangleCount",
                 "vertexBuffer", "indexBuffer", "HxFxOneMeshComputeBufferData", "hxFxOneMeshComputeBuffer", "FindGuidAssociatedToIndex",
+                "Apply",       // Hk_LazyMeshUpload: the whole layer sent to the GPU, timed after a first use (2027-01-01)
+                "Unload",      // Hk_LazyMeshLayerGone: the layer emptied with its game (2027-01-01)
                 "Register"),   // Hk_MeshDropWatch: the seam where a refused mesh comes back with no vertices (2026-10-31)
             new Dep(PresentationPawnDefinition, nameof(PresentationPawnDefinition), "Projectile", "AnimationCapabilityProfile", "SubPawnDefinitions",
                 "characterPalette"),   // the F8 empire tint test: the definition's palette (declared on its abstract base)
@@ -765,7 +767,7 @@ namespace HumankindAssetFramework
             new Dep(PawnObjectSpace, nameof(PawnObjectSpace), "Translation", "Rotation", "Scale"),
             new Dep(PawnEntryPose, nameof(PawnEntryPose), "AnimationId", "Time", "Weight"),
             new Dep(PawnBoneRotation, nameof(PawnBoneRotation), "Angle", "SkeletonBoneIndex", "AxisIndex"),
-            new Dep(SkeletonAsset, nameof(SkeletonAsset), "BoneInfos", "SkeletonId", "skinnedMeshInfos", "GetFxMeshIndex", "GetBoneIndex", "LoadIFN", "loadingStatus", "BBoxMin", "BBoxMax"),
+            new Dep(SkeletonAsset, nameof(SkeletonAsset), "BoneInfos", "SkeletonId", "skinnedMeshInfos", "GetFxMeshIndex", "GetBoneIndex", "Load", "LoadIFN", "loadingStatus", "BBoxMin", "BBoxMax"),
             new Dep(SkeletonBoneInfo, nameof(SkeletonBoneInfo), "Name", "Local", "BindPose", "ParentIndex"),
             new Dep(PresentationArmy, nameof(PresentationArmy), "PresentationUnit", "ArmyInfo", "IsLockedByBattle",
                 "UpdateWaitForReadyToMove", "doMoveWhenReady", "positionHistory", "currentIndexInHistory"),   // + pivot-in-place move-start hold (Hk_PivotMoveHold / ShouldHoldArmyMove)

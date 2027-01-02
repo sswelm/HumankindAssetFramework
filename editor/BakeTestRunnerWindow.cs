@@ -267,7 +267,7 @@ public class BakeTestRunnerWindow : EditorWindow
 
             // THE UNITY DRILLS (2026-12-21, review 8: 21 of 45 drills were run by no gate, five of that month's eight new ones
             // among them): the gate's Unity mode (tools/check.sh HAF_GATE=unity) runs them one after another; this row is that run.
-            new TestRow { name = "Do the Unity drills still pass? (twenty Unity drills and the .max reader, outside this editor)", on = false,
+            new TestRow { name = "Do the Unity drills still pass? (nineteen Unity drills and the .max reader, outside this editor)", on = false,
                 cost = "the gate's Unity mode in Git's bash: every drill boots its own Unity on a throwaway project, one after another - about an hour; it holds the gate lock, so a push waits for it",
                 what = "Runs tools/check.sh with HAF_GATE=unity from the package's repository checkout: the Vehicle Lab's Save, filters, stale " +
                        "probe and Verify-report place, Vehicle Generate in Unity, the Model Workshop's group ticks, the empire flag tint step, the " +

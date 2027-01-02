@@ -92,20 +92,26 @@ namespace HumankindAssetFramework
         // whatever the layer's sizes were — also with the index buffer already AT the ceiling above, where no override
         // can add an index (ClampedIndexSize holds it there). The user's roster stood at 96% of the ceiling with the
         // config at its maximum on 2026-12-24, and the advice named the one dial that was spent. At the ceiling the
-        // way down is the roster's own cost: the Model Factory's two boxes.
+        // way down is the roster's own cost: the Model Factory's two boxes, and before those the setting that leaves out
+        // the models without a unit in the game (half of the ceiling in the save of 2027-01-01) - when it is not on yet.
         public const string AtCeilingAdvice =
             "Model Factory: tick \"Pack mesh for the game\" on the heaviest models and bake them again (fewer indices for the same model), or \"Disable in game\" on models the game does not need";
+        public const string PawnLayer = "MeshWithSkeletonParticleIndexBuffer";   // the one layer LoadOnFirstUse covers
+        public const string FirstUseAdvice =
+            "set [Buffers] LoadOnFirstUse = true in the plugin's config and restart the game (a model then takes room when its unit first appears, not at start), or in the ";
+        static string CeilingAdvice(string layer, bool loadOnFirstUse) => (layer == PawnLayer && !loadOnFirstUse ? FirstUseAdvice : "") + AtCeilingAdvice;
         public static bool IndexAtCeiling(int idxMax) => idxMax >= IndexCeiling;
         static readonly string CeilingText = IndexCeiling.ToString("n0", CultureInfo.InvariantCulture);   // "16,777,216" on every machine: a log line a test can hold
 
         /// <summary>The pawn layer's fill warning: the sentence after the state.</summary>
         /// <param name="idxFilling">the INDEX buffer is one of the sizes that raised the warning</param>
         /// <param name="othersFilling">vertices or the mesh table are</param>
-        public static string FillRemedy(string layer, int idxMax, bool idxFilling, bool othersFilling)
+        /// <param name="loadOnFirstUse">[Buffers] LoadOnFirstUse as it is set now: advised only while it is off</param>
+        public static string FillRemedy(string layer, int idxMax, bool idxFilling, bool othersFilling, bool loadOnFirstUse)
         {
             if (!IndexAtCeiling(idxMax))
                 return $" Raise Buffers.BufferOverrides (e.g. \"{layer}:verts=+500000,idx=+1000000,meshes=+500\").";
-            string ceiling = $" The index buffer is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {AtCeilingAdvice}.";
+            string ceiling = $" The index buffer is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {CeilingAdvice(layer, loadOnFirstUse)}.";
             string others = $" Raise Buffers.BufferOverrides for the other sizes (e.g. \"{layer}:verts=+500000,meshes=+500\").";
             // neither named (a refused mesh with the cursors still low): say both, the reader has the numbers
             return idxFilling && !othersFilling ? ceiling
@@ -115,9 +121,10 @@ namespace HumankindAssetFramework
 
         /// <summary>A mesh the layer refused for lack of room: what to do about it.</summary>
         /// <param name="indexShort">it was the index buffer that could not hold the mesh</param>
-        public static string DropRemedy(string layer, bool indexShort, int idxMax)
+        /// <param name="loadOnFirstUse">as in <see cref="FillRemedy"/></param>
+        public static string DropRemedy(string layer, bool indexShort, int idxMax, bool loadOnFirstUse)
             => indexShort && IndexAtCeiling(idxMax)
-                ? $"The index buffer of '{layer}' is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {AtCeilingAdvice}."
+                ? $"The index buffer of '{layer}' is at its ceiling ({CeilingText}) and BufferOverrides cannot raise it: {CeilingAdvice(layer, loadOnFirstUse)}."
                 : $"Raise [Buffers] BufferOverrides for '{layer}' or reduce the roster.";
 
         public static int AddedSize(int current, int extra, out string note)
